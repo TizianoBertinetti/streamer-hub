@@ -1,0 +1,14 @@
+{
+  "multichat": {
+    "name": "MultiChat",
+    "defaultPort": 3000,
+    "publicDir": "public",
+    "obsPath": "/"
+  },
+  "videoshare": {
+    "name": "VideoShare",
+    "defaultPort": 3001,
+    "publicDir": "public_videoshare",
+    "obsPath": "/"
+  }
+}

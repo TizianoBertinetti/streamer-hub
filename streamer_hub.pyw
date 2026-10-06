@@ -1,6 +1,7 @@
 import sys
 import os
 import json
+import socket
 import subprocess
 import threading
 import socketio
@@ -34,8 +35,41 @@ def read_config():
     except (OSError, json.JSONDecodeError):
         return {}
 
-SERVER_PORT = int(read_config().get("port") or 3000)
-SERVER_URL = f"http://localhost:{SERVER_PORT}"
+def write_config(data):
+    with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+# --- PUERTOS POR HERRAMIENTA ---
+# backend/tools.json lista las herramientas con fuente de navegador (lo leen la app y
+# server.js). El puerto elegido para cada una va en config.json -> "ports".
+with open(os.path.join(MULTICHAT_DIR, "tools.json"), 'r', encoding='utf-8') as f:
+    TOOLS = json.load(f)
+
+def read_ports():
+    config = read_config()
+    ports = config.get("ports") or {}
+    if "port" in config:
+        # Formato viejo: un único "port" que usaban el MultiChat y VideoShare juntos
+        ports.setdefault("multichat", config.pop("port"))
+        config["ports"] = ports
+        write_config(config)
+    return {tool_id: int(ports.get(tool_id) or tool["defaultPort"]) for tool_id, tool in TOOLS.items()}
+
+PORTS = read_ports()
+
+def tool_url(tool_id, path=""):
+    return f"http://localhost:{PORTS[tool_id]}{path}"
+
+def obs_url(tool_id):
+    return tool_url(tool_id, TOOLS[tool_id]["obsPath"])
+
+def port_is_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("", port))
+            return True
+        except OSError:
+            return False
 
 WAITING_HTML = """
 <body style="background:#2a2a2a;color:#f8e4c8;font-family:'Comic Sans MS',sans-serif;
@@ -324,7 +358,8 @@ class ServerManager(QObject):
 
         def run():
             try:
-                sio.connect(SERVER_URL, retry=True)
+                # Con una función como URL, cada reintento usa el puerto actual (puede cambiar en Settings)
+                sio.connect(lambda: tool_url("multichat"), retry=True)
             except Exception as e:
                 self.log_line.emit(f"[Hub] Error de Socket.IO: {e}")
 
@@ -333,7 +368,7 @@ class ServerManager(QObject):
 
     def push_config(self, data):
         """Manda la config en caliente: el servidor reconecta las plataformas sin reiniciar Node."""
-        req = QNetworkRequest(QUrl(f"{SERVER_URL}/api/config"))
+        req = QNetworkRequest(QUrl(tool_url("multichat", "/api/config")))
         req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
         reply = self.net.post(req, json.dumps(data).encode('utf-8'))
         reply.finished.connect(lambda: self._on_config_pushed(reply))
@@ -432,6 +467,7 @@ class StreamerHub(QMainWindow):
         # UI Elements for Multichat status
         self.mc_status_labels = {}
         self.mc_inputs = {}
+        self.obs_link_fields = {}  # herramienta -> QLineEdit con su link para OBS
 
         # Conectar señales del servidor y de Socket.IO
         self.server.log_line.connect(self.append_server_log)
@@ -663,8 +699,7 @@ class StreamerHub(QMainWindow):
         data["twitchUsername"] = self.mc_inputs['twitch'].text().strip()
         data["youtubeId"] = self.mc_inputs['youtube'].text().strip()
 
-        with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        write_config(data)
 
         # Con el servidor andando no hace falta reiniciarlo: /api/config reconecta las plataformas
         if self.server.state == "running":
@@ -692,9 +727,9 @@ class StreamerHub(QMainWindow):
             # El servidor (re)arrancó: recargar las vistas que muestran el chat
             for view in (getattr(self, 'web_chat_view', None), getattr(self, 'floating_web_view', None)):
                 if view is not None:
-                    view.setUrl(QUrl(f"{SERVER_URL}/"))
+                    view.setUrl(QUrl(obs_url("multichat")))
             if hasattr(self, 'vs_web_view'):
-                self.vs_web_view.setUrl(QUrl(f"{SERVER_URL}/videoshare.html?preview=1"))
+                self.vs_web_view.setUrl(QUrl(obs_url("videoshare") + "?preview=1"))
         else:
             self.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 
@@ -783,8 +818,9 @@ class StreamerHub(QMainWindow):
         
         obs_inner = QVBoxLayout()
         obs_row = QHBoxLayout()
-        inp_obs = QLineEdit(f"{SERVER_URL}/")
+        inp_obs = QLineEdit(obs_url("multichat"))
         inp_obs.setReadOnly(True)
+        self.obs_link_fields["multichat"] = inp_obs
         btn_copy = QPushButton("Copiar")
         btn_copy.setProperty("class", "primary-btn")
         btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(inp_obs.text()))
@@ -836,7 +872,7 @@ class StreamerHub(QMainWindow):
         vw_layout.setContentsMargins(0,0,0,0)
         vw_layout.addWidget(self.web_chat_view)
         
-        layout.addWidget(view_wrapper)
+        layout.addWidget(view_wrapper, 1)
         return page
 
     def open_floating_chat(self):
@@ -854,7 +890,7 @@ class StreamerHub(QMainWindow):
             
             self.floating_web_view = QWebEngineView()
             if sio.connected:
-                self.floating_web_view.setUrl(QUrl(f"{SERVER_URL}/"))
+                self.floating_web_view.setUrl(QUrl(obs_url("multichat")))
             else:
                 self.floating_web_view.setHtml(WAITING_HTML)
             cl.addWidget(self.floating_web_view)
@@ -934,8 +970,9 @@ class StreamerHub(QMainWindow):
         # Link para OBS
         obs_inner = QVBoxLayout()
         obs_row = QHBoxLayout()
-        inp_obs = QLineEdit(f"{SERVER_URL}/videoshare.html")
+        inp_obs = QLineEdit(obs_url("videoshare"))
         inp_obs.setReadOnly(True)
+        self.obs_link_fields["videoshare"] = inp_obs
         btn_copy = QPushButton("Copiar")
         btn_copy.setProperty("class", "primary-btn")
         btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(inp_obs.text()))
@@ -996,7 +1033,7 @@ class StreamerHub(QMainWindow):
         vw_layout.setContentsMargins(0,0,0,0)
         vw_layout.addWidget(self.vs_web_view)
 
-        layout.addWidget(view_wrapper)
+        layout.addWidget(view_wrapper, 1)
         return page
 
     def on_vs_queue_changed(self, items):
@@ -1350,8 +1387,89 @@ class StreamerHub(QMainWindow):
         
         win_settings = create_retro_window("Kick Profile Config", settings_inner, "pink")
         layout.addWidget(win_settings)
+        layout.addWidget(self.create_ports_window())
         layout.addStretch()
         return page
+
+    def create_ports_window(self):
+        """Un puerto por herramienta con fuente de navegador (las de backend/tools.json)."""
+        inner = QVBoxLayout()
+        help_lbl = QLabel("Cada herramienta usa su propio puerto local. Si cambiás uno, "
+                          "actualizá también el link de esa fuente en OBS.")
+        help_lbl.setWordWrap(True)
+        inner.addWidget(help_lbl)
+
+        grid = QGridLayout()
+        grid.setColumnStretch(2, 1)
+        self.port_spins = {}
+        self.port_url_labels = {}
+        for row, (tool_id, tool) in enumerate(TOOLS.items()):
+            grid.addWidget(QLabel(f"{tool['name']}:"), row, 0)
+            spin = QSpinBox()
+            spin.setRange(1024, 65535)
+            spin.setValue(PORTS[tool_id])
+            self.port_spins[tool_id] = spin
+            grid.addWidget(spin, row, 1)
+            url_lbl = QLabel(obs_url(tool_id))
+            url_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self.port_url_labels[tool_id] = url_lbl
+            grid.addWidget(url_lbl, row, 2)
+        inner.addLayout(grid)
+
+        btn_row = QHBoxLayout()
+        btn_save = QPushButton("Guardar y Reiniciar Servidor")
+        btn_save.setProperty("class", "primary-btn")
+        btn_save.clicked.connect(self.save_ports)
+        btn_defaults = QPushButton("Restaurar Predeterminados")
+        btn_defaults.clicked.connect(self.reset_ports)
+        btn_row.addWidget(btn_save)
+        btn_row.addWidget(btn_defaults)
+        btn_row.addStretch()
+        inner.addLayout(btn_row)
+
+        self.lbl_ports_status = QLabel("")
+        self.lbl_ports_status.setWordWrap(True)
+        inner.addWidget(self.lbl_ports_status)
+        return create_retro_window("Puertos Locales", inner, "blue")
+
+    def reset_ports(self):
+        for tool_id, spin in self.port_spins.items():
+            spin.setValue(TOOLS[tool_id]["defaultPort"])
+
+    def save_ports(self):
+        new_ports = {tool_id: spin.value() for tool_id, spin in self.port_spins.items()}
+
+        seen = {}
+        for tool_id, port in new_ports.items():
+            if port in seen:
+                self.lbl_ports_status.setText(
+                    f"⚠️ {TOOLS[tool_id]['name']} y {TOOLS[seen[port]]['name']} no pueden usar el mismo puerto ({port}).")
+                return
+            seen[port] = tool_id
+
+        if new_ports == PORTS:
+            self.lbl_ports_status.setText("Los puertos no cambiaron.")
+            return
+
+        # Los puertos que ya usa nuestro servidor se liberan al reiniciarlo; el resto tiene que estar libre
+        busy = [p for p in new_ports.values() if p not in PORTS.values() and not port_is_free(p)]
+        if busy:
+            self.lbl_ports_status.setText(
+                f"⚠️ Otro programa está usando el puerto {', '.join(map(str, busy))}. Elegí otro.")
+            return
+
+        data = read_config()
+        data["ports"] = new_ports
+        write_config(data)
+        PORTS.update(new_ports)
+
+        for tool_id, field in self.obs_link_fields.items():
+            field.setText(obs_url(tool_id))
+        for tool_id, lbl in self.port_url_labels.items():
+            lbl.setText(obs_url(tool_id))
+
+        self.lbl_ports_status.setText("✅ Puertos guardados. Reiniciando servidor...")
+        self.server.restart()
 
     def fetch_kick_profile(self):
         username = self.input_userid.text().strip()

@@ -19,14 +19,33 @@ let config;
 try {
   config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 } catch (e) {
-  config = { kickUsername: '', tiktokUsername: '', twitchUsername: '', youtubeId: '', port: 3000 };
+  config = { kickUsername: '', tiktokUsername: '', twitchUsername: '', youtubeId: '' };
 }
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
 
-app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+// Herramientas con fuente de navegador: cada una tiene su propio puerto (ver tools.json).
+// Los puertos elegidos por el usuario van en config.ports; si falta uno se usa defaultPort.
+const TOOLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'tools.json'), 'utf8'));
+
+function toolPort(toolId) {
+    const ports = config.ports || {};
+    // "port" suelto es el formato viejo de config.json (solo existía el MultiChat)
+    const legacy = toolId === 'multichat' ? config.port : undefined;
+    return Number(ports[toolId] || legacy || TOOLS[toolId].defaultPort);
+}
+
+// Un servidor HTTP + Socket.IO por herramienta. io.emit avisa a todos, así la app de
+// escritorio (conectada al MultiChat) habla con videoshare (OBS) aunque estén en otro puerto.
+const ioServers = [];
+const io = { emit: (...args) => ioServers.forEach(s => s.emit(...args)) };
+
+const toolApps = {};
+for (const [toolId, tool] of Object.entries(TOOLS)) {
+    const toolApp = express();
+    toolApp.use(express.json());
+    toolApp.use(express.static(path.join(__dirname, tool.publicDir)));
+    toolApps[toolId] = toolApp;
+}
+const app = toolApps.multichat;  // la API de config vive en el puerto del MultiChat
 
 let platformStatus = {
   kick: false,
@@ -50,7 +69,6 @@ app.get('/api/status', (req, res) => res.json(platformStatus));
 
 app.post('/api/config', (req, res) => {
     config = { ...config, ...req.body };
-    if(!config.port) config.port = 3000;
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
     res.json({ success: true });
     
@@ -322,7 +340,7 @@ function reconnectAllPlatforms() {
     connectYouTube();
 }
 
-io.on('connection', (socket) => {
+function onSocketConnection(socket) {
     socket.emit('platform_status', platformStatus);
 
     // Ping/pong para medir latencia real desde el terminal v2.0
@@ -330,7 +348,7 @@ io.on('connection', (socket) => {
         socket.emit('pong_ack');
     });
 
-    // VideoShare: la app de escritorio manda órdenes y videoshare.html (OBS) avisa cuando termina
+    // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina
     socket.on('videoshare_play', (video) => {
         const validId = video && (
             (video.type === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(video.id)) ||
@@ -342,20 +360,43 @@ io.on('connection', (socket) => {
     });
     socket.on('videoshare_stop', () => io.emit('videoshare_stop'));
     socket.on('videoshare_ended', (data) => io.emit('videoshare_ended', data));
-});
+}
 
-server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-        console.error(`[Sistema] El puerto ${config.port || 3000} ya está en uso. ¿Hay otro MultiChat abierto (por ejemplo 1_Iniciar_Chat.bat)?`);
-    } else {
-        console.error('[Sistema] Error del servidor:', err.message);
+// Dos herramientas en el mismo puerto no pueden convivir
+const usedPorts = {};
+for (const toolId of Object.keys(TOOLS)) {
+    const port = toolPort(toolId);
+    if (usedPorts[port]) {
+        console.error(`[Sistema] ${TOOLS[toolId].name} y ${TOOLS[usedPorts[port]].name} tienen el mismo puerto (${port}). Cambialo en Settings.`);
+        process.exit(1);
     }
-    process.exit(1);
-});
+    usedPorts[port] = toolId;
+}
 
-server.listen(config.port || 3000, () => {
-    console.log(`[Sistema] Servidor corriendo en http://localhost:${config.port || 3000}`);
-    reconnectAllPlatforms();
-    // La UI de Python se encarga de mostrar el chat, no abrimos navegador aquí.
-});
+let listening = 0;
+for (const [toolId, tool] of Object.entries(TOOLS)) {
+    const port = toolPort(toolId);
+    const server = http.createServer(toolApps[toolId]);
+    const ioServer = new Server(server, { cors: { origin: '*' } });
+    ioServer.on('connection', onSocketConnection);
+    ioServers.push(ioServer);
 
+    server.on('error', (err) => {
+        if (err.code === 'EADDRINUSE') {
+            console.error(`[Sistema] El puerto ${port} (${tool.name}) ya está en uso. ¿Hay otro MultiChat abierto (por ejemplo 1_Iniciar_Chat.bat) u otro programa usando ese puerto? Podés cambiarlo en Settings.`);
+        } else {
+            console.error(`[Sistema] Error del servidor de ${tool.name}:`, err.message);
+        }
+        process.exit(1);
+    });
+
+    server.listen(port, () => {
+        console.log(`[Sistema] ${tool.name} en http://localhost:${port}`);
+        listening++;
+        if (listening === Object.keys(TOOLS).length) {
+            // La app de escritorio espera esta línea para marcar el servidor como activo
+            console.log('[Sistema] Servidor corriendo');
+            reconnectAllPlatforms();
+        }
+    });
+}

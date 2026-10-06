@@ -1,6 +1,6 @@
 """VideoShare: los viewers piden videos de YouTube/TikTok por chat y se reproducen en OBS.
 
-La cola vive acá; la reproducción ocurre en backend/public/videoshare.html (fuente de
+La cola vive acá; la reproducción ocurre en backend/public_videoshare/index.html (fuente de
 navegador de OBS). La comunicación va por Socket.IO a través del servidor Node:
   app -> videoshare_play / videoshare_stop -> página
   página -> videoshare_ended -> app (para pasar al siguiente)
