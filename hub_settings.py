@@ -25,6 +25,14 @@ DEFAULTS = {
         "banned_words": [],
         "voices": {},  # descripción SAPI -> {"enabled", "command", "volume", "rate"}
     },
+    "videoshare": {
+        "command": "!play",
+        "youtube": True,
+        "tiktok": True,
+        "autoplay": True,
+        "max_per_user": 2,
+        "max_queue": 30,
+    },
 }
 
 

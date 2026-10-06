@@ -14,9 +14,11 @@ from PySide6.QtCore import Qt, QTimer, QProcess, Signal, QObject, QThread, QUrl
 from PySide6.QtGui import QFont
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWebEngineCore import QWebEngineSettings
 
 from hub_settings import load_settings, save_settings
 from tts import TtsEngine, short_voice_name
+from videoshare import VideoShareManager
 
 # --- RUTAS AL PROYECTO BACKEND ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -47,6 +49,7 @@ class SocketSignals(QObject):
     status_updated = Signal(dict)
     chat_received = Signal(dict)
     socket_state = Signal(bool)
+    video_ended = Signal(dict)
 
 sio_signals = SocketSignals()
 sio = socketio.Client(reconnection_delay=1, reconnection_delay_max=5)
@@ -66,6 +69,10 @@ def on_platform_status(data):
 @sio.on('chat_message')
 def on_chat_message(data):
     sio_signals.chat_received.emit(data)
+
+@sio.on('videoshare_ended')
+def on_videoshare_ended(data):
+    sio_signals.video_ended.emit(data or {})
 
 def get_stylesheet(is_dark=False):
     if is_dark:
@@ -432,20 +439,25 @@ class StreamerHub(QMainWindow):
         sio_signals.socket_state.connect(self.on_socket_state)
         sio_signals.status_updated.connect(self.update_multichat_status)
         
-        self.videoshare_queue = []
-        sio_signals.chat_received.connect(self.process_videoshare_chat)
-
-        # --- Ajustes de la app y TTS ---
+        # --- Ajustes de la app, VideoShare y TTS ---
         self.settings = load_settings()
         self._settings_save_timer = QTimer(self)
         self._settings_save_timer.setSingleShot(True)
         self._settings_save_timer.setInterval(500)
         self._settings_save_timer.timeout.connect(lambda: save_settings(self.settings))
 
+        self.videoshare = VideoShareManager(self.settings["videoshare"], sio, self)
+        sio_signals.chat_received.connect(self.videoshare.handle_chat)
+        sio_signals.video_ended.connect(self.videoshare.on_video_ended)
+
         self.tts_engine = TtsEngine(self.settings["tts"], self)
         sio_signals.chat_received.connect(self.tts_engine.handle_chat)
 
         self.setup_sidebar()
+
+        self.videoshare.queue_changed.connect(self.on_vs_queue_changed)
+        self.videoshare.now_playing.connect(self.on_vs_now_playing)
+        self.videoshare.log.connect(self.append_vs_log)
 
         self.tts_engine.voices_changed.connect(self.on_tts_voices_changed)
         self.tts_engine.outputs_changed.connect(self.on_tts_outputs_changed)
@@ -681,6 +693,8 @@ class StreamerHub(QMainWindow):
             for view in (getattr(self, 'web_chat_view', None), getattr(self, 'floating_web_view', None)):
                 if view is not None:
                     view.setUrl(QUrl(f"{SERVER_URL}/"))
+            if hasattr(self, 'vs_web_view'):
+                self.vs_web_view.setUrl(QUrl(f"{SERVER_URL}/videoshare.html?preview=1"))
         else:
             self.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 
@@ -851,121 +865,153 @@ class StreamerHub(QMainWindow):
     # --- VIDEOSHARE ---
     def create_videoshare_info(self):
         page, layout = self.create_page_wrapper("📺 VideoShare: Información", "Permite a tus viewers compartir videos de YouTube o TikTok en vivo.")
+        lbl = QLabel(
+            "<b>Cómo se usa</b><br>"
+            "• En el chat: <code>!play &lt;link&gt;</code> (YouTube, Shorts, TikTok y links cortos vm.tiktok.com).<br>"
+            "• En OBS: agregá una <i>Fuente de Navegador</i> con el link del Dashboard "
+            "y tildá <i>Controlar audio a través de OBS</i>.<br>"
+            "• Con <i>Reproducción automática</i>, cuando termina un video arranca el siguiente de la cola.<br>"
+            "• La pestaña <i>Reproductor</i> es una vista previa sin sonido de lo que se ve en OBS.<br><br>"
+            "<b>Anti-spam</b><br>"
+            "Los mods y el streamer no tienen límite; el resto tiene un máximo de videos en cola por usuario."
+        )
+        lbl.setWordWrap(True)
+        lbl.setTextFormat(Qt.RichText)
+        layout.addWidget(create_retro_window("Guía rápida", lbl, "orange"))
         return page
 
     def create_videoshare_dash(self):
         page, layout = self.create_page_wrapper("⚙️ Dashboard - VideoShare")
-        
+        cfg = self.settings["videoshare"]
+
         h_layout = QHBoxLayout()
         col_left = QVBoxLayout()
-        
-        # Configuración de Comando
-        cmd_inner = QVBoxLayout()
-        cmd_inner.addWidget(QLabel("Comando para pedir videos:"))
-        self.input_vs_cmd = QLineEdit("!play")
-        cmd_inner.addWidget(self.input_vs_cmd)
-        col_left.addWidget(create_retro_window("Configuración", cmd_inner, "blue"))
-        
-        # Filtros (Desactivados por ahora, mock)
-        filters_inner = QHBoxLayout()
-        for src in ["YouTube", "TikTok"]:
-            cb = QCheckBox(src)
-            cb.setChecked(True)
-            filters_inner.addWidget(cb)
-        col_left.addWidget(create_retro_window("Plataformas Permitidas", filters_inner, "orange"))
+
+        def save(key, value):
+            cfg[key] = value
+            self.schedule_settings_save()
+
+        # Configuración
+        cfg_inner = QGridLayout()
+        cfg_inner.setColumnStretch(1, 1)
+        cfg_inner.addWidget(QLabel("Comando:"), 0, 0)
+        inp_cmd = QLineEdit(cfg["command"])
+        inp_cmd.editingFinished.connect(lambda: save("command", inp_cmd.text().strip() or "!play"))
+        cfg_inner.addWidget(inp_cmd, 0, 1)
+
+        cfg_inner.addWidget(QLabel("Por usuario:"), 1, 0)
+        sp_user = QSpinBox()
+        sp_user.setRange(1, 20)
+        sp_user.setSuffix(" en cola")
+        sp_user.setValue(int(cfg["max_per_user"]))
+        sp_user.valueChanged.connect(lambda v: save("max_per_user", v))
+        cfg_inner.addWidget(sp_user, 1, 1)
+
+        cfg_inner.addWidget(QLabel("Cola máxima:"), 2, 0)
+        sp_queue = QSpinBox()
+        sp_queue.setRange(1, 200)
+        sp_queue.setSuffix(" videos")
+        sp_queue.setValue(int(cfg["max_queue"]))
+        sp_queue.valueChanged.connect(lambda v: save("max_queue", v))
+        cfg_inner.addWidget(sp_queue, 2, 1)
+
+        cb_auto = QCheckBox("Reproducción automática")
+        cb_auto.setChecked(cfg["autoplay"])
+        cb_auto.toggled.connect(lambda v: save("autoplay", v))
+        cfg_inner.addWidget(cb_auto, 3, 0, 1, 2)
+
+        plat_row = QHBoxLayout()
+        for key, name in (("youtube", "YouTube"), ("tiktok", "TikTok")):
+            cb = QCheckBox(name)
+            cb.setChecked(cfg[key])
+            cb.toggled.connect(lambda v, k=key: save(k, v))
+            plat_row.addWidget(cb)
+        plat_row.addStretch()
+        cfg_inner.addWidget(QLabel("Plataformas:"), 4, 0)
+        cfg_inner.addLayout(plat_row, 4, 1)
+        col_left.addWidget(create_retro_window("Configuración", cfg_inner, "blue"))
+
+        # Link para OBS
+        obs_inner = QVBoxLayout()
+        obs_row = QHBoxLayout()
+        inp_obs = QLineEdit(f"{SERVER_URL}/videoshare.html")
+        inp_obs.setReadOnly(True)
+        btn_copy = QPushButton("Copiar")
+        btn_copy.setProperty("class", "primary-btn")
+        btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(inp_obs.text()))
+        obs_row.addWidget(inp_obs)
+        obs_row.addWidget(btn_copy)
+        obs_inner.addLayout(obs_row)
+        obs_help = QLabel("Fuente de Navegador en OBS (sugerido 1280x720).")
+        obs_help.setWordWrap(True)
+        obs_inner.addWidget(obs_help)
+        col_left.addWidget(create_retro_window("Link para OBS", obs_inner, "pink"))
         col_left.addStretch()
-        
+
         # Cola de Reproducción
         col_right = QVBoxLayout()
         queue_inner = QVBoxLayout()
-        
+
+        self.lbl_vs_now = QLabel("⏹️ Nada en reproducción")
+        self.lbl_vs_now.setObjectName("ttsNowPlaying")
+        self.lbl_vs_now.setWordWrap(True)
+        queue_inner.addWidget(self.lbl_vs_now)
+
         self.list_vs_queue = QListWidget()
         queue_inner.addWidget(self.list_vs_queue)
-        
+
         q_btns = QHBoxLayout()
-        self.btn_vs_play = QPushButton("▶️ Reproducir Siguiente")
-        self.btn_vs_play.clicked.connect(self.play_next_video)
-        
-        self.btn_vs_remove = QPushButton("🗑️ Eliminar Seleccionado")
-        self.btn_vs_remove.clicked.connect(self.remove_selected_video)
-        
-        q_btns.addWidget(self.btn_vs_play)
-        q_btns.addWidget(self.btn_vs_remove)
+        btn_play = QPushButton("▶️ Siguiente")
+        btn_play.clicked.connect(self.videoshare.play_next)
+        btn_stop = QPushButton("⏹️ Detener")
+        btn_stop.clicked.connect(self.videoshare.stop)
+        btn_remove = QPushButton("🗑️ Eliminar")
+        btn_remove.clicked.connect(lambda: self.videoshare.remove(self.list_vs_queue.currentRow()))
+        for b in (btn_play, btn_stop, btn_remove):
+            q_btns.addWidget(b)
         queue_inner.addLayout(q_btns)
-        
-        col_right.addWidget(create_retro_window("Cola de Reproducción", queue_inner, "pink"))
-        
+        col_right.addWidget(create_retro_window("Cola de Reproducción", queue_inner, "red"))
+
+        log_inner = QVBoxLayout()
+        self.list_vs_log = QListWidget()
+        self.list_vs_log.setFixedHeight(140)
+        log_inner.addWidget(self.list_vs_log)
+        col_right.addWidget(create_retro_window("Actividad", log_inner, "orange"))
+        col_right.addStretch()
+
         h_layout.addLayout(col_left, 1)
         h_layout.addLayout(col_right, 2)
         layout.addLayout(h_layout)
         return page
 
     def create_videoshare_viewer(self):
-        page, layout = self.create_page_wrapper("📺 Reproductor", align_top=False)
+        page, layout = self.create_page_wrapper("📺 Reproductor (vista previa sin sonido)", align_top=False)
         self.vs_web_view = QWebEngineView()
-        self.vs_web_view.setUrl("about:blank")
-        
+        self.vs_web_view.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
+        self.vs_web_view.setHtml(WAITING_HTML)
+
         view_wrapper = QFrame()
         view_wrapper.setStyleSheet("border: 2px solid #2a2a2a; background: black;")
         vw_layout = QVBoxLayout(view_wrapper)
         vw_layout.setContentsMargins(0,0,0,0)
         vw_layout.addWidget(self.vs_web_view)
-        
+
         layout.addWidget(view_wrapper)
         return page
 
-    def process_videoshare_chat(self, data):
-        if not hasattr(self, 'input_vs_cmd'): return
-        cmd = self.input_vs_cmd.text().strip().lower()
-        if not cmd:
-            cmd = "!play"
-            
-        msg = data.get('message', '').strip()
-        if msg.lower().startswith(cmd + " "):
-            url = msg[len(cmd):].strip()
-            self.parse_and_add_video(url, data.get('username', 'User'))
-
-    def parse_and_add_video(self, url, username):
-        import re
-        yt_regex = r"(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:[^\/\n\s]+\/\S+\/|(?:v|e(?:mbed)?)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})"
-        tt_regex = r"(?:https?:\/\/)?(?:www\.)?(?:tiktok\.com\/@[\w.-]+\/video\/|vt\.tiktok\.com\/)(\d+)"
-        
-        yt_match = re.search(yt_regex, url)
-        tt_match = re.search(tt_regex, url)
-        
-        if yt_match:
-            vid = yt_match.group(1)
-            self.videoshare_queue.append({'type': 'youtube', 'id': vid, 'user': username})
-            self.update_vs_queue_ui()
-        elif tt_match:
-            vid = tt_match.group(1)
-            self.videoshare_queue.append({'type': 'tiktok', 'id': vid, 'user': username})
-            self.update_vs_queue_ui()
-
-    def update_vs_queue_ui(self):
+    def on_vs_queue_changed(self, items):
         self.list_vs_queue.clear()
-        for idx, v in enumerate(self.videoshare_queue):
-            plat = "YT" if v['type'] == 'youtube' else "TK"
-            self.list_vs_queue.addItem(f"{idx+1}. [{plat}] ID: {v['id']} (Pedidor: @{v['user']})")
+        for idx, text in enumerate(items):
+            self.list_vs_queue.addItem(f"{idx + 1}. {text}")
 
-    def play_next_video(self):
-        if not self.videoshare_queue:
-            self.vs_web_view.setUrl("about:blank")
-            return
-            
-        v = self.videoshare_queue.pop(0)
-        self.update_vs_queue_ui()
-        
-        if v['type'] == 'youtube':
-            self.vs_web_view.setUrl(f"https://www.youtube.com/embed/{v['id']}?autoplay=1")
-        elif v['type'] == 'tiktok':
-            self.vs_web_view.setUrl(f"https://www.tiktok.com/embed/v2/{v['id']}")
+    def on_vs_now_playing(self, text):
+        self.lbl_vs_now.setText(f"▶️ {text}" if text else "⏹️ Nada en reproducción")
 
-    def remove_selected_video(self):
-        row = self.list_vs_queue.currentRow()
-        if row >= 0 and row < len(self.videoshare_queue):
-            self.videoshare_queue.pop(row)
-            self.update_vs_queue_ui()
+    def append_vs_log(self, line):
+        self.list_vs_log.addItem(line)
+        if self.list_vs_log.count() > 300:
+            self.list_vs_log.takeItem(0)
+        self.list_vs_log.scrollToBottom()
 
     # --- TTS ---
     def create_tts_info(self):

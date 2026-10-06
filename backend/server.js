@@ -329,6 +329,19 @@ io.on('connection', (socket) => {
     socket.on('ping_req', () => {
         socket.emit('pong_ack');
     });
+
+    // VideoShare: la app de escritorio manda órdenes y videoshare.html (OBS) avisa cuando termina
+    socket.on('videoshare_play', (video) => {
+        const validId = video && (
+            (video.type === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(video.id)) ||
+            (video.type === 'tiktok' && /^\d+$/.test(video.id)));
+        if (!validId) return;
+        io.emit('videoshare_play', {
+            type: video.type, id: video.id, user: String(video.user || ''), playId: video.playId
+        });
+    });
+    socket.on('videoshare_stop', () => io.emit('videoshare_stop'));
+    socket.on('videoshare_ended', (data) => io.emit('videoshare_ended', data));
 });
 
 server.on('error', (err) => {
