@@ -1,15 +1,18 @@
 import sys
 import os
 import json
+import subprocess
+import threading
 import socketio
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QStackedWidget, QFrame,
     QGridLayout, QCheckBox, QListWidget, QListWidgetItem, QSlider,
-    QSizePolicy
+    QSizePolicy, QPlainTextEdit
 )
-from PySide6.QtCore import Qt, QTimer, QProcess, Signal, QObject, QThread
+from PySide6.QtCore import Qt, QTimer, QProcess, Signal, QObject, QThread, QUrl
 from PySide6.QtGui import QFont
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 # --- RUTAS AL PROYECTO BACKEND ---
@@ -17,14 +20,41 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MULTICHAT_DIR = os.path.join(BASE_DIR, "backend")
 CONFIG_PATH = os.path.join(MULTICHAT_DIR, "config.json")
 NODE_SCRIPT = os.path.join(MULTICHAT_DIR, "server.js")
+SERVER_PID_PATH = os.path.join(MULTICHAT_DIR, ".server.pid")
+
+def read_config():
+    try:
+        with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+SERVER_PORT = int(read_config().get("port") or 3000)
+SERVER_URL = f"http://localhost:{SERVER_PORT}"
+
+WAITING_HTML = """
+<body style="background:#2a2a2a;color:#f8e4c8;font-family:'Comic Sans MS',sans-serif;
+             display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+  <h2>⏳ Esperando al servidor...</h2>
+</body>
+"""
 
 # --- SOCKET.IO SIGNALS ---
 class SocketSignals(QObject):
     status_updated = Signal(dict)
     chat_received = Signal(dict)
+    socket_state = Signal(bool)
 
 sio_signals = SocketSignals()
-sio = socketio.Client()
+sio = socketio.Client(reconnection_delay=1, reconnection_delay_max=5)
+
+@sio.event
+def connect():
+    sio_signals.socket_state.emit(True)
+
+@sio.event
+def disconnect(*args):
+    sio_signals.socket_state.emit(False)
 
 @sio.on('platform_status')
 def on_platform_status(data):
@@ -121,7 +151,16 @@ def get_stylesheet(is_dark=False):
     
     QCheckBox::indicator {{ width: 18px; height: 18px; border: 2px solid {border}; background: {"#222" if is_dark else "#fff"}; }}
     QCheckBox::indicator:checked {{ background: {c_orange}; }}
+
+    #serverConsole {{ background-color: #1a1a1a; color: #c8f8c8; border: 2px solid {border}; font-family: Consolas, monospace; font-size: 12px; }}
     """
+
+STATUS_BADGE_STYLE = "background-color: {bg}; padding: 4px 10px; border: 1px solid #2a2a2a; border-radius: 12px; font-size: 12px; color: black; font-weight: {weight};"
+
+def set_status_badge(label, text, color="red"):
+    bg = {"green": "#a8e6cf", "yellow": "#fce38a", "red": "#f8c8c8"}[color]
+    label.setText(text)
+    label.setStyleSheet(STATUS_BADGE_STYLE.format(bg=bg, weight="bold" if color == "green" else "normal"))
 
 def create_retro_window(title_text, content_layout, color_class="orange"):
     window = QFrame()
@@ -208,6 +247,154 @@ class KickFetchThread(QThread):
             self.error.emit(str(e))
 
 
+class ServerManager(QObject):
+    """Lanza y vigila el servidor Node (backend/server.js) y el cliente Socket.IO."""
+    log_line = Signal(str)
+    state_changed = Signal(str)  # "starting" | "running" | "stopped" | "error"
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.state = "stopped"
+        self._buffer = ""
+        self._stopping = False
+        self._restart_pending = False
+        self._socket_thread = None
+        self.net = QNetworkAccessManager(self)
+
+        self.process = QProcess(self)
+        self.process.setWorkingDirectory(MULTICHAT_DIR)
+        self.process.setProcessChannelMode(QProcess.MergedChannels)
+        self.process.started.connect(self._write_pid_file)
+        self.process.readyReadStandardOutput.connect(self._read_output)
+        self.process.errorOccurred.connect(self._on_error)
+        self.process.finished.connect(self._on_finished)
+
+    def _set_state(self, state):
+        self.state = state
+        self.state_changed.emit(state)
+
+    def is_running(self):
+        return self.process.state() != QProcess.NotRunning
+
+    def start(self):
+        if self.is_running():
+            return
+        self._kill_stale_server()
+        self._stopping = False
+        self._set_state("starting")
+        self.log_line.emit("[Hub] Iniciando servidor...")
+        # Ruta absoluta para poder reconocer este proceso después (ver _is_our_server)
+        self.process.start("node", [NODE_SCRIPT])
+
+    def stop(self):
+        if self.is_running():
+            self._stopping = True
+            # En Windows terminate() manda WM_CLOSE, que node ignora: hay que usar kill()
+            self.process.kill()
+            self.process.waitForFinished(2000)
+        self._remove_pid_file()
+
+    def restart(self):
+        if self.is_running():
+            self._stopping = True
+            self._restart_pending = True
+            self.process.kill()
+        else:
+            self.start()
+
+    def connect_socket(self):
+        """Conecta Socket.IO una sola vez; si se corta, python-socketio reconecta solo."""
+        if self._socket_thread is not None:
+            return
+
+        def run():
+            try:
+                sio.connect(SERVER_URL, retry=True)
+            except Exception as e:
+                self.log_line.emit(f"[Hub] Error de Socket.IO: {e}")
+
+        self._socket_thread = threading.Thread(target=run, daemon=True)
+        self._socket_thread.start()
+
+    def push_config(self, data):
+        """Manda la config en caliente: el servidor reconecta las plataformas sin reiniciar Node."""
+        req = QNetworkRequest(QUrl(f"{SERVER_URL}/api/config"))
+        req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        reply = self.net.post(req, json.dumps(data).encode('utf-8'))
+        reply.finished.connect(lambda: self._on_config_pushed(reply))
+
+    def _on_config_pushed(self, reply):
+        if reply.error() == QNetworkReply.NoError:
+            self.log_line.emit("[Hub] Configuración enviada. Reconectando plataformas...")
+        else:
+            self.log_line.emit(f"[Hub] No se pudo enviar la config ({reply.errorString()}). Reiniciando servidor...")
+            self.restart()
+        reply.deleteLater()
+
+    def _read_output(self):
+        self._buffer += bytes(self.process.readAllStandardOutput()).decode('utf-8', errors='replace')
+        *lines, self._buffer = self._buffer.split('\n')
+        for line in lines:
+            line = line.rstrip('\r')
+            if not line:
+                continue
+            self.log_line.emit(line)
+            if "Servidor corriendo" in line:
+                self._set_state("running")
+
+    def _on_error(self, error):
+        if error == QProcess.FailedToStart:
+            self.log_line.emit("[Hub] No se pudo iniciar Node.js. ¿Está instalado y en el PATH? (nodejs.org)")
+            self._set_state("error")
+
+    def _on_finished(self, exit_code, exit_status):
+        self._remove_pid_file()
+        if self._restart_pending:
+            self._restart_pending = False
+            self.log_line.emit("[Hub] Reiniciando servidor...")
+            QTimer.singleShot(300, self.start)
+            return
+        if self._stopping:
+            self._set_state("stopped")
+        else:
+            self.log_line.emit(f"[Hub] El servidor se cerró inesperadamente (código {exit_code}).")
+            self._set_state("error")
+
+    def _write_pid_file(self):
+        try:
+            with open(SERVER_PID_PATH, 'w') as f:
+                f.write(str(self.process.processId()))
+        except OSError:
+            pass
+
+    def _remove_pid_file(self):
+        try:
+            os.remove(SERVER_PID_PATH)
+        except OSError:
+            pass
+
+    def _kill_stale_server(self):
+        """Si la app se cerró de golpe, el servidor anterior puede seguir vivo ocupando el puerto."""
+        try:
+            with open(SERVER_PID_PATH) as f:
+                pid = int(f.read().strip())
+        except (OSError, ValueError):
+            return
+        if os.name == 'nt' and self._is_our_server(pid):
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+            self.log_line.emit(f"[Hub] Cerrado un servidor anterior que había quedado abierto (PID {pid}).")
+        self._remove_pid_file()
+
+    @staticmethod
+    def _is_our_server(pid):
+        # Los PIDs se reciclan: confirmar que sigue siendo nuestro node server.js antes de matarlo
+        cmd = f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"
+        result = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True,
+                                text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        return NODE_SCRIPT.lower() in result.stdout.lower()
+
+
 class StreamerHub(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -225,14 +412,16 @@ class StreamerHub(QMainWindow):
         self.nav_buttons = []
         
         # --- Lógica MultiChat ---
-        self.node_process = QProcess(self)
-        self.node_process.setWorkingDirectory(MULTICHAT_DIR)
-        
+        self.server = ServerManager(self)
+
         # UI Elements for Multichat status
         self.mc_status_labels = {}
         self.mc_inputs = {}
-        
-        # Conectar señales de Socket.IO
+
+        # Conectar señales del servidor y de Socket.IO
+        self.server.log_line.connect(self.append_server_log)
+        self.server.state_changed.connect(self.on_server_state)
+        sio_signals.socket_state.connect(self.on_socket_state)
         sio_signals.status_updated.connect(self.update_multichat_status)
         
         self.videoshare_queue = []
@@ -252,12 +441,16 @@ class StreamerHub(QMainWindow):
         
         self.load_multichat_config()
 
+        # El servidor arranca solo con la app; Socket.IO reintenta hasta que esté listo
+        self.server.start()
+        self.server.connect_socket()
+
     def closeEvent(self, event):
-        if self.node_process.state() == QProcess.Running:
-            self.node_process.terminate()
-            self.node_process.waitForFinished(1000)
-        if sio.connected:
-            sio.disconnect()
+        self.server.stop()
+        try:
+            sio.shutdown()  # corta también los reintentos de conexión pendientes
+        except Exception:
+            pass
         event.accept()
 
     def apply_theme(self):
@@ -415,69 +608,60 @@ class StreamerHub(QMainWindow):
 
     # --- MULTICHAT LOGIC ---
     def load_multichat_config(self):
-        try:
-            with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                self.mc_inputs['kick'].setText(data.get("kickUsername", ""))
-                self.mc_inputs['tiktok'].setText(data.get("tiktokUsername", ""))
-                self.mc_inputs['twitch'].setText(data.get("twitchUsername", ""))
-                self.mc_inputs['youtube'].setText(data.get("youtubeId", ""))
-        except Exception as e:
-            print("Error loading config:", e)
+        data = read_config()
+        self.mc_inputs['kick'].setText(data.get("kickUsername", ""))
+        self.mc_inputs['tiktok'].setText(data.get("tiktokUsername", ""))
+        self.mc_inputs['twitch'].setText(data.get("twitchUsername", ""))
+        self.mc_inputs['youtube'].setText(data.get("youtubeId", ""))
 
     def save_and_connect_multichat(self):
-        # 1. Guardar config
-        try:
-            with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-        except:
-            data = {}
-            
+        data = read_config()
         data["kickUsername"] = self.mc_inputs['kick'].text().strip()
         data["tiktokUsername"] = self.mc_inputs['tiktok'].text().strip()
         data["twitchUsername"] = self.mc_inputs['twitch'].text().strip()
         data["youtubeId"] = self.mc_inputs['youtube'].text().strip()
-        
+
         with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
-            
-        # 2. Reiniciar el backend
-        if self.node_process.state() == QProcess.Running:
-            self.node_process.terminate()
-            self.node_process.waitForFinished(2000)
-            
-        # Matamos al puerto si queda colgado sin abrir ventana CMD
-        if os.name == 'nt':
-            import subprocess
-            subprocess.run(["taskkill", "/F", "/IM", "node.exe"], creationflags=subprocess.CREATE_NO_WINDOW)
-            
-        self.node_process.start("node", ["server.js"])
-        
-        # 3. Conectar al Socket.IO
-        QTimer.singleShot(2000, self.connect_socketio) # Esperar a que el server levante
-        
-    def connect_socketio(self):
-        if not sio.connected:
-            try:
-                sio.connect('http://localhost:3000')
-            except Exception as e:
-                print("Socket.IO connect error:", e)
-                
-        # Refrescar vista web
-        if hasattr(self, 'web_chat_view'):
-            self.web_chat_view.setUrl("http://localhost:3000/")
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+        # Con el servidor andando no hace falta reiniciarlo: /api/config reconecta las plataformas
+        if self.server.state == "running":
+            self.server.push_config(data)
+        else:
+            self.server.restart()
+
+    def append_server_log(self, line):
+        if hasattr(self, 'server_console'):
+            self.server_console.appendPlainText(line)
+
+    def on_server_state(self, state):
+        if 'server' not in self.mc_status_labels:
+            return
+        text, color = {
+            "starting": ("Iniciando...", "yellow"),
+            "running": ("Activo", "green"),
+            "stopped": ("Detenido", "red"),
+            "error": ("Error", "red"),
+        }[state]
+        set_status_badge(self.mc_status_labels['server'], text, color)
+
+    def on_socket_state(self, connected):
+        if connected:
+            # El servidor (re)arrancó: recargar las vistas que muestran el chat
+            for view in (getattr(self, 'web_chat_view', None), getattr(self, 'floating_web_view', None)):
+                if view is not None:
+                    view.setUrl(QUrl(f"{SERVER_URL}/"))
+        else:
+            self.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 
     def update_multichat_status(self, platform_status):
         # platform_status -> {"kick": true, "tiktok": false, ...}
         for plat, connected in platform_status.items():
-            if plat in self.mc_status_labels:
-                lbl = self.mc_status_labels[plat]
+            if plat in self.mc_status_labels and plat != 'server':
                 if connected:
-                    lbl.setText("Conectado")
-                    lbl.setStyleSheet("background-color: #a8e6cf; padding: 4px 10px; border: 1px solid #2a2a2a; border-radius: 12px; font-size: 12px; color: black; font-weight: bold;")
+                    set_status_badge(self.mc_status_labels[plat], "Conectado", "green")
                 else:
-                    lbl.setText("Desconectado")
-                    lbl.setStyleSheet("background-color: #f8c8c8; padding: 4px 10px; border: 1px solid #2a2a2a; border-radius: 12px; font-size: 12px; color: black;")
+                    set_status_badge(self.mc_status_labels[plat], "Desconectado", "red")
 
 
     def create_multichat_info(self):
@@ -524,6 +708,16 @@ class StreamerHub(QMainWindow):
         
         col_right = QVBoxLayout()
         status_inner = QVBoxLayout()
+
+        server_row = QHBoxLayout()
+        server_row.addWidget(QLabel("🖥️ Servidor local"))
+        server_row.addStretch()
+        lbl_server = QLabel()
+        set_status_badge(lbl_server, "Detenido", "red")
+        self.mc_status_labels['server'] = lbl_server
+        server_row.addWidget(lbl_server)
+        status_inner.addLayout(server_row)
+
         for key, plat, icon_path in [
             ("kick", "Kick", "assets/kick.ico"), 
             ("tiktok", "TikTok", "assets/tiktok.ico"), 
@@ -536,8 +730,8 @@ class StreamerHub(QMainWindow):
             row.addWidget(icon_lbl)
             row.addWidget(QLabel(plat))
             row.addStretch()
-            lbl_stat = QLabel("Desconectado")
-            lbl_stat.setStyleSheet("background-color: #f8c8c8; padding: 4px 10px; border: 1px solid #2a2a2a; border-radius: 12px; font-size: 12px; color: black;")
+            lbl_stat = QLabel()
+            set_status_badge(lbl_stat, "Desconectado", "red")
             self.mc_status_labels[key] = lbl_stat
             row.addWidget(lbl_stat)
             status_inner.addLayout(row)
@@ -545,10 +739,11 @@ class StreamerHub(QMainWindow):
         
         obs_inner = QVBoxLayout()
         obs_row = QHBoxLayout()
-        inp_obs = QLineEdit("http://localhost:3000/")
+        inp_obs = QLineEdit(f"{SERVER_URL}/")
         inp_obs.setReadOnly(True)
         btn_copy = QPushButton("Copiar")
         btn_copy.setProperty("class", "primary-btn")
+        btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(inp_obs.text()))
         obs_row.addWidget(inp_obs)
         obs_row.addWidget(btn_copy)
         obs_inner.addLayout(obs_row)
@@ -560,6 +755,20 @@ class StreamerHub(QMainWindow):
         h_layout.addLayout(col_left, 1)
         h_layout.addLayout(col_right, 1)
         layout.addLayout(h_layout)
+
+        console_inner = QVBoxLayout()
+        self.server_console = QPlainTextEdit()
+        self.server_console.setObjectName("serverConsole")
+        self.server_console.setReadOnly(True)
+        self.server_console.setMaximumBlockCount(500)
+        self.server_console.setFixedHeight(160)
+        console_inner.addWidget(self.server_console)
+
+        btn_restart = QPushButton("🔄 Reiniciar Servidor")
+        btn_restart.setProperty("class", "primary-btn")
+        btn_restart.clicked.connect(self.server.restart)
+        console_inner.addWidget(btn_restart, alignment=Qt.AlignRight)
+        layout.addWidget(create_retro_window("Consola del Servidor", console_inner, "blue"))
         return page
 
     def create_multichat_viewer(self):
@@ -575,7 +784,7 @@ class StreamerHub(QMainWindow):
         layout.addLayout(h_layout)
         
         self.web_chat_view = QWebEngineView()
-        self.web_chat_view.setUrl("http://localhost:3000/index.html")
+        self.web_chat_view.setHtml(WAITING_HTML)
         
         view_wrapper = QFrame()
         view_wrapper.setStyleSheet("border: 2px solid #2a2a2a; background: #2a2a2a;")
@@ -599,9 +808,12 @@ class StreamerHub(QMainWindow):
             cl = QVBoxLayout(cw)
             cl.setContentsMargins(0,0,0,0)
             
-            web_view = QWebEngineView()
-            web_view.setUrl("http://localhost:3000/index.html")
-            cl.addWidget(web_view)
+            self.floating_web_view = QWebEngineView()
+            if sio.connected:
+                self.floating_web_view.setUrl(QUrl(f"{SERVER_URL}/"))
+            else:
+                self.floating_web_view.setHtml(WAITING_HTML)
+            cl.addWidget(self.floating_web_view)
             
             self.floating_chat_win.setCentralWidget(cw)
             self.floating_chat_win.show()

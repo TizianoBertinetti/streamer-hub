@@ -89,7 +89,9 @@ async function connectKick() {
     if (!config.kickUsername) return;
 
     try {
-        const res = await axios.get(`https://kick.com/api/v1/channels/${config.kickUsername}`);
+        const res = await axios.get(`https://kick.com/api/v1/channels/${config.kickUsername}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+        });
         const chatroomId = res.data.chatroom.id;
 
         const pusher = new Pusher('32cbd69e4b950bf97679', { cluster: 'us2', forceTLS: true });
@@ -324,6 +326,15 @@ io.on('connection', (socket) => {
     socket.on('ping_req', () => {
         socket.emit('pong_ack');
     });
+});
+
+server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+        console.error(`[Sistema] El puerto ${config.port || 3000} ya está en uso. ¿Hay otro MultiChat abierto (por ejemplo 1_Iniciar_Chat.bat)?`);
+    } else {
+        console.error('[Sistema] Error del servidor:', err.message);
+    }
+    process.exit(1);
 });
 
 server.listen(config.port || 3000, () => {
