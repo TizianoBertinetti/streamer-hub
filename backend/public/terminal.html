@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MULTICHAT // TERMINAL v2.0</title>
+
+  <!-- JetBrains Mono — fuente monoespaciada estricta -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap"></noscript>
+
+  <link rel="stylesheet" href="terminal.css">
+</head>
+
+<body>
+  <!-- =========================================================
+       TERMINAL ROOT — Grid 3 filas: titlebar | feed | statusbar
+       ========================================================= -->
+  <div id="terminal-root">
+
+    <!-- ═══════════════════════════════════════════════════════
+         TITLE BAR — Decoración de ventana UNIX + platform dots
+         ═══════════════════════════════════════════════════════ -->
+    <header id="title-bar" role="banner">
+      <span class="title-bar__prefix">root@multichat:~$</span>
+      <span class="title-bar__name">▶ MULTICHAT TERMINAL v2.0</span>
+
+      <!-- Indicadores de conexión por plataforma -->
+      <div class="title-bar__platforms" role="status" aria-label="Estado de plataformas">
+        <span class="platform-dot" data-platform="kick"    title="Kick">KICK</span>
+        <span class="platform-dot" data-platform="twitch"  title="Twitch">TWITCH</span>
+        <span class="platform-dot" data-platform="tiktok"  title="TikTok">TIKTOK</span>
+        <span class="platform-dot" data-platform="youtube" title="YouTube">YT</span>
+      </div>
+
+      <span class="title-bar__pid" aria-hidden="true">PID:3000</span>
+    </header>
+
+    <!-- ═══════════════════════════════════════════════════════
+         FEED VIEWPORT — Área de scroll del chat
+         ═══════════════════════════════════════════════════════ -->
+    <main id="feed-viewport" role="log" aria-label="Feed de mensajes" aria-live="polite" aria-atomic="false">
+
+      <!-- Scroll-to-bottom button -->
+      <button id="scroll-to-bottom" aria-label="Ir al último mensaje" type="button">
+        ▼ NEW MSGS
+      </button>
+
+      <!-- Feed buffer — aquí se insertan los msg-row -->
+      <div id="feed-buffer">
+
+        <!-- Línea de bienvenida / prompt inicial -->
+        <div class="prompt-line" aria-hidden="true">
+          <span class="prompt-sym">$</span>
+          <span>multichat --connect --platforms=kick,twitch,tiktok,youtube</span>
+          <span class="cursor"></span>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- ═══════════════════════════════════════════════════════
+         STATUS BAR — Métricas en tiempo real estilo UNIX
+         ═══════════════════════════════════════════════════════ -->
+    <footer id="status-bar" role="status" aria-label="Métricas del sistema">
+
+      <!-- WSS State -->
+      <div class="sb-cell">
+        <span id="sb-wss" class="wss-badge connecting">WSS: CONNECTING...</span>
+      </div>
+
+      <!-- Separador -->
+      <div class="sb-cell" aria-label="Mensajes por segundo">
+        <span class="sb-label">M/s:</span>
+        <span id="sb-mps" class="sb-value ok">0</span>
+      </div>
+
+      <div class="sb-cell" aria-label="Latencia">
+        <span class="sb-label">PING:</span>
+        <span id="sb-ping" class="sb-value ok">--ms</span>
+      </div>
+
+      <div class="sb-cell" aria-label="Nodos en DOM">
+        <span class="sb-label">DOM:</span>
+        <span id="sb-nodes" class="sb-value ok">0</span>
+        <span class="sb-label">/ 200</span>
+      </div>
+
+      <div class="sb-cell" aria-label="Total de mensajes recibidos">
+        <span class="sb-label">TOTAL:</span>
+        <span id="sb-total" class="sb-value ok">0</span>
+      </div>
+
+      <!-- Timestamp en vivo -->
+      <div class="sb-cell" style="margin-left: auto; border-right: none;">
+        <span class="sb-label">SYS:</span>
+        <span id="sb-time" class="sb-value" style="color:var(--text-secondary);">--:--:--</span>
+      </div>
+
+    </footer>
+
+  </div><!-- #terminal-root -->
+
+  <!-- Socket.IO + Motor del terminal -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="terminal.js"></script>
+
+  <!-- Clock en vivo (secundario — no bloquea nada crítico) -->
+  <script>
+    (function() {
+      const clockEl = document.getElementById('sb-time');
+      if (!clockEl) return;
+      function tick() {
+        const now = new Date();
+        clockEl.textContent =
+          String(now.getHours()).padStart(2,'0') + ':' +
+          String(now.getMinutes()).padStart(2,'0') + ':' +
+          String(now.getSeconds()).padStart(2,'0');
+      }
+      tick();
+      setInterval(tick, 1000);
+    })();
+  </script>
+
+</body>
+</html>

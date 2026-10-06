@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MultiChat de Uplifto</title>
+    <link rel="stylesheet" href="retro-theme.css">
+    <link rel="stylesheet" href="dashboard.css">
+</head>
+<body class="retro-theme-active">
+
+    <div class="container">
+        <header style="margin-bottom: 2rem; text-align: center;">
+            <h1 style="font-size: 2.5rem; margin-bottom: 0.5rem; text-shadow: 2px 2px 0px #fff;">MultiChat de Uplifto</h1>
+            <p style="font-weight: bold;">Panel de Control y Estado de Conexiones</p>
+        </header>
+
+        <div class="grid">
+            <!-- Columna Izquierda: Configuracion -->
+            <div class="retro-window">
+                <div class="retro-title-bar orange">
+                    <span class="retro-title-text">Cuentas</span>
+                    <div class="retro-window-controls">
+                        <div class="retro-control-btn">-</div>
+                        <div class="retro-control-btn close">X</div>
+                    </div>
+                </div>
+                <div class="retro-window-content">
+                    <form id="config-form">
+                        <div class="input-group">
+                            <label for="kickUsername">Kick Username</label>
+                            <input type="text" id="kickUsername" class="retro-input" placeholder="Ej: Julkarr">
+                        </div>
+
+                        <div class="input-group">
+                            <label for="tiktokUsername">TikTok Username</label>
+                            <input type="text" id="tiktokUsername" class="retro-input" placeholder="Ej: leaanrrito">
+                        </div>
+
+                        <div class="input-group">
+                            <label for="twitchUsername">Twitch Username</label>
+                            <input type="text" id="twitchUsername" class="retro-input" placeholder="Ej: elxokas">
+                        </div>
+
+                        <div class="input-group">
+                            <label for="youtubeId">YouTube Video ID / Handle</label>
+                            <input type="text" id="youtubeId" class="retro-input" placeholder="Ej: @PewDiePie o dQw4w9WgXcQ">
+                            <small>Usa tu @usuario o el ID del directo en vivo.</small>
+                        </div>
+
+                        <button type="submit" class="retro-btn" id="save-btn" style="width: 100%; margin-top: 1rem;">
+                            Guardar y Conectar
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Columna Derecha: Estado -->
+            <div>
+                <div class="retro-window status-panel" style="margin-bottom: 1rem;">
+                    <div class="retro-title-bar red">
+                        <span class="retro-title-text">Estado en Vivo</span>
+                        <div class="retro-window-controls">
+                            <div class="retro-control-btn">-</div>
+                            <div class="retro-control-btn close">X</div>
+                        </div>
+                    </div>
+                    <div class="retro-window-content">
+                        <div class="status-list">
+                            <div class="status-item" id="status-kick">
+                                <div class="status-info">
+                                    <img src="https://kick.com/favicon.ico" class="platform-icon" alt="Kick">
+                                    <span>Kick</span>
+                                </div>
+                                <div class="status-badge disconnected">Desconectado</div>
+                            </div>
+
+                            <div class="status-item" id="status-tiktok">
+                                <div class="status-info">
+                                    <img src="https://www.tiktok.com/favicon.ico" class="platform-icon" alt="TikTok">
+                                    <span>TikTok</span>
+                                </div>
+                                <div class="status-badge disconnected">Desconectado</div>
+                            </div>
+
+                            <div class="status-item" id="status-twitch">
+                                <div class="status-info">
+                                    <img src="https://static.twitchcdn.net/assets/favicon-32-e29e246c157142c94346.png" class="platform-icon" alt="Twitch">
+                                    <span>Twitch</span>
+                                </div>
+                                <div class="status-badge disconnected">Desconectado</div>
+                            </div>
+
+                            <div class="status-item" id="status-youtube">
+                                <div class="status-info">
+                                    <img src="https://www.youtube.com/favicon.ico" class="platform-icon" alt="YouTube">
+                                    <span>YouTube</span>
+                                </div>
+                                <div class="status-badge disconnected">Desconectado</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="retro-window">
+                    <div class="retro-title-bar pink">
+                        <span class="retro-title-text">Link para OBS</span>
+                        <div class="retro-window-controls">
+                            <div class="retro-control-btn close">X</div>
+                        </div>
+                    </div>
+                    <div class="retro-window-content">
+                        <div class="copy-box" style="display:flex; gap:0.5rem;">
+                            <input type="text" value="http://localhost:3000/" readonly id="obs-link" class="retro-input" style="flex:1;">
+                            <button id="copy-btn" class="retro-btn">Copiar</button>
+                        </div>
+                        <p style="font-size: 0.9rem; margin-top: 0;">Añade este link como "Fuente de Navegador" en OBS (Ancho: 400, Alto: 600).</p>
+                        <a href="/" target="_blank" class="retro-btn" style="text-decoration:none; display:block;">Abrir Chat Aquí</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="dashboard.js"></script>
+</body>
+</html>

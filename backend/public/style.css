@@ -1,0 +1,77 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bangers&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&display=swap');
+
+body {
+    margin: 0;
+    padding: 0;
+    background-color: transparent; /* Para OBS */
+    font-family: 'Inter', sans-serif;
+    color: white;
+    overflow: hidden; /* Ocultar scroll en OBS */
+}
+
+/* Modo Navegador Secundario (Chrome) */
+body.browser-mode {
+    background-color: #121212;
+    overflow-y: auto;
+}
+
+body.browser-mode::-webkit-scrollbar {
+    width: 8px;
+}
+
+body.browser-mode::-webkit-scrollbar-thumb {
+    background: #444;
+    border-radius: 4px;
+}
+
+/* Si es modo navegador, quitamos el flex-end para que no corte los mensajes de arriba al scrollear */
+body.browser-mode #chat-container {
+    justify-content: flex-start;
+    padding-top: 20px;
+}
+
+.chat-message {
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.8), -1px -1px 2px rgba(0,0,0,0.8), 1px -1px 2px rgba(0,0,0,0.8), -1px 1px 2px rgba(0,0,0,0.8);
+    word-wrap: break-word;
+}
+
+.platform-icon {
+    width: 18px;
+    height: 18px;
+    vertical-align: middle;
+    margin-right: 6px;
+    display: inline-block;
+}
+
+.platform-icon.hidden {
+    display: none;
+}
+
+.badge {
+    font-size: 12px;
+    margin-right: 4px;
+    vertical-align: middle;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.emote {
+    height: 28px;
+    vertical-align: middle;
+    margin: 0 2px;
+    display: inline-block;
+}
+
+/* --- ALERTS --- */
+.chat-alert { text-align: center; margin: 10px 0; padding: 15px; border-radius: 12px; background: rgba(0,0,0,0.8); border: 2px solid; animation: alertPop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+.chat-alert img { max-width: 60px; display: block; margin: 0 auto 10px; }
+.chat-alert .alert-title { font-size: 18px; font-weight: bold; text-shadow: 1px 1px 3px black; }
+.chat-alert .alert-user { font-size: 14px; opacity: 0.9; margin-top: 5px; }
+@keyframes alertPop { 0% { transform: scale(0.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+
+/* --- HIGHLIGHT DE MENCIONES --- */
+.mention-highlight { background: linear-gradient(90deg, rgba(252, 227, 0, 0.2) 0%, rgba(252, 227, 0, 0) 100%) !important; border-left: 4px solid #FCE300 !important; border-radius: 4px !important; }
+.browser-mode .mention-highlight { background: linear-gradient(90deg, rgba(252, 227, 0, 0.25) 0%, rgba(252, 227, 0, 0.05) 100%) !important; }

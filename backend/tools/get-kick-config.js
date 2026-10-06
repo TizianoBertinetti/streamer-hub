@@ -1,0 +1,8 @@
+const axios = require('axios');
+axios.get('https://kick.com/julkarr', { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/115.0.0.0' } })
+  .then(r => {
+      let html = r.data;
+      console.log("Pusher key match:", html.match(/pusher[A-Za-z0-9_]*["']?\s*:\s*["']([^"']+)["']/g));
+      console.log("Cluster match:", html.match(/cluster["']?\s*:\s*["']([^"']+)["']/g));
+      console.log("Websocket URL:", html.match(/wss:\/\/[^"']+/g));
+  });

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MultiChat de Uplifto 🦭</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="style.css">
+    <script>
+        if (!navigator.userAgent.includes("OBS")) {
+            document.documentElement.style.backgroundColor = "#121212";
+        }
+        
+        tailwind.config = {
+            theme: {
+                extend: {
+                    animation: {
+                        'slide-in': 'slideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                        'fade-out': 'fadeOut 0.5s ease-out forwards'
+                    },
+                    keyframes: {
+                        slideIn: {
+                            '0%': { opacity: '0', transform: 'translateX(-20px) translateY(10px) scale(0.95)' },
+                            '100%': { opacity: '1', transform: 'translateX(0) translateY(0) scale(1)' }
+                        },
+                        fadeOut: {
+                            'from': { opacity: '1', transform: 'scale(1)' },
+                            'to': { opacity: '0', transform: 'scale(0.9)' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="chat-container" class="flex flex-col justify-end min-h-screen p-4 box-border overflow-hidden"></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
+
