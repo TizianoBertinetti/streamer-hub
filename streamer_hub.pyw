@@ -8,12 +8,15 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QStackedWidget, QFrame,
     QGridLayout, QCheckBox, QListWidget, QListWidgetItem, QSlider,
-    QSizePolicy, QPlainTextEdit
+    QSizePolicy, QPlainTextEdit, QComboBox, QSpinBox, QScrollArea
 )
 from PySide6.QtCore import Qt, QTimer, QProcess, Signal, QObject, QThread, QUrl
 from PySide6.QtGui import QFont
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWebEngineWidgets import QWebEngineView
+
+from hub_settings import load_settings, save_settings
+from tts import TtsEngine, short_voice_name
 
 # --- RUTAS AL PROYECTO BACKEND ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -151,6 +154,11 @@ def get_stylesheet(is_dark=False):
     
     QCheckBox::indicator {{ width: 18px; height: 18px; border: 2px solid {border}; background: {"#222" if is_dark else "#fff"}; }}
     QCheckBox::indicator:checked {{ background: {c_orange}; }}
+
+    QComboBox, QSpinBox {{ background-color: {"#222" if is_dark else "#fff"}; color: {"#fff" if is_dark else "#000"}; border: 2px solid {border}; padding: 6px; font-size: 14px; }}
+    QComboBox QAbstractItemView {{ background-color: {"#222" if is_dark else "#fff"}; color: {"#fff" if is_dark else "#000"}; selection-background-color: {c_orange}; selection-color: #2a2a2a; }}
+    QScrollArea, #scrollPage {{ background: transparent; border: none; }}
+    #ttsNowPlaying {{ background-color: {"#222" if is_dark else "#fff"}; border: 2px dashed {border}; padding: 8px; font-weight: bold; }}
 
     #serverConsole {{ background-color: #1a1a1a; color: #c8f8c8; border: 2px solid {border}; font-family: Consolas, monospace; font-size: 12px; }}
     """
@@ -426,8 +434,25 @@ class StreamerHub(QMainWindow):
         
         self.videoshare_queue = []
         sio_signals.chat_received.connect(self.process_videoshare_chat)
-        
+
+        # --- Ajustes de la app y TTS ---
+        self.settings = load_settings()
+        self._settings_save_timer = QTimer(self)
+        self._settings_save_timer.setSingleShot(True)
+        self._settings_save_timer.setInterval(500)
+        self._settings_save_timer.timeout.connect(lambda: save_settings(self.settings))
+
+        self.tts_engine = TtsEngine(self.settings["tts"], self)
+        sio_signals.chat_received.connect(self.tts_engine.handle_chat)
+
         self.setup_sidebar()
+
+        self.tts_engine.voices_changed.connect(self.on_tts_voices_changed)
+        self.tts_engine.outputs_changed.connect(self.on_tts_outputs_changed)
+        self.tts_engine.queue_changed.connect(self.on_tts_queue_changed)
+        self.tts_engine.now_playing.connect(self.on_tts_now_playing)
+        self.tts_engine.log.connect(self.append_tts_log)
+        self.tts_engine.start()
         
         main_area = QWidget()
         main_area_layout = QVBoxLayout(main_area)
@@ -445,7 +470,12 @@ class StreamerHub(QMainWindow):
         self.server.start()
         self.server.connect_socket()
 
+    def schedule_settings_save(self):
+        self._settings_save_timer.start()
+
     def closeEvent(self, event):
+        save_settings(self.settings)
+        self.tts_engine.shutdown()
         self.server.stop()
         try:
             sio.shutdown()  # corta también los reintentos de conexión pendientes
@@ -940,71 +970,317 @@ class StreamerHub(QMainWindow):
     # --- TTS ---
     def create_tts_info(self):
         page, layout = self.create_page_wrapper("🗣️ TTS: Información", "Lee los mensajes de chat en voz alta con cola interactiva.")
+        lbl = QLabel(
+            "<b>Cómo se usa</b><br>"
+            "• En el chat: <code>!tts hola</code> lee con la voz por defecto.<br>"
+            "• Cada voz tiene su propio comando (ej: <code>!helena hola</code>), editable en el Dashboard.<br>"
+            "• Canjes de Kick: poné el título exacto del canje en <i>Reglas</i> y se lee el texto del viewer.<br><br>"
+            "<b>Voces</b><br>"
+            "Usa las voces SAPI instaladas en Windows. Las voces viejas de 32 bits (Loquendo: Jorge, Carmen...) "
+            "también funcionan: instalalas y reiniciá la app.<br><br>"
+            "<b>Audio en OBS</b><br>"
+            "Por defecto suena por la salida predeterminada (OBS la captura como Audio del escritorio). "
+            "En <i>Salida de audio</i> podés mandarlo a otro dispositivo para tenerlo en su propio canal."
+        )
+        lbl.setWordWrap(True)
+        lbl.setTextFormat(Qt.RichText)
+        layout.addWidget(create_retro_window("Guía rápida", lbl, "orange"))
         return page
 
     def create_tts_dash(self):
         page, layout = self.create_page_wrapper("⚙️ Dashboard - TTS")
-        
+        cfg = self.settings["tts"]
+
         h_layout = QHBoxLayout()
-        
-        # Columna Izquierda: Configuración de Voces
+
+        # Columna Izquierda: Voces
         col_left = QVBoxLayout()
-        
+
         voices_inner = QVBoxLayout()
-        list_voices = QListWidget()
-        list_voices.setFixedHeight(120)
-        for v in ["Jorge (Loquendo)", "Carmen", "Esperanza", "Diego"]:
-            item = QListWidgetItem(v)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked)
-            list_voices.addItem(item)
-        voices_inner.addWidget(list_voices)
+        self.tts_voice_list = QListWidget()
+        self.tts_voice_list.setFixedHeight(140)
+        self.tts_voice_list.addItem("Buscando voces instaladas...")
+        self.tts_voice_list.itemChanged.connect(self.on_tts_voice_toggled)
+        self.tts_voice_list.currentItemChanged.connect(self.on_tts_voice_selected)
+        voices_inner.addWidget(self.tts_voice_list)
         col_left.addWidget(create_retro_window("Voces Disponibles", voices_inner, "orange"))
-        
-        config_inner = QVBoxLayout()
-        config_inner.addWidget(QLabel("Editando: Jorge (Loquendo)"))
-        config_inner.addWidget(QLabel("Comando de chat:"))
-        config_inner.addWidget(QLineEdit("!jorge"))
-        config_inner.addWidget(QLabel("Volumen:"))
-        slider = QSlider(Qt.Horizontal)
-        config_inner.addWidget(slider)
+
+        voice_cfg = QVBoxLayout()
+        self.lbl_tts_editing = QLabel("Elegí una voz de la lista")
+        self.lbl_tts_editing.setWordWrap(True)
+        voice_cfg.addWidget(self.lbl_tts_editing)
+        voice_cfg.addWidget(QLabel("Comando de chat:"))
+        self.inp_tts_voice_cmd = QLineEdit()
+        self.inp_tts_voice_cmd.editingFinished.connect(self.on_tts_voice_edited)
+        voice_cfg.addWidget(self.inp_tts_voice_cmd)
+
+        self.lbl_tts_volume = QLabel("Volumen: 100")
+        voice_cfg.addWidget(self.lbl_tts_volume)
+        self.sld_tts_volume = QSlider(Qt.Horizontal)
+        self.sld_tts_volume.setRange(0, 100)
+        self.sld_tts_volume.valueChanged.connect(self.on_tts_voice_edited)
+        voice_cfg.addWidget(self.sld_tts_volume)
+
+        self.lbl_tts_rate = QLabel("Velocidad: 0")
+        voice_cfg.addWidget(self.lbl_tts_rate)
+        self.sld_tts_rate = QSlider(Qt.Horizontal)
+        self.sld_tts_rate.setRange(-10, 10)
+        self.sld_tts_rate.valueChanged.connect(self.on_tts_voice_edited)
+        voice_cfg.addWidget(self.sld_tts_rate)
+
+        self.inp_tts_test = QLineEdit("Hola, esto es una prueba de voz.")
+        voice_cfg.addWidget(self.inp_tts_test)
         btn_test = QPushButton("Probar Voz")
         btn_test.setProperty("class", "primary-btn")
-        config_inner.addWidget(btn_test)
-        col_left.addWidget(create_retro_window("Configuración", config_inner, "blue"))
+        btn_test.clicked.connect(self.test_tts_voice)
+        voice_cfg.addWidget(btn_test)
+        self._tts_voice_editor = [self.inp_tts_voice_cmd, self.sld_tts_volume, self.sld_tts_rate, btn_test]
+        for w in self._tts_voice_editor:
+            w.setEnabled(False)
+        col_left.addWidget(create_retro_window("Configuración de Voz", voice_cfg, "blue"))
         col_left.addStretch()
-        
-        # Columna Derecha: Cola de Mensajes TTS (Queue)
+
+        # Columna Derecha: Cola + Reglas
         col_right = QVBoxLayout()
         queue_inner = QVBoxLayout()
-        
-        list_queue = QListWidget()
-        list_queue.addItem("[TTS] @user1: Hola stream, qué tal el día!")
-        list_queue.addItem("[TTS] @troll: aaaaaaaaaaaaaaaaaaaaaaaaaa")
-        queue_inner.addWidget(list_queue)
-        
+
+        self.lbl_tts_now = QLabel("🔇 En silencio")
+        self.lbl_tts_now.setObjectName("ttsNowPlaying")
+        self.lbl_tts_now.setWordWrap(True)
+        queue_inner.addWidget(self.lbl_tts_now)
+
+        self.tts_queue_list = QListWidget()
+        self.tts_queue_list.setFixedHeight(150)
+        queue_inner.addWidget(self.tts_queue_list)
+
         q_btns = QHBoxLayout()
-        btn_q_skip = QPushButton("Omitir Actual")
-        btn_q_remove = QPushButton("Eliminar Seleccionado")
-        q_btns.addWidget(btn_q_skip)
-        q_btns.addWidget(btn_q_remove)
+        btn_q_skip = QPushButton("⏭️ Omitir Actual")
+        btn_q_skip.clicked.connect(self.tts_engine.skip)
+        btn_q_remove = QPushButton("🗑️ Eliminar")
+        btn_q_remove.clicked.connect(lambda: self.tts_engine.remove(self.tts_queue_list.currentRow()))
+        btn_q_clear = QPushButton("🧹 Vaciar")
+        btn_q_clear.clicked.connect(self.tts_engine.clear)
+        self.btn_tts_pause = QPushButton("⏸️ Pausar")
+        self.btn_tts_pause.setCheckable(True)
+        self.btn_tts_pause.toggled.connect(self.on_tts_pause_toggled)
+        for b in (btn_q_skip, btn_q_remove, btn_q_clear, self.btn_tts_pause):
+            q_btns.addWidget(b)
         queue_inner.addLayout(q_btns)
-        
         col_right.addWidget(create_retro_window("Cola de Mensajes TTS", queue_inner, "red"))
-        
+
+        rules = QGridLayout()
+        rules.setColumnStretch(1, 1)
+        row = 0
+
+        def add_rule(label, widget):
+            nonlocal row
+            rules.addWidget(QLabel(label), row, 0)
+            rules.addWidget(widget, row, 1)
+            row += 1
+
+        def bind_check(text, key):
+            cb = QCheckBox(text)
+            cb.setChecked(cfg[key])
+            cb.toggled.connect(lambda v: self._set_tts(key, v))
+            return cb
+
+        def bind_spin(key, minimum, maximum, suffix=""):
+            sp = QSpinBox()
+            sp.setRange(minimum, maximum)
+            sp.setSuffix(suffix)
+            sp.setValue(int(cfg[key]))
+            sp.valueChanged.connect(lambda v: self._set_tts(key, v))
+            return sp
+
+        def bind_line(key):
+            inp = QLineEdit(cfg[key])
+            inp.editingFinished.connect(lambda: self._set_tts(key, inp.text().strip()))
+            return inp
+
+        rules.addWidget(bind_check("TTS activado", "enabled"), row, 0)
+        rules.addWidget(bind_check("Leer el nombre de usuario", "read_username"), row, 1)
+        row += 1
+        add_rule("Comando general:", bind_line("default_command"))
+
+        self.cmb_tts_default_voice = QComboBox()
+        self.cmb_tts_default_voice.currentIndexChanged.connect(
+            lambda _: self._set_tts("default_voice", self.cmb_tts_default_voice.currentData() or ""))
+        add_rule("Voz por defecto:", self.cmb_tts_default_voice)
+
+        self.cmb_tts_output = QComboBox()
+        self.cmb_tts_output.addItem("Predeterminada de Windows", "")
+        self.cmb_tts_output.currentIndexChanged.connect(
+            lambda _: self._set_tts("output", self.cmb_tts_output.currentData() or ""))
+        add_rule("Salida de audio:", self.cmb_tts_output)
+
+        cmb_perm = QComboBox()
+        cmb_perm.addItem("Todos", "all")
+        cmb_perm.addItem("Solo mods y VIP", "mods")
+        cmb_perm.setCurrentIndex(max(0, cmb_perm.findData(cfg["permission"])))
+        cmb_perm.currentIndexChanged.connect(lambda _: self._set_tts("permission", cmb_perm.currentData()))
+        add_rule("Quién puede usarlo:", cmb_perm)
+
+        add_rule("Largo máximo:", bind_spin("max_length", 0, 1000, " caracteres"))
+        add_rule("Cooldown por usuario:", bind_spin("cooldown", 0, 3600, " s"))
+        add_rule("Máximo en cola:", bind_spin("max_queue", 1, 200, " mensajes"))
+
+        plat_row = QHBoxLayout()
+        for key, name in (("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"), ("youtube", "YouTube")):
+            cb = QCheckBox(name)
+            cb.setChecked(cfg["platforms"].get(key, True))
+            cb.toggled.connect(lambda v, k=key: (cfg["platforms"].__setitem__(k, v), self.schedule_settings_save()))
+            plat_row.addWidget(cb)
+        plat_row.addStretch()
+        plat_widget = QWidget()
+        plat_widget.setLayout(plat_row)
+        plat_row.setContentsMargins(0, 0, 0, 0)
+        add_rule("Plataformas:", plat_widget)
+
+        inp_reward = bind_line("kick_reward")
+        inp_reward.setPlaceholderText("Título exacto del canje (vacío = desactivado)")
+        add_rule("Canje de Kick:", inp_reward)
+
+        inp_banned = QLineEdit(", ".join(cfg["banned_words"]))
+        inp_banned.setPlaceholderText("separadas por coma")
+        inp_banned.editingFinished.connect(lambda: self._set_tts(
+            "banned_words", [w.strip() for w in inp_banned.text().split(",") if w.strip()]))
+        add_rule("Palabras prohibidas:", inp_banned)
+
+        # Los nombres de dispositivos de audio son larguísimos: que no estiren la columna
+        for combo in (self.cmb_tts_default_voice, self.cmb_tts_output, cmb_perm):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(12)
+
+        col_right.addWidget(create_retro_window("Reglas", rules, "pink"))
+        col_right.addStretch()
+
         h_layout.addLayout(col_left, 1)
         h_layout.addLayout(col_right, 1)
-        
         layout.addLayout(h_layout)
-        return page
+
+        # La página es más alta que la ventana: va dentro de un scroll
+        page.setObjectName("scrollPage")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(page)
+        return scroll
 
     def create_tts_viewer(self):
-        page, layout = self.create_page_wrapper("📜 Logs en vivo")
-        list_log = QListWidget()
-        list_log.addItem("[10:45] @user1 usó !jorge")
-        list_log.addItem("[10:46] @troll usó !jorge (omitido)")
-        layout.addWidget(list_log)
+        page, layout = self.create_page_wrapper("📜 Logs en vivo", align_top=False)
+        self.tts_log_list = QListWidget()
+        layout.addWidget(self.tts_log_list)
+        btn_clear = QPushButton("🧹 Limpiar Logs")
+        btn_clear.setProperty("class", "primary-btn")
+        btn_clear.clicked.connect(self.tts_log_list.clear)
+        layout.addWidget(btn_clear, alignment=Qt.AlignRight)
         return page
+
+    def _set_tts(self, key, value):
+        self.settings["tts"][key] = value
+        self.schedule_settings_save()
+
+    def on_tts_voices_changed(self, voices):
+        cfg = self.settings["tts"]
+        self.tts_voice_list.blockSignals(True)
+        self.tts_voice_list.clear()
+        for v in voices:
+            label = short_voice_name(v["name"]) + ("  (32 bits)" if v["arch"] == "32" else "")
+            item = QListWidgetItem(f"{label} — {cfg['voices'][v['name']]['command']}")
+            item.setToolTip(v["name"])
+            item.setData(Qt.UserRole, v["name"])
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if cfg["voices"][v["name"]]["enabled"] else Qt.Unchecked)
+            self.tts_voice_list.addItem(item)
+        self.tts_voice_list.blockSignals(False)
+        if not voices:
+            self.tts_voice_list.addItem("No se encontraron voces SAPI instaladas")
+
+        self.cmb_tts_default_voice.blockSignals(True)
+        self.cmb_tts_default_voice.clear()
+        for v in voices:
+            self.cmb_tts_default_voice.addItem(short_voice_name(v["name"]), v["name"])
+        self.cmb_tts_default_voice.setCurrentIndex(max(0, self.cmb_tts_default_voice.findData(cfg["default_voice"])))
+        self.cmb_tts_default_voice.blockSignals(False)
+        self.schedule_settings_save()  # guarda los comandos por defecto de voces nuevas
+
+    def on_tts_outputs_changed(self, outputs):
+        self.cmb_tts_output.blockSignals(True)
+        while self.cmb_tts_output.count() > 1:
+            self.cmb_tts_output.removeItem(1)
+        for name in outputs:
+            self.cmb_tts_output.addItem(name, name)
+        self.cmb_tts_output.setCurrentIndex(max(0, self.cmb_tts_output.findData(self.settings["tts"]["output"])))
+        self.cmb_tts_output.blockSignals(False)
+
+    def on_tts_voice_toggled(self, item):
+        name = item.data(Qt.UserRole)
+        if name:
+            self.settings["tts"]["voices"][name]["enabled"] = item.checkState() == Qt.Checked
+            self.schedule_settings_save()
+
+    def on_tts_voice_selected(self, item, _previous=None):
+        name = item.data(Qt.UserRole) if item else None
+        self._tts_editing = name
+        for w in self._tts_voice_editor:
+            w.setEnabled(bool(name))
+        if not name:
+            return
+        vcfg = self.settings["tts"]["voices"][name]
+        self.lbl_tts_editing.setText(f"Editando: <b>{name}</b>")
+        for w in (self.inp_tts_voice_cmd, self.sld_tts_volume, self.sld_tts_rate):
+            w.blockSignals(True)
+        self.inp_tts_voice_cmd.setText(vcfg["command"])
+        self.sld_tts_volume.setValue(vcfg["volume"])
+        self.sld_tts_rate.setValue(vcfg["rate"])
+        for w in (self.inp_tts_voice_cmd, self.sld_tts_volume, self.sld_tts_rate):
+            w.blockSignals(False)
+        self.lbl_tts_volume.setText(f"Volumen: {vcfg['volume']}")
+        self.lbl_tts_rate.setText(f"Velocidad: {vcfg['rate']}")
+
+    def on_tts_voice_edited(self, *_):
+        name = getattr(self, '_tts_editing', None)
+        if not name:
+            return
+        vcfg = self.settings["tts"]["voices"][name]
+        cmd = self.inp_tts_voice_cmd.text().strip().lower()
+        if cmd and not cmd.startswith("!"):
+            cmd = "!" + cmd
+        vcfg["command"] = cmd
+        vcfg["volume"] = self.sld_tts_volume.value()
+        vcfg["rate"] = self.sld_tts_rate.value()
+        self.lbl_tts_volume.setText(f"Volumen: {vcfg['volume']}")
+        self.lbl_tts_rate.setText(f"Velocidad: {vcfg['rate']}")
+        item = self.tts_voice_list.currentItem()
+        if item:
+            self.tts_voice_list.blockSignals(True)
+            item.setText(f"{short_voice_name(name)} — {cmd}")
+            self.tts_voice_list.blockSignals(False)
+        self.schedule_settings_save()
+
+    def test_tts_voice(self):
+        name = getattr(self, '_tts_editing', None)
+        text = self.inp_tts_test.text().strip()
+        if name and text:
+            self.tts_engine.speak_test(name, text)
+
+    def on_tts_pause_toggled(self, paused):
+        self.btn_tts_pause.setText("▶️ Reanudar" if paused else "⏸️ Pausar")
+        self.tts_engine.set_paused(paused)
+
+    def on_tts_queue_changed(self, items):
+        self.tts_queue_list.clear()
+        for idx, text in enumerate(items):
+            self.tts_queue_list.addItem(f"{idx + 1}. {text}")
+
+    def on_tts_now_playing(self, text):
+        self.lbl_tts_now.setText(f"🔊 {text}" if text else "🔇 En silencio")
+
+    def append_tts_log(self, line):
+        self.tts_log_list.addItem(line)
+        if self.tts_log_list.count() > 500:
+            self.tts_log_list.takeItem(0)
+        self.tts_log_list.scrollToBottom()
 
     def create_settings_page(self):
         page, layout = self.create_page_wrapper("⚙️ Settings Generales")

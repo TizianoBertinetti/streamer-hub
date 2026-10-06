@@ -115,7 +115,10 @@ async function connectKick() {
                 username: data.username,
                 color: data.reward_background_color || stringToColor(data.username),
                 message: msgText,
-                badges: [] 
+                badges: [],
+                type: 'reward',
+                rewardTitle: data.reward_title || '',
+                userInput: data.user_input || ''
             });
         });
 
