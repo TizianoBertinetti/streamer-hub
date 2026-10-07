@@ -186,6 +186,10 @@ def get_stylesheet(is_dark=False):
     QPushButton.primary-btn:hover {{ background-color: {btn_hover}; }}
     QPushButton.primary-btn:pressed {{ background-color: {btn_active}; padding: 10px 14px 6px 18px; }}
 
+    QSpinBox {{ background-color: {"#222" if is_dark else "#fff"}; color: {"#fff" if is_dark else "#000"}; border: 2px solid {border}; padding: 8px; font-size: 14px; }}
+    QSpinBox:focus {{ background-color: {"#333" if is_dark else "#fffde7"}; }}
+    QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; height: 0px; border: none; background: transparent; }}
+    
     QListWidget {{ background-color: {"#222" if is_dark else "#fff"}; border: 2px solid {border}; outline: none; }}
     QListWidget::item {{ border-bottom: 1px solid {border}; padding: 8px; }}
     QListWidget::item:selected {{ background-color: {c_orange}; color: #2a2a2a; }}
@@ -448,7 +452,8 @@ class ServerManager(QObject):
 class StreamerHub(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.is_dark_mode = False
+        self.is_dark_mode = False # Se sobreescribe abajo
+        # Se carga más abajo después de load_settings, pero para la UI inicial:
         self.setWindowTitle("MultiChat de Uplifto")
         self.resize(1200, 800)
         
@@ -477,6 +482,10 @@ class StreamerHub(QMainWindow):
         
         # --- Ajustes de la app, VideoShare y TTS ---
         self.settings = load_settings()
+        self.is_dark_mode = self.settings.get("dark_mode", False)
+        if self.is_dark_mode:
+            self.setStyleSheet(get_stylesheet(True))
+            # También cambiar texto del botón si existe (se crea después, así que lo dejamos que se cree bien)
         self._settings_save_timer = QTimer(self)
         self._settings_save_timer.setSingleShot(True)
         self._settings_save_timer.setInterval(500)
@@ -1374,6 +1383,11 @@ class StreamerHub(QMainWindow):
         row = QHBoxLayout()
         self.input_userid = QLineEdit()
         self.input_userid.setPlaceholderText("Ej: uplifto")
+        saved_user = self.settings.get("kick_profile", "")
+        if saved_user:
+            self.input_userid.setText(saved_user)
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(500, self.fetch_kick_profile)
         self.btn_search = QPushButton("Buscar")
         self.btn_search.setProperty("class", "primary-btn")
         self.btn_search.clicked.connect(self.fetch_kick_profile)
@@ -1487,6 +1501,9 @@ class StreamerHub(QMainWindow):
     def on_profile_fetched(self, data):
         self.btn_search.setEnabled(True)
         username = data.get('username', 'Desconocido')
+        if username != 'Desconocido':
+            self.settings["kick_profile"] = username
+            self.schedule_settings_save()
         img_bytes = data.get('image_bytes', b'')
         
         self.lbl_name.setText(username)

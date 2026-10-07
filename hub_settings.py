@@ -33,6 +33,8 @@ DEFAULTS = {
         "max_per_user": 2,
         "max_queue": 30,
     },
+    "kick_profile": "",
+    "dark_mode": False,
 }
 
 
