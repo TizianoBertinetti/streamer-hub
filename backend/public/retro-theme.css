@@ -89,6 +89,10 @@
     user-select: none;
 }
 
+.retro-control-btn:hover {
+    background-color: #fcdab4;
+}
+
 .retro-control-btn.close {
     background-color: #f8c8c8;
 }

@@ -104,6 +104,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 2000);
     });
 
+    // Control de ventanas retro (- colapsa contenido, X cierra/oculta ventana)
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.retro-control-btn');
+        if (!btn) return;
+        const win = btn.closest('.retro-window');
+        if (!win) return;
+
+        if (btn.classList.contains('close') || btn.textContent.trim() === 'X') {
+            win.style.display = 'none';
+        } else if (btn.textContent.trim() === '-') {
+            const content = win.querySelector('.retro-window-content');
+            if (content) {
+                content.style.display = content.style.display === 'none' ? '' : 'none';
+            }
+        }
+    });
+
     // Inicialización
     await loadConfig();
     pollStatus();
