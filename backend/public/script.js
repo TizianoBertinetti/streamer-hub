@@ -13,10 +13,69 @@ if (!isOBS) {
     document.body.classList.add("browser-mode");
 }
 
+// ---- SANITIZACIÓN Y ESCAPADO XSS ----
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+function sanitizeColor(color, defaultColor = '#ffffff') {
+    if (typeof color !== 'string') return defaultColor;
+    const trimmed = color.trim();
+    if (/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed)) {
+        return trimmed;
+    }
+    if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i.test(trimmed)) {
+        return trimmed;
+    }
+    if (/^hsla?\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i.test(trimmed)) {
+        return trimmed;
+    }
+    if (/^[a-zA-Z]{3,20}$/.test(trimmed)) {
+        return trimmed;
+    }
+    return defaultColor;
+}
+
+// ---- CONFIGURACIÓN ----
+let sevenTvSetId = '01M3APXMJ6CTP8PF1A21RH1JW5';
+let mentionKeyword = 'julkarr';
+
+function escapeRegExp(string) {
+    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isMention(message) {
+    if (!mentionKeyword || typeof message !== 'string') return false;
+    const pattern = mentionKeyword.toLowerCase() === 'julkarr'
+        ? '(^|\\s)@?julkarr?([^\\w]|$)'
+        : `(^|\\s)@?${escapeRegExp(mentionKeyword)}([^\\w]|$)`;
+    return new RegExp(pattern, 'i').test(message);
+}
+
+async function loadConfig() {
+    try {
+        const response = await fetch('/api/config');
+        if (response.ok) {
+            const data = await response.json();
+            if (data.sevenTvSetId) sevenTvSetId = data.sevenTvSetId;
+            if (data.mentionKeyword) mentionKeyword = data.mentionKeyword;
+        }
+    } catch (e) {
+        console.error("Error cargando configuración:", e);
+    }
+}
+
 // ---- 7TV ----
 async function load7TVEmotes() {
+    if (!sevenTvSetId) return;
     try {
-        const responseCustom = await fetch('https://7tv.io/v3/emote-sets/01M3APXMJ6CTP8PF1A21RH1JW5');
+        const responseCustom = await fetch(`https://7tv.io/v3/emote-sets/${encodeURIComponent(sevenTvSetId)}`);
         const dataCustom = await responseCustom.json();
         if (dataCustom && dataCustom.emotes) {
             dataCustom.emotes.forEach(emote => {
@@ -31,14 +90,15 @@ async function load7TVEmotes() {
 
 // ---- PARSEAR MENSAJE ----
 function parseMessage(message) {
-    let safeMessage = message.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    if (!message) return '';
+    let safeMessage = escapeHtml(message);
     let words = safeMessage.split(' ');
     let parsedMessage = words.map(word => {
-        if (emotes[word]) return `<img src="${emotes[word]}" class="emote" alt="${word}" />`;
+        if (emotes[word]) return `<img src="${emotes[word]}" class="emote" alt="${escapeHtml(word)}" />`;
         return word;
     }).join(' ');
     parsedMessage = parsedMessage.replace(/\[emote:(\d+):([a-zA-Z0-9_\-]+)\]/g, (match, id, name) => {
-        return `<img src="https://files.kick.com/emotes/${id}/fullsize" class="emote" alt="${name}" />`;
+        return `<img src="https://files.kick.com/emotes/${id}/fullsize" class="emote" alt="${escapeHtml(name)}" />`;
     });
     return parsedMessage.trim();
 }
@@ -58,7 +118,7 @@ function getBadgesHtml(badges) {
         } else if (badge.badge_type === 'subscriber') {
             html += `<span class="badge" style="background:#53fc18;color:black;padding:2px 4px;border-radius:4px;font-size:10px;font-weight:bold;">SUB</span>`;
         } else if (badge.image_url) {
-            html += `<img src="${badge.image_url}" class="badge-img" alt="${badge.name}" style="height:18px;vertical-align:middle;margin-right:4px;" />`;
+            html += `<img src="${escapeHtml(badge.image_url)}" class="badge-img" alt="${escapeHtml(badge.name || '')}" style="height:18px;vertical-align:middle;margin-right:4px;" />`;
         } else if (badge.type === 'moderator_tiktok') {
             html += `<span class="badge" style="background:#00f2fe;color:black;padding:2px 4px;border-radius:4px;font-size:10px;font-weight:bold;">MOD</span>`;
         } else if (badge.type === 'broadcaster_twitch') {
@@ -105,12 +165,15 @@ socket.on('platform_status', (status) => {
 socket.on('chat_alert', (data) => {
     const alertEl = document.createElement('div');
     alertEl.classList.add('chat-alert');
-    alertEl.style.borderColor = data.color;
-    const imgHtml = data.imageUrl ? `<img src="${data.imageUrl}" alt="Gift">` : '';
+    const safeColor = sanitizeColor(data.color, '#00f2fe');
+    alertEl.style.borderColor = safeColor;
+    const safeTitle = escapeHtml(data.title || '');
+    const safeUser = escapeHtml(data.username || '');
+    const imgHtml = data.imageUrl ? `<img src="${escapeHtml(data.imageUrl)}" alt="Gift">` : '';
     alertEl.innerHTML = `
         ${imgHtml}
-        <div class="alert-title" style="color:${data.color}">${data.title}</div>
-        <div class="alert-user">${data.username}</div>
+        <div class="alert-title" style="color:${safeColor}">${safeTitle}</div>
+        <div class="alert-user">${safeUser}</div>
     `;
     chatContainer.appendChild(alertEl);
     window.scrollTo(0, document.body.scrollHeight);
@@ -126,9 +189,8 @@ socket.on('chat_message', (data) => {
     // base styling via Tailwind
     messageEl.className = 'chat-message flex items-start mb-3 animate-slide-in w-full drop-shadow-md';
 
-    // Resaltar si mencionan a "Julkar" o "Julkarr"
-    const mentionRegex = /(^|\s)@?julkarr?([^\w]|$)/i;
-    if (mentionRegex.test(data.message) && !isOBS) {
+    // Resaltar si mencionan la palabra clave configurada
+    if (isMention(data.message) && !isOBS) {
         messageEl.classList.add('mention-highlight', 'p-2');
     }
 
@@ -147,9 +209,9 @@ socket.on('chat_message', (data) => {
     }
 
     const badgesHtml = getBadgesHtml(data.badges);
-    let color = data.color || '#ffffff';
-
-    const parsedText = parseMessage(data.message);
+    const color = sanitizeColor(data.color, '#ffffff');
+    const safeUsername = escapeHtml(data.username || '');
+    const parsedText = parseMessage(data.message || '');
 
     messageEl.innerHTML = `
         <div class="flex-shrink-0 flex items-center mt-1 mr-1">
@@ -157,7 +219,7 @@ socket.on('chat_message', (data) => {
             ${badgesHtml}
         </div>
         <div class="leading-relaxed text-lg flex-1">
-            <span class="font-extrabold mr-2 tracking-wide" style="color:${color}">${data.username}:</span>
+            <span class="font-extrabold mr-2 tracking-wide" style="color:${color}">${safeUsername}:</span>
             <span class="font-medium text-gray-100">${parsedText}</span>
         </div>
     `;
@@ -184,5 +246,8 @@ socket.on('chat_message', (data) => {
     }
 });
 
-load7TVEmotes();
+// Inicialización
+loadConfig().then(() => {
+    load7TVEmotes();
+});
 

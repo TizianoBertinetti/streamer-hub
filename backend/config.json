@@ -1,8 +1,12 @@
 {
   "kickUsername": "pirutastic",
   "tiktokUsername": "sakadou",
-  "port": 3000,
   "theme": "twd",
   "twitchUsername": "mrhugo",
-  "youtubeId": ""
+  "youtubeId": "",
+  "sevenTvSetId": "01M3APXMJ6CTP8PF1A21RH1JW5",
+  "mentionKeyword": "julkarr",
+  "ports": {
+    "multichat": 3000
+  }
 }
