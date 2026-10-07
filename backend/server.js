@@ -19,8 +19,10 @@ let config;
 try {
   config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 } catch (e) {
-  config = { kickUsername: '', tiktokUsername: '', twitchUsername: '', youtubeId: '' };
+  config = { kickUsername: '', tiktokUsername: '', twitchUsername: '', youtubeId: '', sevenTvSetId: '01M3APXMJ6CTP8PF1A21RH1JW5', mentionKeyword: 'julkarr' };
 }
+if (!config.sevenTvSetId) config.sevenTvSetId = '01M3APXMJ6CTP8PF1A21RH1JW5';
+if (!config.mentionKeyword) config.mentionKeyword = 'julkarr';
 
 // Herramientas con fuente de navegador: cada una tiene su propio puerto (ver tools.json).
 // Los puertos elegidos por el usuario van en config.ports; si falta uno se usa defaultPort.
@@ -63,8 +65,56 @@ let activeConnections = {
     youtube: null
 };
 
+// Reintentos con backoff (30s creciente hasta 5 min) para TikTok y YouTube
+const retryTimers = {
+    tiktok: null,
+    youtube: null
+};
+const retryDelays = {
+    tiktok: 30000,
+    youtube: 30000
+};
+const lastUsernames = {
+    tiktok: config.tiktokUsername || '',
+    youtube: config.youtubeId || ''
+};
+
+function clearRetry(platform) {
+    if (retryTimers[platform]) {
+        clearTimeout(retryTimers[platform]);
+        retryTimers[platform] = null;
+    }
+}
+
+function scheduleRetry(platform, reason) {
+    if (retryTimers[platform]) return; // Evitar timers duplicados
+
+    const username = platform === 'tiktok' ? config.tiktokUsername : config.youtubeId;
+    if (!username) return;
+
+    const delay = retryDelays[platform];
+    retryDelays[platform] = Math.min(retryDelays[platform] * 2, 300000); // 30s creciente hasta 5 min
+
+    const tag = platform === 'tiktok' ? '[TikTok]' : '[YouTube]';
+    const reasonMsg = reason ? `${reason}. ` : '';
+    console.log(`${tag} ${reasonMsg}Reintentando conexión en ${Math.round(delay / 1000)}s...`);
+
+    retryTimers[platform] = setTimeout(() => {
+        retryTimers[platform] = null;
+        const currentTarget = platform === 'tiktok' ? config.tiktokUsername : config.youtubeId;
+        if (!currentTarget) return;
+        console.log(`${tag} Reintentando conexión con ${currentTarget}...`);
+        if (platform === 'tiktok') {
+            connectTikTok();
+        } else {
+            connectYouTube();
+        }
+    }, delay);
+}
+
 // Rutas de la API
 app.get('/api/config', (req, res) => res.json(config));
+app.get('/config.json', (req, res) => res.json(config));
 app.get('/api/status', (req, res) => res.json(platformStatus));
 
 app.post('/api/config', (req, res) => {
@@ -163,6 +213,13 @@ async function connectKick() {
 
 // 2. TIKTOK
 function connectTikTok() {
+    clearRetry('tiktok');
+
+    if (config.tiktokUsername !== lastUsernames.tiktok) {
+        retryDelays.tiktok = 30000;
+        lastUsernames.tiktok = config.tiktokUsername || '';
+    }
+
     if (activeConnections.tiktok) {
         try { 
             activeConnections.tiktok.removeAllListeners();
@@ -176,11 +233,16 @@ function connectTikTok() {
 
     let tiktokLiveConnection = new TikTokLiveConnection(config.tiktokUsername, {});
     activeConnections.tiktok = tiktokLiveConnection;
+    const currentConn = tiktokLiveConnection;
 
     tiktokLiveConnection.connect().then(() => {
+        if (activeConnections.tiktok !== currentConn) return;
         platformStatus.tiktok = true; emitStatus();
+        retryDelays.tiktok = 30000;
     }).catch(err => {
+        if (activeConnections.tiktok !== currentConn) return;
         platformStatus.tiktok = false; emitStatus();
+        scheduleRetry('tiktok', err && err.message ? err.message : 'No se pudo conectar (¿streamer offline?)');
     });
 
     tiktokLiveConnection.on('chat', data => {
@@ -210,12 +272,16 @@ function connectTikTok() {
         });
     });
 
-    tiktokLiveConnection.on('streamEnd', () => { platformStatus.tiktok = false; emitStatus(); });
+    tiktokLiveConnection.on('streamEnd', () => {
+        if (activeConnections.tiktok !== currentConn) return;
+        platformStatus.tiktok = false; emitStatus();
+        scheduleRetry('tiktok', 'Directo finalizado');
+    });
     tiktokLiveConnection.on('disconnected', () => { 
+        if (activeConnections.tiktok !== currentConn) return;
         platformStatus.tiktok = false; 
         emitStatus(); 
-        console.log('[TikTok] Desconectado. Intentando reconectar en 5 segundos...');
-        setTimeout(connectTikTok, 5000);
+        scheduleRetry('tiktok', 'Desconectado');
     });
 }
 
@@ -274,6 +340,13 @@ function connectTwitch() {
 
 // 4. YOUTUBE
 function connectYouTube() {
+    clearRetry('youtube');
+
+    if (config.youtubeId !== lastUsernames.youtube) {
+        retryDelays.youtube = 30000;
+        lastUsernames.youtube = config.youtubeId || '';
+    }
+
     if (activeConnections.youtube) {
         try {
             activeConnections.youtube.removeAllListeners();
@@ -291,17 +364,24 @@ function connectYouTube() {
         : new LiveChat({ channelId: config.youtubeId }); // YouTube Chat lib usually uses channelId or liveId
 
     activeConnections.youtube = liveChat;
+    const currentConn = liveChat;
 
     liveChat.on('start', (liveId) => {
+        if (activeConnections.youtube !== currentConn) return;
         platformStatus.youtube = true; emitStatus();
+        retryDelays.youtube = 30000;
     });
 
     liveChat.on('error', (err) => {
+        if (activeConnections.youtube !== currentConn) return;
         platformStatus.youtube = false; emitStatus();
+        scheduleRetry('youtube', err && err.message ? err.message : 'Error en la conexión');
     });
 
     liveChat.on('end', () => {
+        if (activeConnections.youtube !== currentConn) return;
         platformStatus.youtube = false; emitStatus();
+        scheduleRetry('youtube', 'Directo finalizado');
     });
 
     liveChat.on('chat', (chatItem) => {
@@ -326,8 +406,10 @@ function connectYouTube() {
     });
 
     liveChat.start().catch(err => {
+        if (activeConnections.youtube !== currentConn) return;
         console.error('[YouTube] No se pudo conectar:', err.message);
         platformStatus.youtube = false; emitStatus();
+        scheduleRetry('youtube', err && err.message ? err.message : 'No se pudo conectar (¿streamer offline?)');
     });
 }
 
