@@ -8,28 +8,73 @@
 - `backend/server.js` — servidor Node: une los chats de Kick, TikTok, Twitch y YouTube y
   los emite por Socket.IO. Sirve las fuentes de navegador para OBS en `backend/public/`.
 - `tts.py` + `tts_worker.ps1` — TTS con voces SAPI de Windows (64 y 32 bits).
-- `videoshare.py` — cola de videos pedidos por chat; se reproducen en `public_videoshare/`.
+- `videoshare.py` — cola de videos pedidos por chat (datos del video, límites por tipo, votos para saltar); se reproducen en `public_videoshare/`.
 - `backend/tools.json` — herramientas con fuente de navegador; cada una tiene su puerto
-  (editable en Settings → Puertos Locales, guardado en `config.json` → `ports`).
+  (editable en Ajustes → Puertos locales, guardado en `config.json` → `ports`).
   Checklist para sumar herramientas nuevas: `CLAUDE.md`.
 - `hub_settings.py` — ajustes de la app en `hub_settings.json` (no versionado).
+- `deck.py` + `deck_ui.py` — Control Deck estilo Stream Deck: hotkeys globales de Windows (ctypes + RegisterHotKey), cliente obs-websocket v5 (`obsws-python`), pánico/silenciar todo con memoria, automatizaciones por eventos de stream; las teclas se dibujan como las de un equipo.
+- `chaos.py` — Chaos Mod de GTA SA: servidor WebSocket (QtWebSockets, `127.0.0.1:42069`) al que
+  se conecta el mod `TrilogyChaosMod.SA.asi` (proyecto en `E:\Nuevos Proyectos\Grand Theft Auto San
+  Andreas chaos mod kick integration`); reemplaza a su KickChaosGUI en C# con el mismo protocolo y
+  cuenta votos de todas las plataformas. Efectos en `assets/chaos_effects.json`.
+- `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
+  ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
+- `games_ui.py` — pestañas de la sección Juegos.
+- `casino.py` + `casino_ui.py` — Casino del chat (pestaña de Juegos): tragamonedas, ruleta y blackjack
+  sin puntos, una partida a la vez con cola. Overlay chico de esquina en `backend/public_casino/`.
+- `emotes.py` + `emotes_ui.py` — Emotes: biblioteca de 7TV cargada desde links (set, usuario o emote) en
+  `emotes_cache.json` (no versionado), servida en `/api/emotes` para el MultiChat; combos y lluvia de
+  emotes detectados en la app y dibujados en `backend/public_emotes/`.
+- `media.py` + `media_worker.ps1` + `nowplaying_ui.py` — Ahora suena: lee lo que se reproduce en Windows
+  (sesiones multimedia: Spotify, navegador, etc.) con PowerShell, sin cuentas ni API. Overlay en
+  `backend/public_nowplaying/`.
+- `ui_theme.py` + `ui_kit.py` — sistema de diseño de la interfaz (estilo japonés de los 90):
+  paletas clara/oscura, fuentes, hoja de estilos y componentes. Reglas en `CLAUDE.md`.
 
 ## Fuentes para OBS (puertos por defecto)
 - `http://localhost:3000/` — MultiChat (chat unificado).
 - `http://localhost:3001/` — reproductor de VideoShare.
+- `http://localhost:3002/` — overlay de Alertas (cola de eventos en pantalla).
+- `http://localhost:3003/` — Kick Plays (comandos ejecutados y votación de la democracia).
+- `http://localhost:3004/` — Emotes (combos y lluvia de emotes; pantalla completa).
+- `http://localhost:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
+- `http://localhost:3006/` — Casino (mesa chica en una esquina; pantalla completa).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
 - El servidor arranca con la app, logs visibles en el dashboard, limpieza de servidores huérfanos.
-- TTS: comandos por voz, canjes de Kick, permisos, cooldown, filtros, cola con omitir/pausa.
+- TTS: comandos por voz, canjes de Kick, roles (todos / subs+vips+mods / mods), lista negra de usuarios, voz personal por usuario (!voz), comandos de moderación por chat (!ttsskip, !ttsclear, !ttspause, !ttsresume), lectura de alertas (stream_event), diccionario de pronunciación (replacements), límite por usuario en cola, cooldown, filtros, cola con omitir/pausa.
 - VideoShare: YouTube/Shorts/TikTok (incluye links cortos), anti-spam, auto-avance en OBS.
 - Un puerto local por herramienta, configurable desde Settings.
+- Reintentos automáticos con backoff exponencial para TikTok y YouTube cuando el streamer está offline.
+- Sanitización de HTML/XSS en mensajes y alertas de MultiChat (`public/script.js`).
+- Herramienta Alertas (`public_alerts/`): overlay moderno con animaciones CSS, cola FIFO sin solapamiento, filtros por tipo (follow, sub, resub, gift, bits, raid) y plataforma, montos mínimos, sonido opcional, botón de prueba y sincronización en tiempo real vía Socket.IO y `/api/alerts-config`.
+- Control Deck: panel estilo Stream Deck (grilla 4x3) con hotkeys globales de Windows (F1–F24 y combinaciones con Ctrl/Alt/Shift vía `RegisterHotKey`), detección de conflictos del sistema y duplicados internos, hotkey por defecto F10 = "Silenciar todo / restaurar" (panic que apaga TTS, Alertas y VideoShare recordando y restaurando el estado previo), toggles bidireccionalmente sincronizados entre el deck y las pantallas de cada herramienta, cliente obs-websocket v5 (`obsws-python`) con conexión asíncrona, reconexión con backoff e inspección de escenas/fuentes/audio, y editor de reglas de automatización por stream_event (tipo, plataforma, monto mínimo, acción y reversión tras X segundos).
+
+- Rediseño de la interfaz (7/10/2026): estilo japonés de los 90 sobrio (papel washi, tinta sumi, sello bermellón; tema oscuro de laca negra), índice lateral numerado, encabezado por herramienta con pestañas, página de Inicio con estado general y fuentes para OBS, barra de estado con el estado del servidor, las plataformas y OBS. Se corrigieron de paso: la botonera del Deck no mostraba los nombres de los toggles, la luz ON/OFF se borraba al soltar el clic, el registro del Deck fallaba (faltaba `import time`) y podía tocarse desde otro hilo.
+- Overlays de OBS con el mismo estilo (estilo compartido en `public_shared/overlay.css`, en `/shared/` de cada puerto): chat en tiras de laca con el filo del color de cada plataforma; VideoShare con rótulo "pedido por" sellado; alertas como tarjetas con sello propio por tipo (縁 follow, 祝 sub, 継 resub, 贈 regalo, 銭 bits, 援 raid, 報 otros), cifra destacada y animación de sellado. Se personalizan desde Alertas → Personalización (papel o laca, posición, firma del canal, sello y mensaje por tipo; se guarda en `hub_settings.json` → `alerts`).
+- Sección Juegos (8/10/2026): Chaos Mod de GTA SA integrado (rondas de votación, votos de las 4 plataformas o del mod, fuego rápido por canje, lista de efectos con búsqueda y lanzamiento manual, revisión del .toml del mod) y Kick Plays (anarquía/democracia, presets GTA SA / mGBA / WASD, protección por ventana activa, overlay). Acciones nuevas en el Control Deck: Kick Plays on/off, Chaos iniciar/detener y fuego rápido.
+
+- VideoShare (8/10/2026): antes de encolar busca título y duración (YouTube desde la página del video, sin API key; TikTok por oEmbed) y clasifica en cortos / música / videos; cada tipo se reproduce entero o recortado (el corte lo hace el reproductor, con bajada de volumen). Duración máxima, rechazo de directos y de videos no embebibles, `?t=` respetado, quién puede pedir, cooldown, pausa entre videos, `!skip` por votos (mods al instante, el que pidió el suyo), usuarios y palabras bloqueadas, rótulo con título (siempre / al empezar / nunca), volumen, pausa, ordenar y vaciar la cola, agregar a mano. Pestaña nueva VideoShare → Configuración; acción del Deck "Pausar / Reanudar".
+
+- Emotes y Ahora suena (8/10/2026): sección Emotes con carga de links de 7TV (los emotes se usan
+  en el MultiChat, que deja de tener el set fijo), emotes propios de Twitch y YouTube en cada mensaje
+  (`nativeEmotes`), combos (×N por usuarios distintos) y lluvia de emotes; sección Ahora suena (fijo,
+  al cambiar de tema o con `!cancion`, portada, progreso, VideoShare). Acciones del Deck nuevas.
+
+- Casino (8/10/2026): `!slots`, `!ruleta <apuesta>` (ronda abierta unos segundos, gira una vez
+  para todos), `!bj` + `!pedir`/`!plantarse` contra la banca. Sin puntos: solo se muestra quién gana
+  (ranking de la sesión en la app). Símbolos del tragamonedas en kanji o con los emotes del canal.
 
 ## 🐛 Pendiente / ideas
-- TikTok y YouTube no reintentan si el streamer todavía no está en vivo.
-- Texto fijo en `public/script.js` (mención a "julkarr", ID del set de 7TV) → pasar a config.
-- Escapar `username`/`title`/`color` en `public/script.js` (se insertan con innerHTML).
-- Botones `-`/`X` de las ventanas retro no hacen nada.
-- Settings (perfil de Kick) y modo oscuro no se guardan.
+- Kick y YouTube (eventos):
+  - YouTube emite Super Chat/Stickers y Membresías mediante `youtube-chat`; follows/subscriptores comunes y raids no son expuestos por el live chat.
+  - Kick no expone eventos de follow/sub/raid en su canal público de Pusher (`chatrooms.<id>.v2`) sin autenticación privada/OAuth del streamer.
+- Texto fijo en `public/script.js` (mención a "julkarr") → pasar a config. El set de 7TV ya se
+  maneja desde Emotes (`sevenTvSetId` de config.json quedó sin uso).
+- OBS no se reconecta solo tras un intento fallido: `OBSWorker` (`deck_ui.py`) agenda el
+  reintento con `QTimer.singleShot` desde un hilo de Python sin event loop, y nunca se dispara.
 - Decidir si se mantienen `dashboard.html` y `terminal.html` (duplican la app).
+- Alertas en el chat (`chat_alert`): el payload no trae el tipo, así que todas usan el sello 祝.
 - El servidor escucha en todas las interfaces; evaluar limitarlo a 127.0.0.1.

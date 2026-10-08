@@ -1,0 +1,1838 @@
+[
+    {
+        "id": "effect_ir_con_repolz",
+        "name": "IR CON REPOLZ",
+        "enabled": true,
+        "category": "Teletransportes"
+    },
+    {
+        "id": "effect_death",
+        "name": "Muerte Instantánea",
+        "enabled": true
+    },
+    {
+        "id": "effect_get_jetpack",
+        "name": "Obtener un Jetpack",
+        "enabled": true
+    },
+    {
+        "id": "effect_health_armor_money",
+        "name": "Salud, Armadura y $250,000",
+        "enabled": true
+    },
+    {
+        "id": "effect_infinite_health_player",
+        "name": "Salud Infinita (Jugador)",
+        "enabled": true
+    },
+    {
+        "id": "effect_beginner_level_for_all_weapons",
+        "name": "Nivel Principiante en todas las Armas",
+        "enabled": true
+    },
+    {
+        "id": "effect_fat_player",
+        "name": "Jugador Gordo",
+        "enabled": true
+    },
+    {
+        "id": "effect_hitman_level_for_all_weapons",
+        "name": "Nivel Asesino en todas las Armas",
+        "enabled": true
+    },
+    {
+        "id": "effect_max_driving_skills",
+        "name": "Máxima Habilidad de Conducción",
+        "enabled": true
+    },
+    {
+        "id": "effect_max_lung_capacity",
+        "name": "Capacidad Pulmonar Máxima",
+        "enabled": true
+    },
+    {
+        "id": "effect_max_muscle",
+        "name": "Musculatura al Máximo",
+        "enabled": true
+    },
+    {
+        "id": "effect_max_stamina",
+        "name": "Resistencia Infinita",
+        "enabled": true
+    },
+    {
+        "id": "effect_mega_punch",
+        "name": "Súper Puñetazos",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_driving_skills",
+        "name": "Sin Habilidades de Conducción",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_lung_capacity",
+        "name": "Sin Capacidad Pulmonar",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_stamina",
+        "name": "Sin Resistencia (Cero Estamina)",
+        "enabled": true
+    },
+    {
+        "id": "effect_skinny_player",
+        "name": "Jugador Flaco",
+        "enabled": true
+    },
+    {
+        "id": "effect_beach_theme",
+        "name": "Tema de Playa (NPCs)",
+        "enabled": true
+    },
+    {
+        "id": "effect_country_traffic",
+        "name": "Tráfico de Campo",
+        "enabled": true
+    },
+    {
+        "id": "effect_funhouse_theme",
+        "name": "Tema de Parque de Diversiones",
+        "enabled": true
+    },
+    {
+        "id": "effect_ninja_theme",
+        "name": "Tema Ninja (Katanas y Motos)",
+        "enabled": true
+    },
+    {
+        "id": "effect_always_midnight",
+        "name": "Siempre es Medianoche",
+        "enabled": true
+    },
+    {
+        "id": "effect_quarter_game_speed",
+        "name": "Velocidad de Juego al 25%",
+        "enabled": true
+    },
+    {
+        "id": "effect_half_game_speed",
+        "name": "Velocidad de Juego al 50%",
+        "enabled": true
+    },
+    {
+        "id": "effect_double_game_speed",
+        "name": "Doble Velocidad de Juego",
+        "enabled": true
+    },
+    {
+        "id": "effect_quadruple_game_speed",
+        "name": "Cuádruple Velocidad de Juego",
+        "enabled": true
+    },
+    {
+        "id": "effect_stop_game_clock",
+        "name": "Detener el Reloj del Juego",
+        "enabled": true
+    },
+    {
+        "id": "effect_timelapse",
+        "name": "Timelapse (El tiempo vuela)",
+        "enabled": true
+    },
+    {
+        "id": "effect_all_taxis_have_nitro",
+        "name": "Todos los Taxis tienen Nitro",
+        "enabled": true
+    },
+    {
+        "id": "effect_black_traffic",
+        "name": "Tráfico Negro (Autos Oscuros)",
+        "enabled": true
+    },
+    {
+        "id": "effect_cars_float_away_when_hit",
+        "name": "Los Autos Vuelan si los Tocas",
+        "enabled": true
+    },
+    {
+        "id": "effect_explode_all_cars",
+        "name": "¡Explotar Todos los Autos!",
+        "enabled": true
+    },
+    {
+        "id": "effect_pink_traffic",
+        "name": "Tráfico Rosa (Autos Rosados)",
+        "enabled": true
+    },
+    {
+        "id": "effect_smash_n_boom",
+        "name": "Chocar y Explotar",
+        "enabled": true
+    },
+    {
+        "id": "effect_wheels_only_please",
+        "name": "Solo Ruedas (Autos Invisibles)",
+        "enabled": true
+    },
+    {
+        "id": "effect_wanted_level_plus_two",
+        "name": "Aumentar Nivel de Búsqueda (+2)",
+        "enabled": true
+    },
+    {
+        "id": "effect_wanted_level_six_stars",
+        "name": "¡Seis Estrellas de Búsqueda!",
+        "enabled": true
+    },
+    {
+        "id": "effect_clear_wanted_level",
+        "name": "Eliminar Nivel de Búsqueda",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_ak47",
+        "name": "Recibir AK-47",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_uzi",
+        "name": "Recibir UZI",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_sniper",
+        "name": "Recibir Francotirador",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_shotgun",
+        "name": "Recibir Escopeta",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_rocket_launcher",
+        "name": "Recibir Lanzacohetes (RPG)",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_pistol",
+        "name": "Recibir Pistola",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_minigun",
+        "name": "Recibir Minigun",
+        "enabled": true
+    },
+    {
+        "id": "effect_weapon_set_4",
+        "name": "Paquete de Armas 4 (Armas Raras)",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_grenades",
+        "name": "Recibir Granadas",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_chainsaw",
+        "name": "Recibir Motosierra",
+        "enabled": true
+    },
+    {
+        "id": "effect_get_parachute",
+        "name": "Obtener Paracaídas",
+        "enabled": true
+    },
+    {
+        "id": "effect_infinite_ammo",
+        "name": "Munición Infinita",
+        "enabled": true
+    },
+    {
+        "id": "effect_aggressive_drivers",
+        "name": "Conductores Agresivos",
+        "enabled": true
+    },
+    {
+        "id": "effect_elvis_is_everywhere",
+        "name": "¡Elvis está por Todas Partes!",
+        "enabled": true
+    },
+    {
+        "id": "effect_everyone_armed",
+        "name": "Todos los Peatones Tienen Armas",
+        "enabled": true
+    },
+    {
+        "id": "effect_gang_members_everywhere",
+        "name": "Pandilleros por Todas Partes",
+        "enabled": true
+    },
+    {
+        "id": "effect_gangs_control_the_streets",
+        "name": "Las Pandillas Controlan las Calles",
+        "enabled": true
+    },
+    {
+        "id": "effect_ghost_town",
+        "name": "Pueblo Fantasma (Sin Gente ni Autos)",
+        "enabled": true
+    },
+    {
+        "id": "effect_recruit_anyone_ak47",
+        "name": "Reclutar a Cualquiera (con AK-47)",
+        "enabled": true
+    },
+    {
+        "id": "effect_recruit_anyone_rockets",
+        "name": "Reclutar a Cualquiera (con RPG)",
+        "enabled": true
+    },
+    {
+        "id": "effect_riot_mode",
+        "name": "Modo Disturbio (Todos Pelean)",
+        "enabled": true
+    },
+    {
+        "id": "effect_huge_bunny_hop",
+        "name": "Súper Salto en Bicicleta",
+        "enabled": true
+    },
+    {
+        "id": "effect_infinite_oxygen",
+        "name": "Oxígeno Infinito (Buceo)",
+        "enabled": true
+    },
+    {
+        "id": "effect_lock_respect_at_max",
+        "name": "Respeto al Máximo",
+        "enabled": true
+    },
+    {
+        "id": "effect_lock_sex_appeal_at_max",
+        "name": "Atractivo Sexual al Máximo",
+        "enabled": true
+    },
+    {
+        "id": "effect_mega_jump",
+        "name": "Mega Salto para el Jugador",
+        "enabled": true
+    },
+    {
+        "id": "effect_never_get_hungry",
+        "name": "Nunca Tienes Hambre",
+        "enabled": true
+    },
+    {
+        "id": "effect_weapon_aiming_while_driving",
+        "name": "Apuntar Armas al Conducir",
+        "enabled": true
+    },
+    {
+        "id": "effect_faster_clock",
+        "name": "El Reloj Avanza Súper Rápido",
+        "enabled": true
+    },
+    {
+        "id": "effect_all_cars_have_nitro",
+        "name": "Todos los Autos tienen Nitro",
+        "enabled": true
+    },
+    {
+        "id": "effect_all_green_lights",
+        "name": "Todos los Semáforos en Verde",
+        "enabled": true
+    },
+    {
+        "id": "effect_boats_fly",
+        "name": "¡Los Barcos Vuelan!",
+        "enabled": true
+    },
+    {
+        "id": "effect_cars_fly",
+        "name": "¡Autos Voladores!",
+        "enabled": true
+    },
+    {
+        "id": "effect_cars_on_water",
+        "name": "Autos sobre el Agua",
+        "enabled": true
+    },
+    {
+        "id": "effect_cheap_cars",
+        "name": "Autos Baratos",
+        "enabled": true
+    },
+    {
+        "id": "effect_expensive_cars",
+        "name": "Autos de Lujo",
+        "enabled": true
+    },
+    {
+        "id": "effect_insane_handling",
+        "name": "Manejo Extremadamente Loco",
+        "enabled": true
+    },
+    {
+        "id": "effect_never_wanted",
+        "name": "Nunca Buscado por la Policía",
+        "enabled": true
+    },
+    {
+        "id": "effect_weapon_set_1",
+        "name": "Paquete de Armas 1 (Bate, Escopeta...)",
+        "enabled": true
+    },
+    {
+        "id": "effect_weapon_set_2",
+        "name": "Paquete de Armas 2 (Cuchillo, M4...)",
+        "enabled": true
+    },
+    {
+        "id": "effect_weapon_set_3",
+        "name": "Paquete de Armas 3 (Motosierra, RPG...)",
+        "enabled": true
+    },
+    {
+        "id": "effect_high_pitched_audio",
+        "name": "Voces de Ardillas (Audio Agudo)",
+        "enabled": true
+    },
+    {
+        "id": "effect_pitch_shifter",
+        "name": "Distorsionador de Voces",
+        "enabled": true
+    },
+    {
+        "id": "effect_quarter_gravity",
+        "name": "Gravedad al 25%",
+        "enabled": true
+    },
+    {
+        "id": "effect_half_gravity",
+        "name": "Gravedad al 50%",
+        "enabled": true
+    },
+    {
+        "id": "effect_double_gravity",
+        "name": "Doble Gravedad",
+        "enabled": true
+    },
+    {
+        "id": "effect_quadruple_gravity",
+        "name": "Gravedad Cuádruple",
+        "enabled": true
+    },
+    {
+        "id": "effect_insane_gravity",
+        "name": "Gravedad Súper Extrema",
+        "enabled": true
+    },
+    {
+        "id": "effect_inverted_gravity",
+        "name": "Gravedad Invertida",
+        "enabled": true
+    },
+    {
+        "id": "effect_zero_gravity",
+        "name": "Gravedad Cero",
+        "enabled": true
+    },
+    {
+        "id": "effect_blind",
+        "name": "Ceguera Temporal",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_blips_markers_pickups",
+        "name": "Ocultar Marcadores y Objetos",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_hud",
+        "name": "Ocultar Toda la Interfaz (HUD)",
+        "enabled": true
+    },
+    {
+        "id": "effect_dvd_screensaver",
+        "name": "Salvapantallas DVD",
+        "enabled": true
+    },
+    {
+        "id": "effect_freeze_radar",
+        "name": "Congelar el Minimapa",
+        "enabled": true
+    },
+    {
+        "id": "effect_portrait_mode",
+        "name": "Pantalla en Modo Retrato",
+        "enabled": true
+    },
+    {
+        "id": "effect_radar_zoom_small",
+        "name": "Zoom Alejado del Radar",
+        "enabled": true
+    },
+    {
+        "id": "effect_radar_zoom_large",
+        "name": "Zoom Cercano del Radar",
+        "enabled": true
+    },
+    {
+        "id": "effect_scott_the_woz",
+        "name": "Borde Azul (Scott The Woz)",
+        "enabled": true
+    },
+    {
+        "id": "effect_screensaver_hud",
+        "name": "Interfaz Flotante (Salvapantallas)",
+        "enabled": true
+    },
+    {
+        "id": "effect_tunnel_vision",
+        "name": "Visión de Túnel",
+        "enabled": true
+    },
+    {
+        "id": "effect_fail_current_mission",
+        "name": "¡Misión Fallida!",
+        "enabled": true
+    },
+    {
+        "id": "effect_fake_pass_current_mission",
+        "name": "¡Misión Superada! (Falso)",
+        "enabled": true
+    },
+    {
+        "id": "effect_pass_current_mission",
+        "name": "¡Misión Superada!",
+        "enabled": true
+    },
+    {
+        "id": "effect_action_figures",
+        "name": "Mundo en Miniatura (Figuras de Acción)",
+        "enabled": true
+    },
+    {
+        "id": "effect_big_butts",
+        "name": "Peatones con Traseros Gigantes",
+        "enabled": true
+    },
+    {
+        "id": "effect_big_heads",
+        "name": "Peatones Cabezones",
+        "enabled": true
+    },
+    {
+        "id": "effect_bumper_peds",
+        "name": "Peatones Parachoques (Rebotan)",
+        "enabled": true
+    },
+    {
+        "id": "effect_cops_everywhere",
+        "name": "Policías por Todas Partes",
+        "enabled": true
+    },
+    {
+        "id": "effect_cough_player",
+        "name": "El Jugador no para de Toser",
+        "enabled": true
+    },
+    {
+        "id": "effect_cough_everyone",
+        "name": "Todos los NPCs Tosen",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_all_weapon_damage",
+        "name": "Las Armas ya no hacen Daño",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_headshots",
+        "name": "Desactivar Tiros a la Cabeza",
+        "enabled": true
+    },
+    {
+        "id": "effect_disarm_all_npcs",
+        "name": "Desarmar a Todos los Peatones",
+        "enabled": true
+    },
+    {
+        "id": "effect_dont_lose_your_head",
+        "name": "No Pierdas la Cabeza (Sin Cabezas)",
+        "enabled": true
+    },
+    {
+        "id": "effect_everybody_bleed_now",
+        "name": "Todos Sangran sin parar",
+        "enabled": true
+    },
+    {
+        "id": "effect_everyone_leaves_all_vehicles",
+        "name": "Todos Abandonan sus Autos",
+        "enabled": true
+    },
+    {
+        "id": "effect_explode_all_npcs",
+        "name": "Explotar a Todos los Peatones",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_npcs_an_rpg",
+        "name": "Dar Lanzacohetes a Todos",
+        "enabled": true
+    },
+    {
+        "id": "effect_give_npcs_a_sprcan_fire_ex",
+        "name": "NPCs con Extintores o Aerosoles",
+        "enabled": true
+    },
+    {
+        "id": "effect_head_peds",
+        "name": "Peatones son solo Cabezas",
+        "enabled": true
+    },
+    {
+        "id": "effect_hold_the_f_up",
+        "name": "Espera un Momento (NPCs congelados)",
+        "enabled": true
+    },
+    {
+        "id": "effect_infinite_health_everyone",
+        "name": "Salud Infinita para Todos los NPCs",
+        "enabled": true
+    },
+    {
+        "id": "effect_inverted_weapon_damage",
+        "name": "Las Armas Curan en lugar de Dañar",
+        "enabled": true
+    },
+    {
+        "id": "effect_invisible_cops",
+        "name": "Policías Invisibles",
+        "enabled": true
+    },
+    {
+        "id": "effect_launch_all_npcs",
+        "name": "Lanzar Peatones al Espacio",
+        "enabled": true
+    },
+    {
+        "id": "effect_long_live_the_rich",
+        "name": "Larga Vida a los Ricos",
+        "enabled": true
+    },
+    {
+        "id": "effect_long_necks",
+        "name": "Cuellos Súper Largos",
+        "enabled": true
+    },
+    {
+        "id": "effect_one_bullet_magazines",
+        "name": "Armas de una Sola Bala",
+        "enabled": true
+    },
+    {
+        "id": "effect_one_hit_ko_everyone",
+        "name": "Muerte de 1 Golpe (Todos los NPCs)",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_rotation_backwards",
+        "name": "Peatones Caminan Inclinados Hacia Atrás",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_rotation_flipped",
+        "name": "Peatones Caminan Boca Abajo",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_rotation_continuous_x",
+        "name": "Rotación Peatonal Continua X",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_rotation_continuous_y",
+        "name": "Rotación Peatonal Continua Y",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_rotation_continuous_z",
+        "name": "Rotación Peatonal Continua Z",
+        "enabled": true
+    },
+    {
+        "id": "effect_peds_can_explode_on_death",
+        "name": "Peatones Explotan al Morir",
+        "enabled": true
+    },
+    {
+        "id": "effect_peds_explode_when_run_over",
+        "name": "Peatones Explotan al ser Atropellados",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_size_tiny",
+        "name": "Peatones Diminutos",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_size_large",
+        "name": "Peatones Gigantes",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_size_super_tiny",
+        "name": "Peatones Del Tamaño de Hormigas",
+        "enabled": true
+    },
+    {
+        "id": "effect_ped_wallhack",
+        "name": "Ver Peatones a Través de las Paredes",
+        "enabled": true
+    },
+    {
+        "id": "effect_remove_everyones_weapons",
+        "name": "Quitar Armas a Todos (Pacífico)",
+        "enabled": true
+    },
+    {
+        "id": "effect_rotating_peds",
+        "name": "Peatones Giratorios",
+        "enabled": true
+    },
+    {
+        "id": "effect_set_everyone_on_fire",
+        "name": "Prender Fuego a Todos en la Calle",
+        "enabled": true
+    },
+    {
+        "id": "effect_teleport_all_npcs_to_player",
+        "name": "Teletransportar NPCs hacia Mí",
+        "enabled": true
+    },
+    {
+        "id": "effect_t_pose_peds",
+        "name": "Peatones en Pose-T",
+        "enabled": true
+    },
+    {
+        "id": "effect_where_is_everybody",
+        "name": "¿Dónde Están Todos? (Sin Peatones)",
+        "enabled": true
+    },
+    {
+        "id": "effect_annoying_phone_calls",
+        "name": "Llamadas Telefónicas Incesantes",
+        "enabled": true
+    },
+    {
+        "id": "effect_anti_health_armor_money",
+        "name": "Sin Vida, Sin Armadura y en Bancarrota",
+        "enabled": true
+    },
+    {
+        "id": "effect_arcade_racer_camera",
+        "name": "Cámara Estilo Juego Arcade de Carreras",
+        "enabled": true
+    },
+    {
+        "id": "effect_auto_collect_pickups",
+        "name": "Recoger Objetos Magnéticamente",
+        "enabled": true
+    },
+    {
+        "id": "effect_bankrupt",
+        "name": "Bancarrota (Cero Dinero)",
+        "enabled": true
+    },
+    {
+        "id": "effect_blow_up_ryders_car",
+        "name": "Explotar Auto de Ryder",
+        "enabled": true
+    },
+    {
+        "id": "effect_cinematic_vehicle_camera",
+        "name": "Forzar Cámara Cinemática",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_aiming",
+        "name": "Imposible Apuntar",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_healing",
+        "name": "Imposible Curarse",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_jumping",
+        "name": "Imposible Saltar",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_one_movement_key",
+        "name": "Tecla de Movimiento Rota Aleatoria",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_shooting",
+        "name": "Imposible Disparar",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_swimming",
+        "name": "Imposible Nadar (Te Ahogas)",
+        "enabled": true
+    },
+    {
+        "id": "effect_drive_wander",
+        "name": "Autos Conducen a lo Loco",
+        "enabled": true
+    },
+    {
+        "id": "effect_drunk_player",
+        "name": "Modo Borracho",
+        "enabled": true
+    },
+    {
+        "id": "effect_experience_the_lag",
+        "name": "Simular LAG (Ping de 999)",
+        "enabled": true
+    },
+    {
+        "id": "effect_explosive_bullets",
+        "name": "Balas Explosivas",
+        "enabled": true
+    },
+    {
+        "id": "effect_fake_teleport",
+        "name": "Teletransporte Falso",
+        "enabled": true
+    },
+    {
+        "id": "effect_fire_bullets",
+        "name": "Balas Incendiarias",
+        "enabled": true
+    },
+    {
+        "id": "effect_flower_power",
+        "name": "Poder Floral (Armas son Ramos de Flores)",
+        "enabled": true
+    },
+    {
+        "id": "effect_forced_aiming",
+        "name": "Quedarse Apuntando Forzosamente",
+        "enabled": true
+    },
+    {
+        "id": "effect_forced_look_behind",
+        "name": "Mirar hacia Atrás Forzado",
+        "enabled": true
+    },
+    {
+        "id": "effect_forced_shooting",
+        "name": "Disparar sin Parar Forzado",
+        "enabled": true
+    },
+    {
+        "id": "effect_force_field",
+        "name": "Campo de Fuerza (Rechaza a todos)",
+        "enabled": true
+    },
+    {
+        "id": "effect_force_vehicle_mouse_steering",
+        "name": "Manejo Forzado de Auto con el Ratón",
+        "enabled": true
+    },
+    {
+        "id": "effect_super_low_fov",
+        "name": "FOV Extrañamente Bajo",
+        "enabled": true
+    },
+    {
+        "id": "effect_low_fov",
+        "name": "Cámara Muy Cerca (Low FOV)",
+        "enabled": true
+    },
+    {
+        "id": "effect_quake_fov",
+        "name": "Cámara Muy Lejos (Quake FOV)",
+        "enabled": true
+    },
+    {
+        "id": "effect_freefall",
+        "name": "Caer desde el Cielo (Caída Libre)",
+        "enabled": true
+    },
+    {
+        "id": "effect_galaxy_note_7",
+        "name": "Galaxy Note 7 (Explosiones Aleatorias)",
+        "enabled": true
+    },
+    {
+        "id": "effect_get_busted",
+        "name": "¡ARRESTADO al Instante!",
+        "enabled": true
+    },
+    {
+        "id": "effect_get_to_marker",
+        "name": "Ir al Marcador Inmediatamente",
+        "enabled": true
+    },
+    {
+        "id": "effect_get_busted_fake",
+        "name": "¡Arrestado! (Broma)",
+        "enabled": true
+    },
+    {
+        "id": "effect_get_wasted_fake",
+        "name": "¡Eliminado! (Broma)",
+        "enabled": true
+    },
+    {
+        "id": "effect_get_wasted",
+        "name": "¡ELIMINADO al Instante!",
+        "enabled": true
+    },
+    {
+        "id": "effect_gun_game",
+        "name": "Juego de Armas (Las armas cambian constantemente)",
+        "enabled": true
+    },
+    {
+        "id": "effect_instantly_hungry",
+        "name": "Morir de Hambre Inmediatamente",
+        "enabled": true
+    },
+    {
+        "id": "effect_inverted_controls",
+        "name": "Controles Invertidos (¡Cuidado!)",
+        "enabled": true
+    },
+    {
+        "id": "effect_its_rewind_time",
+        "name": "¡Es Hora de Rebobinar el Tiempo!",
+        "enabled": true
+    },
+    {
+        "id": "effect_kick_player_out_of_vehicle",
+        "name": "Expulsar al Jugador de su Vehículo",
+        "enabled": true
+    },
+    {
+        "id": "effect_lets_take_a_break",
+        "name": "Tomemos un Descanso (Pantalla de Espera)",
+        "enabled": true
+    },
+    {
+        "id": "effect_lock_mouse",
+        "name": "Bloquear la Cámara del Ratón",
+        "enabled": true
+    },
+    {
+        "id": "effect_lock_player_inside_vehicle",
+        "name": "No Puedes Bajar del Vehículo",
+        "enabled": true
+    },
+    {
+        "id": "effect_merge_weapons_ammo",
+        "name": "Fusionar toda la Munición de las Armas",
+        "enabled": true
+    },
+    {
+        "id": "effect_millionaire",
+        "name": "¡Eres Millonario!",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_need_to_hurry",
+        "name": "Cámara Lenta Extrema",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_shooting_allowed",
+        "name": "Disparar está Estrictamente Prohibido",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_tasks_allowed",
+        "name": "Tareas Prohibidas",
+        "enabled": true
+    },
+    {
+        "id": "effect_one_hit_ko",
+        "name": "Mueres de 1 Solo Golpe",
+        "enabled": true
+    },
+    {
+        "id": "effect_one_percent_death",
+        "name": "1% de Posibilidad de Morir a cada segundo",
+        "enabled": true
+    },
+    {
+        "id": "effect_pacifist",
+        "name": "Modo Pacifista",
+        "enabled": true
+    },
+    {
+        "id": "effect_pedal_to_the_metal",
+        "name": "Acelerador Pegado a Fondo",
+        "enabled": true
+    },
+    {
+        "id": "effect_portal_guns",
+        "name": "Pistolas de Portales",
+        "enabled": true
+    },
+    {
+        "id": "effect_rainbow_peds",
+        "name": "Peatones de Colores (Arcoíris)",
+        "enabled": true
+    },
+    {
+        "id": "effect_randomize_player_stats_all",
+        "name": "Aleatorizar todas las Estadísticas (Grasa, Músculo...)",
+        "enabled": true
+    },
+    {
+        "id": "effect_randomize_player_stats_all_timed",
+        "name": "Estadísticas Locas (Temporal)",
+        "enabled": true
+    },
+    {
+        "id": "effect_random_outfit",
+        "name": "Cambio de Ropa Aleatorio",
+        "enabled": true
+    },
+    {
+        "id": "effect_random_teleport",
+        "name": "Teletransportación a un Lugar Random",
+        "enabled": true
+    },
+    {
+        "id": "effect_recruit_anyone_9mm",
+        "name": "Reclutar Peatones (con 9mm)",
+        "enabled": true
+    },
+    {
+        "id": "effect_recruit_anyone_desert_eagle",
+        "name": "Reclutar Peatones (con Desert Eagle)",
+        "enabled": true
+    },
+    {
+        "id": "effect_recruit_anyone_super_shotgun",
+        "name": "Reclutar Peatones (con Escopeta)",
+        "enabled": true
+    },
+    {
+        "id": "effect_recruit_anyone_minigun",
+        "name": "Reclutar Peatones (con Minigun)",
+        "enabled": true
+    },
+    {
+        "id": "effect_recruit_anyone_spray",
+        "name": "Reclutar Peatones (con Aerosol)",
+        "enabled": true
+    },
+    {
+        "id": "effect_remove_all_weapons",
+        "name": "Perder Todas las Armas",
+        "enabled": true
+    },
+    {
+        "id": "effect_remove_current_weapon",
+        "name": "Perder el Arma que Tienes en la Mano",
+        "enabled": true
+    },
+    {
+        "id": "effect_remove_random_weapon",
+        "name": "Perder un Arma al Azar",
+        "enabled": true
+    },
+    {
+        "id": "effect_reset_camera",
+        "name": "Restablecer Ángulo de Cámara",
+        "enabled": true
+    },
+    {
+        "id": "effect_ring_ring",
+        "name": "El Teléfono no para de Sonar",
+        "enabled": true
+    },
+    {
+        "id": "effect_shaky_hands",
+        "name": "Manos Temblorosas al Apuntar",
+        "enabled": true
+    },
+    {
+        "id": "effect_spawn_fire_around_player",
+        "name": "Anillo de Fuego a tu Alrededor",
+        "enabled": true
+    },
+    {
+        "id": "effect_steer_bias_left",
+        "name": "Volante Desviado Hacia la Izquierda",
+        "enabled": true
+    },
+    {
+        "id": "effect_steer_bias_right",
+        "name": "Volante Desviado Hacia la Derecha",
+        "enabled": true
+    },
+    {
+        "id": "effect_struck_by_truck",
+        "name": "Atropellado por un Camión de la Nada",
+        "enabled": true
+    },
+    {
+        "id": "effect_superhot",
+        "name": "SUPERHOT (El tiempo solo avanza si te mueves)",
+        "enabled": true
+    },
+    {
+        "id": "effect_swim_like_tommy",
+        "name": "Nadar como Tommy Vercetti (Te mueres)",
+        "enabled": true
+    },
+    {
+        "id": "effect_switch_to_unarmed",
+        "name": "Forzar Pelear a Puñetazos",
+        "enabled": true
+    },
+    {
+        "id": "effect_teleport_to_liberty_city",
+        "name": "Viaje a Liberty City",
+        "enabled": true
+    },
+    {
+        "id": "effect_teleport_to_marker",
+        "name": "Teletransportación Hacia tu Marcador",
+        "enabled": true
+    },
+    {
+        "id": "effect_teleport_to_zero",
+        "name": "Viajar a la Coordenada Cero",
+        "enabled": true
+    },
+    {
+        "id": "effect_the_firing_circus",
+        "name": "El Circo de Fuego",
+        "enabled": true
+    },
+    {
+        "id": "effect_the_flash",
+        "name": "Correr a la Velocidad de The Flash",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_bullets",
+        "name": "Autos Disparan Vehículos en lugar de Balas",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_bumper_camera",
+        "name": "Forzar Cámara en Primera Persona del Auto",
+        "enabled": true
+    },
+    {
+        "id": "effect_void_warp",
+        "name": "Caer al Vacío Infinito",
+        "enabled": true
+    },
+    {
+        "id": "effect_walk_off",
+        "name": "Caminar hacia tu Muerte",
+        "enabled": true
+    },
+    {
+        "id": "effect_walk_on_water",
+        "name": "Caminar Sobre el Agua (Modo Dios)",
+        "enabled": true
+    },
+    {
+        "id": "effect_warp_player_into_random_vehicle",
+        "name": "Aparecer dentro de un Vehículo Random",
+        "enabled": true
+    },
+    {
+        "id": "effect_weapon_recoil",
+        "name": "Retroceso de Armas Exagerado",
+        "enabled": true
+    },
+    {
+        "id": "effect_weapon_roulette",
+        "name": "Ruleta de Armas Mortal",
+        "enabled": true
+    },
+    {
+        "id": "effect_zooming_fov",
+        "name": "La Cámara se Aleja y se Acerca Rápido",
+        "enabled": true
+    },
+    {
+        "id": "effect_fps_15",
+        "name": "Jugar a 15 FPS (Una Pesadilla)",
+        "enabled": true
+    },
+    {
+        "id": "effect_fps_60",
+        "name": "Jugar a 60 FPS Suaves",
+        "enabled": true
+    },
+    {
+        "id": "effect_acid_rain",
+        "name": "Lluvia Ácida Dañina",
+        "enabled": true
+    },
+    {
+        "id": "effect_add_random_blips",
+        "name": "Radar lleno de Marcadores Falsos",
+        "enabled": true
+    },
+    {
+        "id": "effect_backwards_clock",
+        "name": "El Reloj Avanza hacia Atrás",
+        "enabled": true
+    },
+    {
+        "id": "effect_buttsbot",
+        "name": "Robot de Traseros",
+        "enabled": true
+    },
+    {
+        "id": "effect_cj101",
+        "name": "CJ Clase 101",
+        "enabled": true
+    },
+    {
+        "id": "effect_font_comic_sans",
+        "name": "Letras en Comic Sans",
+        "enabled": true
+    },
+    {
+        "id": "effect_font_mario_64",
+        "name": "Letras de Super Mario 64",
+        "enabled": true
+    },
+    {
+        "id": "effect_font_yakuza",
+        "name": "Letras de Yakuza",
+        "enabled": true
+    },
+    {
+        "id": "effect_textures_its_morbin_time",
+        "name": "¡Texturas de Morbius!",
+        "enabled": true
+    },
+    {
+        "id": "effect_textures_counter_strike_source",
+        "name": "Faltan Texturas (CS: Source)",
+        "enabled": true
+    },
+    {
+        "id": "effect_textures_custom",
+        "name": "Texturas Súper Extrañas",
+        "enabled": true
+    },
+    {
+        "id": "effect_deadly_bullets_quad_dmg_everyone",
+        "name": "Daño X4 en Balas (Para Todos)",
+        "enabled": true
+    },
+    {
+        "id": "effect_deadly_bullets_quad_dmg_player",
+        "name": "Daño X4 en Balas (Solo Tú)",
+        "enabled": true
+    },
+    {
+        "id": "effect_deforestation",
+        "name": "Talar Todos los Árboles del Mundo",
+        "enabled": true
+    },
+    {
+        "id": "effect_delayed_controls",
+        "name": "Controles con Mucho Input Lag",
+        "enabled": true
+    },
+    {
+        "id": "effect_dual_wield_weapons",
+        "name": "Doble Arma en Todas las Armas",
+        "enabled": true
+    },
+    {
+        "id": "effect_earthquake",
+        "name": "¡Terremoto Terrestre!",
+        "enabled": true
+    },
+    {
+        "id": "effect_fake_crash",
+        "name": "Falso Crasheo del Mod",
+        "enabled": true
+    },
+    {
+        "id": "effect_forceful_explosions",
+        "name": "Explosiones Expulsan a Todo el Mundo",
+        "enabled": true
+    },
+    {
+        "id": "effect_increase_shooting_rate",
+        "name": "Disparar como una Metralleta",
+        "enabled": true
+    },
+    {
+        "id": "effect_invisible_fire",
+        "name": "Fuego Invisible",
+        "enabled": true
+    },
+    {
+        "id": "effect_low_draw_distance",
+        "name": "Neblina Densa (Niebla de PS2)",
+        "enabled": true
+    },
+    {
+        "id": "effect_low_lod_vehicles",
+        "name": "Autos con Calidad Súper Baja (LOD)",
+        "enabled": true
+    },
+    {
+        "id": "effect_mirrored_screen",
+        "name": "Pantalla en Modo Espejo",
+        "enabled": true
+    },
+    {
+        "id": "effect_mirrored_world",
+        "name": "El Mundo Entero al Revés (Espejo)",
+        "enabled": true
+    },
+    {
+        "id": "effect_mist",
+        "name": "Niebla Silenciosa",
+        "enabled": true
+    },
+    {
+        "id": "effect_night_vision",
+        "name": "Gafas de Visión Nocturna",
+        "enabled": true
+    },
+    {
+        "id": "effect_nothing",
+        "name": "Absolutamente Nada. Qué Aburrido.",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_visible_water",
+        "name": "El Agua se Vuelve Invisible",
+        "enabled": true
+    },
+    {
+        "id": "effect_no_water_physics",
+        "name": "Las Físicas de Agua Dejan de Existir",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_rotation_backwards",
+        "name": "Semáforos y Postes Rotan Hacia Atrás",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_rotation_flipped",
+        "name": "Semáforos y Postes se Invierten",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_rotation_continuous_x",
+        "name": "Objetos Rotan Fuera de Control X",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_rotation_continuous_y",
+        "name": "Objetos Rotan Fuera de Control Y",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_rotation_continuous_z",
+        "name": "Objetos Rotan Fuera de Control Z",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_tiny",
+        "name": "Postes y Semáforos Diminutos",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_large",
+        "name": "Postes y Semáforos Gigantes",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_wide",
+        "name": "Objetos Extra Anchos",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_super_wide",
+        "name": "Objetos Súper Anchos",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_tall",
+        "name": "Objetos Demasiado Altos",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_long",
+        "name": "Objetos Alargados",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_paper_thin",
+        "name": "Objetos Delgados como Papel",
+        "enabled": true
+    },
+    {
+        "id": "effect_object_size_flat",
+        "name": "Objetos Completamente Planos",
+        "enabled": true
+    },
+    {
+        "id": "effect_pausing",
+        "name": "El Juego se Pausa a Cada Rato",
+        "enabled": true
+    },
+    {
+        "id": "effect_quick_sprunk_stop",
+        "name": "Necesito un Sprunk Inmediatamente",
+        "enabled": true
+    },
+    {
+        "id": "effect_random_inputs",
+        "name": "El Fantasma Presiona Teclas por Ti",
+        "enabled": true
+    },
+    {
+        "id": "effect_random_stunt_jump",
+        "name": "Lanzamiento Acrobático Forzado",
+        "enabled": true
+    },
+    {
+        "id": "effect_reload_autosave",
+        "name": "Recargar la Partida sin Preguntar",
+        "enabled": false
+    },
+    {
+        "id": "effect_replace_all_text",
+        "name": "Textos Incomprensibles",
+        "enabled": true
+    },
+    {
+        "id": "effect_roll_credits",
+        "name": "Créditos Finales del Juego",
+        "enabled": true
+    },
+    {
+        "id": "effect_shuffle_blips",
+        "name": "Todos los Íconos del Mapa Cambian",
+        "enabled": true
+    },
+    {
+        "id": "effect_spawn_ramp",
+        "name": "Aparecer una Rampa Delante de Ti",
+        "enabled": true
+    },
+    {
+        "id": "effect_spawn_table",
+        "name": "Aparecer una Mesa Delante de Ti",
+        "enabled": true
+    },
+    {
+        "id": "effect_spawn_tree",
+        "name": "Aparecer un Árbol Delante de Ti",
+        "enabled": true
+    },
+    {
+        "id": "effect_the_mirror_dimension",
+        "name": "La Dimensión Espejo",
+        "enabled": true
+    },
+    {
+        "id": "effect_thermal_vision",
+        "name": "Visión Térmica Activada",
+        "enabled": true
+    },
+    {
+        "id": "effect_too_much_information",
+        "name": "Demasiada Información Inútil en Pantalla",
+        "enabled": true
+    },
+    {
+        "id": "effect_underwater_view",
+        "name": "Todo se ve como debajo del Agua",
+        "enabled": true
+    },
+    {
+        "id": "effect_upside_down_screen",
+        "name": "¡La Pantalla está Boca Abajo!",
+        "enabled": true
+    },
+    {
+        "id": "effect_very_big_font_scale",
+        "name": "Letras Gigantes en la Interfaz",
+        "enabled": true
+    },
+    {
+        "id": "effect_very_strong_wind",
+        "name": "Viento Huracanado",
+        "enabled": true
+    },
+    {
+        "id": "effect_wasd_cheats",
+        "name": "WASD Activa Trucos Aleatorios",
+        "enabled": true
+    },
+    {
+        "id": "effect_water_is_lava",
+        "name": "¡El Agua Ahora es Lava!",
+        "enabled": true
+    },
+    {
+        "id": "effect_all_vehicles_alarmy",
+        "name": "Todas las Alarmas de Autos Suenan",
+        "enabled": true
+    },
+    {
+        "id": "effect_beyblade",
+        "name": "¡BEYBLADE! Autos y Personas Giran a 1000km/h",
+        "enabled": true
+    },
+    {
+        "id": "effect_carmageddon",
+        "name": "Carmageddon (Autos Vuelan y Explotan)",
+        "enabled": true
+    },
+    {
+        "id": "effect_clear_all_garages",
+        "name": "Eliminar Tus Autos de los Garajes",
+        "enabled": true
+    },
+    {
+        "id": "effect_custom_vehicle_spawns",
+        "name": "Autos Muy Raros Aparecen en la Calle",
+        "enabled": true
+    },
+    {
+        "id": "effect_delete_all_vehicles",
+        "name": "Eliminar Todos los Autos del Mundo",
+        "enabled": true
+    },
+    {
+        "id": "effect_delete_vehicle",
+        "name": "Desaparecer Tu Auto Actual",
+        "enabled": true
+    },
+    {
+        "id": "effect_disable_pay_n_spray",
+        "name": "Los Pay N Spray Dejan de Funcionar",
+        "enabled": true
+    },
+    {
+        "id": "effect_explode_random_vehicle",
+        "name": "Explotar Auto de Algún Pobre NPC",
+        "enabled": true
+    },
+    {
+        "id": "effect_freeze_vehicle",
+        "name": "Tu Auto Queda Pegado al Suelo",
+        "enabled": true
+    },
+    {
+        "id": "effect_ghost_rider",
+        "name": "Ghost Rider (Auto en Llamas Perpetuas)",
+        "enabled": true
+    },
+    {
+        "id": "effect_honk_boost",
+        "name": "Tocar la Bocina da Súper Impulso",
+        "enabled": true
+    },
+    {
+        "id": "effect_honk_vehicle",
+        "name": "La Bocina Dispara Otros Vehículos",
+        "enabled": true
+    },
+    {
+        "id": "effect_invisible_vehicles",
+        "name": "Todos los Autos se Vuelven Invisibles",
+        "enabled": true
+    },
+    {
+        "id": "effect_kickflip",
+        "name": "¡Kickflip con el Auto!",
+        "enabled": true
+    },
+    {
+        "id": "effect_lock_all_garages",
+        "name": "Bloquear las Puertas de los Garajes",
+        "enabled": true
+    },
+    {
+        "id": "effect_minimum_speed",
+        "name": "Velocidad Mínima Estricta (Como la película Speed)",
+        "enabled": true
+    },
+    {
+        "id": "effect_oh_hey_tanks",
+        "name": "¡Mira, Un Montón de Tanques Rhino!",
+        "enabled": true
+    },
+    {
+        "id": "effect_oil_on_roads",
+        "name": "Caminos Llenos de Aceite",
+        "enabled": true
+    },
+    {
+        "id": "effect_pop_tires_of_all_vehicles",
+        "name": "Pinchar las Llantas de Todos los Autos",
+        "enabled": true
+    },
+    {
+        "id": "effect_pride_traffic",
+        "name": "Tráfico con los Colores del Arcoíris",
+        "enabled": true
+    },
+    {
+        "id": "effect_send_vehicles_to_space",
+        "name": "Volar Autos al Espacio",
+        "enabled": true
+    },
+    {
+        "id": "effect_set_current_vehicle_on_fire",
+        "name": "Prender Fuego tu Vehículo Actual",
+        "enabled": true
+    },
+    {
+        "id": "effect_high_suspension_damping",
+        "name": "Amortiguadores Súper Duros",
+        "enabled": true
+    },
+    {
+        "id": "effect_zero_suspension_damping",
+        "name": "Sin Amortiguadores (Salta mucho)",
+        "enabled": true
+    },
+    {
+        "id": "effect_swap_steering_axle",
+        "name": "Manejo desde el Eje Trasero",
+        "enabled": true
+    },
+    {
+        "id": "effect_swap_vehicles_on_impact",
+        "name": "Cambiar de Auto al Chocar con Otro",
+        "enabled": true
+    },
+    {
+        "id": "effect_to_drive_or_not_to_drive",
+        "name": "Entrar y Salir de Autos Sin Parar",
+        "enabled": true
+    },
+    {
+        "id": "effect_to_the_left_to_the_right",
+        "name": "A la Izquierda, A la Derecha",
+        "enabled": true
+    },
+    {
+        "id": "effect_unflippable_vehicles",
+        "name": "Autos Imposibles de Volcar",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_driving_on_walls",
+        "name": "Spider-Auto (Conducir por las Paredes)",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_boost",
+        "name": "Nitrógeno Líquido Extremo para Tu Auto",
+        "enabled": true
+    },
+    {
+        "id": "effect_invert_vehicle_speed",
+        "name": "Velocidad de Reversa Invertida",
+        "enabled": true
+    },
+    {
+        "id": "effect_turn_vehicles_around",
+        "name": "Autos se Dan la Vuelta 180 Grados",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_one_hit_ko",
+        "name": "El Auto Explota al Mínimo Rasguño",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_rotation_based_on_speed",
+        "name": "Girar Mientras Conduces",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_rotation_backwards",
+        "name": "Autos Giran Hacia Atrás",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_rotation_flipped",
+        "name": "Autos Conducen Boca Abajo",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_rotation_continuous_x",
+        "name": "Rotación de Vehículos X",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_rotation_continuous_y",
+        "name": "Rotación de Vehículos Y",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_rotation_continuous_z",
+        "name": "Rotación de Vehículos Z",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_tiny",
+        "name": "Autos de Juguete (Diminutos)",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_super_tiny",
+        "name": "Autos Súper Microscópicos",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_large",
+        "name": "Autos Enormes",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_wide",
+        "name": "Autos Súper Anchos",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_super_wide",
+        "name": "Autos Ridículamente Anchos",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_tall",
+        "name": "Autos Demasiado Altos",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_long",
+        "name": "Autos Largos",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_paper_thin",
+        "name": "Autos Aplastados como Papel",
+        "enabled": true
+    },
+    {
+        "id": "effect_vehicle_size_flat",
+        "name": "Autos Totalmente Planos",
+        "enabled": true
+    },
+    {
+        "id": "effect_very_flippable_vehicles",
+        "name": "Autos Extremadamente Ligeros",
+        "enabled": true
+    },
+    {
+        "id": "effect_your_car_floats_away_when_hit",
+        "name": "Si Te Chocan, Sales Flotando como un Globo",
+        "enabled": true
+    },
+    {
+        "id": "effect_always_wanted",
+        "name": "Siempre Buscado por la Policía",
+        "enabled": true
+    },
+    {
+        "id": "effect_freeze_wanted_level",
+        "name": "Congelar Nivel de Búsqueda",
+        "enabled": true
+    },
+    {
+        "id": "effect_respect_the_law",
+        "name": "¡Respeta la Ley! (Nivel Máximo por chocar)",
+        "enabled": true
+    },
+    {
+        "id": "effect_autosave",
+        "name": "Guardado Automático",
+        "enabled": false
+    },
+    {
+        "id": "effect_clear_active_effects",
+        "name": "Limpiar los Efectos Activos",
+        "enabled": false
+    },
+    {
+        "id": "effect__generic_empty",
+        "name": "Efecto Vacío (Nada)",
+        "enabled": false
+    },
+    {
+        "id": "effect_hide_chaos_ui",
+        "name": "Ocultar Interfaz del Chaos Mod",
+        "enabled": false
+    },
+    {
+        "id": "effect_quicksave",
+        "name": "Guardado Rápido",
+        "enabled": false
+    },
+    {
+        "id": "effect_reset_effect_timers",
+        "name": "Reiniciar el Tiempo de los Efectos",
+        "enabled": false
+    },
+    {
+        "id": "effect_spawn_vehicle",
+        "name": "Aparecer Vehículo Aleatorio",
+        "enabled": true
+    },
+    {
+        "id": "effect_teleport",
+        "name": "Teletransportación Aleatoria",
+        "enabled": true
+    },
+    {
+        "id": "effect_half_timer_speed",
+        "name": "Tiempo Transcurre al 50%",
+        "enabled": true
+    },
+    {
+        "id": "effect_double_timer_speed",
+        "name": "Tiempo Transcurre el Doble de Rápido",
+        "enabled": true
+    },
+    {
+        "id": "effect_quintuple_timer_speed",
+        "name": "Tiempo Transcurre X5 Más Rápido",
+        "enabled": true
+    },
+    {
+        "id": "effect_weather",
+        "name": "Cambio de Clima Aleatorio",
+        "enabled": true
+    }
+]

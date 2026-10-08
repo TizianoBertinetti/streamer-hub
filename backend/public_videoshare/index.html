@@ -4,25 +4,52 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VideoShare de Uplifto</title>
+    <link rel="stylesheet" href="/shared/overlay.css">
     <style>
-        html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
-        body.preview { background: #000; }
+        html, body { height: 100%; overflow: hidden; background: transparent; }
+        body.preview { background: var(--lacquer-solid); }
         #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
         #stage iframe { width: 100%; height: 100%; border: 0; }
+
+        /* Rótulo "pedido por": tira de papel con sello, abajo a la izquierda */
         #tag {
-            position: fixed; left: 16px; bottom: 16px; display: none;
-            padding: 6px 12px; background: #f8e4c8; color: #2a2a2a; border: 2px solid #2a2a2a;
-            font-family: "Comic Sans MS", "Comic Neue", sans-serif; font-weight: bold; font-size: 18px;
+            position: fixed; left: 20px; bottom: 20px; display: none;
+            align-items: center; gap: 12px;
+            padding: 8px 16px 8px 8px;
+            background: var(--paper); color: var(--ink);
+            border: 2px solid var(--ink); box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+            animation: slip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
         }
-        #idle {
-            display: none; color: #888; font-family: "Comic Sans MS", sans-serif; font-size: 20px;
+        #tag.show { display: flex; }
+        #tag .seal { width: 42px; height: 42px; font-size: 24px; transform: rotate(-3deg); }
+        #tag .seal::after { inset: 4px; border-width: 1px; }
+        #tag .caption {
+            font-family: var(--f-ui); font-size: 11px; font-weight: 700;
+            letter-spacing: 1.4px; text-transform: uppercase; color: var(--ink-3);
         }
+        #tag .caption .jp-caption { margin-left: 6px; text-transform: none; }
+        #tag .user { font-family: var(--f-display); font-size: 22px; line-height: 1.15; }
+        #tag .title {
+            display: none; max-width: 440px; margin-top: 2px;
+            font-family: var(--f-ui); font-size: 13px; color: var(--ink-2);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        #idle { display: none; text-align: center; color: var(--kinari-2); font-family: var(--f-display); font-size: 22px; }
+        #idle .jp-caption { display: block; margin-bottom: 8px; color: #7E776C; letter-spacing: 6px; }
         body.preview #idle { display: block; }
     </style>
 </head>
 <body>
-    <div id="stage"><div id="idle">📺 Esperando videos...</div></div>
-    <div id="tag"></div>
+    <div id="stage"><div id="idle"><span class="jp-caption">再生待ち</span>Esperando videos…</div></div>
+    <div id="tag">
+        <span class="seal">映</span>
+        <div>
+            <div class="caption">Pedido por<span class="jp-caption">リクエスト</span></div>
+            <div class="user" id="tag-user"></div>
+            <div class="title" id="tag-title"></div>
+        </div>
+    </div>
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="videoshare.js"></script>

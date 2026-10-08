@@ -19,19 +19,200 @@ DEFAULTS = {
         "max_length": 200,
         "cooldown": 30,
         "max_queue": 20,
-        "permission": "all",  # "all" | "mods"
+        "permission": "all",  # "all" | "subs" | "mods" (compatible con "all", "mods")
         "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
         "kick_reward": "",
         "banned_words": [],
         "voices": {},  # descripción SAPI -> {"enabled", "command", "volume", "rate"}
+        "blocked_users": [],
+        "user_voices": {},  # "plataforma:usuario" -> nombre de voz
+        "mod_prefix": "!tts",
+        "read_alerts": False,
+        "alert_templates": {
+            "follow": "{user} ahora sigue en {platform}",
+            "sub": "{user} se suscribió en {platform}",
+            "resub": "{user} renovó su suscripción por {amount} meses en {platform}",
+            "gift": "{user} regaló {amount} suscripciones en {platform}",
+            "bits": "{user} envió {amount} bits en {platform}",
+            "raid": "{user} hizo una raid con {amount} espectadores",
+            "other": "{user} envió una alerta en {platform}",
+        },
+        "replacements": {
+            "xd": "jajá",
+            "gg": "gé gé",
+        },
+        "max_per_user": 2,
     },
     "videoshare": {
+        "enabled": True,
         "command": "!play",
         "youtube": True,
         "tiktok": True,
         "autoplay": True,
         "max_per_user": 2,
         "max_queue": 30,
+        # Cuánto se reproduce cada tipo: "full" = entero, "limit" = hasta "seconds"
+        "limits": {
+            "short": {"mode": "full", "seconds": 60},
+            "music": {"mode": "full", "seconds": 120},
+            "video": {"mode": "limit", "seconds": 120},
+        },
+        "allowed_kinds": {"short": True, "music": True, "video": True},
+        "max_length": 15,            # minutos; rechaza lo que dure más (solo si se reproduce entero). 0 = sin límite
+        "allow_live": False,
+        "respect_start": True,       # ?t= del link de YouTube
+        "permission": "all",         # all / subs / mods
+        "user_cooldown": 0,          # segundos entre pedidos de un mismo usuario
+        "skip_command": "!skip",
+        "skip_votes": 3,             # votos del chat para saltar (0 = desactivado)
+        "requester_can_skip": True,
+        "gap": 2,                    # segundos entre un video y el siguiente
+        "volume": 100,
+        "fade_out": True,            # baja el volumen al final de los videos cortados
+        "tag_mode": "always",        # always / start / never
+        "tag_seconds": 10,
+        "show_title": True,
+        "blocked_users": [],
+        "blocked_words": [],
+    },
+    "alerts": {
+        "enabled": True,
+        "duration": 5,
+        "volume": 80,
+        "sound_enabled": True,
+        "sound_file": "alert.wav",
+        "min_amount": 1,
+        "min_gift_amount": 1,
+        "min_bits_amount": 1,
+        "types": {
+            "follow": True,
+            "sub": True,
+            "resub": True,
+            "gift": True,
+            "bits": True,
+            "raid": True,
+            "other": True,
+        },
+        "platforms": {
+            "kick": True,
+            "tiktok": True,
+            "twitch": True,
+            "youtube": True,
+        },
+        # Personalización del overlay (public_alerts/script.js)
+        "style": "washi",       # "washi" (papel) | "urushi" (laca negra)
+        "position": "top",      # "top" | "center" | "bottom"
+        "signature": "",        # firma del canal en el pie de cada alerta
+        "texts": {              # mensaje propio por tipo ({user} {amount} {platform}); vacío = el del evento
+            "follow": "", "sub": "", "resub": "", "gift": "", "bits": "", "raid": "", "other": "",
+        },
+        "seals": {              # carácter del sello (hanko) de cada tipo
+            "follow": "縁", "sub": "祝", "resub": "継", "gift": "贈", "bits": "銭", "raid": "援", "other": "報",
+        },
+    },
+    "obs_host": "localhost",
+    "obs_port": 4455,
+    "obs_password": "",
+    "deck": {
+        "sound_feedback": False,
+        "buttons": [
+            {"id": 0, "label": "Silenciar Todo", "action_id": "panic", "hotkey": "F10", "params": {}},
+            {"id": 1, "label": "TTS On/Off", "action_id": "tts.enabled", "hotkey": "", "params": {}},
+            {"id": 2, "label": "TTS Saltar", "action_id": "tts.skip", "hotkey": "", "params": {}},
+            {"id": 3, "label": "TTS Limpiar", "action_id": "tts.clear", "hotkey": "", "params": {}},
+            {"id": 4, "label": "Alertas On/Off", "action_id": "alerts.enabled", "hotkey": "", "params": {}},
+            {"id": 5, "label": "Probar Alerta", "action_id": "alerts.test", "hotkey": "", "params": {}},
+            {"id": 6, "label": "VideoShare On/Off", "action_id": "videoshare.enabled", "hotkey": "", "params": {}},
+            {"id": 7, "label": "VideoShare Saltar", "action_id": "videoshare.skip", "hotkey": "", "params": {}},
+            {"id": 8, "label": "OBS Stream", "action_id": "obs.toggle_stream", "hotkey": "", "params": {}},
+            {"id": 9, "label": "OBS Grabar", "action_id": "obs.toggle_record", "hotkey": "", "params": {}},
+            {"id": 10, "label": "OBS Replay", "action_id": "obs.save_replay_buffer", "hotkey": "", "params": {}},
+            {"id": 11, "label": "OBS Mute Mic", "action_id": "obs.toggle_audio_mute", "hotkey": "", "params": {"input_name": "Mic/Aux"}},
+        ],
+        "rules": [],
+    },
+    "emotes": {
+        "enabled": True,             # combos y lluvia en el overlay de Emotes
+        # Links de 7TV: "set" (emote-sets/ID), "user" (users/ID) o "emote" (emotes/ID)
+        "sources": [{"kind": "set", "id": "01M3APXMJ6CTP8PF1A21RH1JW5", "label": "", "enabled": True}],
+        "include_global": False,     # emotes globales de 7TV
+        "native": True,              # contar también los emotes de Kick, Twitch y YouTube
+        "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
+        "blocked": [],               # emotes que no disparan efectos
+        "combo_enabled": True,
+        "combo_min": 3,              # usuarios distintos para mostrar el combo
+        "combo_timeout": 8,          # segundos sin el emote para cortar el combo
+        "combo_one_per_user": True,
+        "combo_position": "bottom-left",
+        "rain_enabled": True,
+        "rain_threshold": 6,         # usuarios distintos...
+        "rain_window": 10,           # ...en estos segundos
+        "rain_amount": 30,
+        "rain_cooldown": 30,         # segundos antes de repetir la lluvia del mismo emote
+        "rain_style": "fall",        # fall / rise
+    },
+    "nowplaying": {
+        "enabled": True,
+        "sources": {"spotify": True, "browser": True, "other": True},
+        "skip_no_artist": True,      # ignora pestañas de directos (Kick, Twitch)
+        "videoshare": True,          # mostrar el video de VideoShare cuando se reproduce
+        "mode": "change",            # always / change / command
+        "seconds": 10,
+        "commands": "!cancion, !song, !tema",
+        "cooldown": 15,
+        "style": "paper",            # paper / lacquer
+        "position": "bottom-left",
+        "show_cover": True,
+        "show_progress": True,
+    },
+    "games": {
+        # Chaos Mod de GTA SA (chaos.py). El mod del juego se conecta a 127.0.0.1:port
+        "chaos": {
+            "port": 42069,
+            "interval": 30,            # segundos de votación (o de espera, en dos fases)
+            "vote_window": 15,         # segundos de votación en modo dos fases
+            "two_phase": False,
+            "effect_duration": 30,     # segundos que dura cada efecto
+            "vote_source": "app",      # "app" (todas las plataformas) | "mod" (solo Kick, lo cuenta el mod)
+            "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
+            "rapid_fire_reward": "Rapid Fire",
+            "rapid_fire_seconds": 15,
+            "disabled_effects": None,  # None = usar los que venían desactivados en la lista
+            "mod_config_path": "",     # TrilogyChaosMod.SA.toml, para avisar si el mod también cuenta votos
+        },
+        # Kick Plays (kickplays.py): el chat manda teclas al juego
+        "kickplays": {
+            "enabled": False,
+            "mode": "anarchy",         # "anarchy" | "democracy"
+            "window_title": "",        # solo se mandan teclas si la ventana activa contiene este texto
+            "prefix": "",
+            "user_cooldown": 2,
+            "max_per_second": 4,
+            "vote_seconds": 5,
+            "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
+            "preset": "GTA San Andreas (a pie)",
+            "commands": None,          # None = cargar el preset
+        },
+        "casino": {
+            "enabled": True,
+            "games": {"slots": True, "roulette": True, "blackjack": True},
+            "commands": {
+                "slots": "!slots, !tragamonedas",
+                "roulette": "!ruleta, !roulette",
+                "blackjack": "!bj, !blackjack",
+                "hit": "!pedir, !hit",
+                "stand": "!plantarse, !stand, !quedarse",
+            },
+            "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
+            "user_cooldown": 30,       # segundos entre partidas de un mismo usuario
+            "max_queue": 5,
+            "roulette_seconds": 20,    # tiempo para apostar
+            "blackjack_timeout": 20,   # si no contesta, se planta solo
+            "slot_symbols": "kanji",   # kanji / emotes (los del canal)
+            "slots_luck": 0.06,
+            "position": "bottom-right",
+            "style": "lacquer",        # paper / lacquer
+        },
     },
     "kick_profile": "",
     "dark_mode": False,

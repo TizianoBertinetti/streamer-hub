@@ -12,18 +12,50 @@ Arquitectura y pendientes: [backend/project_status.md](backend/project_status.md
 ## ✅ Checklist al añadir una herramienta nueva
 
 Cada herramienta con fuente de navegador para OBS tiene **su propio puerto local**,
-configurable en *Settings → Puertos Locales*. Al sumar una herramienta:
+configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
 
 1. **Registrarla en `backend/tools.json`** con `name`, `defaultPort` (el siguiente libre:
-   3000 MultiChat, 3001 VideoShare, 3002...), `publicDir` y `obsPath`.
+   3000 MultiChat, 3001 VideoShare, 3002 Alertas, 3003 Kick Plays, 3004 Emotes, 3005 Ahora suena, 3006 Casino...), `publicDir` y `obsPath`.
    Con eso server.js le levanta su servidor y aparece sola en Settings → Puertos Locales.
 2. **Sus archivos web van en `backend/public_<herramienta>/`**, no en `backend/public/`
    (esa carpeta es del MultiChat). En las páginas, `io()` sin URL, para que se conecte a su propio puerto.
+   Para el estilo, cargar `/shared/overlay.css` (`backend/public_shared/`, servido en todos los
+   puertos): colores, fuentes, sello (`.seal`) y animaciones, iguales a los de la app.
 3. **Links en la app:** usar `obs_url("<id>")` / `tool_url("<id>", "/ruta")`, nunca
-   `localhost:3000` fijo. Si muestra su link para OBS, guardar el QLineEdit en
-   `self.obs_link_fields["<id>"]` para que se actualice al cambiar el puerto.
+   `localhost:3000` fijo. Para mostrar su link para OBS, `self.obs_link("<id>")`: devuelve
+   un campo con botón Copiar que se actualiza solo al cambiar el puerto (también aparece
+   en *Inicio → Fuentes para OBS*, que recorre `tools.json`).
 4. **Eventos de Socket.IO:** registrarlos en `onSocketConnection` de server.js y
    reemitir con `io.emit`, que llega a todos los puertos (la app está conectada al del MultiChat).
-5. Herramientas sin fuente de navegador (como el TTS) no necesitan puerto: saltear 1–4.
+5. Herramientas sin fuente de navegador (como el TTS o el Control Deck) no necesitan puerto: saltear 1–4.
 6. Sus ajustes van en `DEFAULTS` de `hub_settings.py`.
 7. Actualizar "Fuentes para OBS" en `backend/project_status.md`.
+8. **Interfaz:** sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título,
+   descripción y pestañas) y su rótulo japonés a `JP` en `ui_theme.py`; con eso aparece en el
+   índice lateral. Agregar su tarjeta en `create_home_page`. Seguir *Diseño de la interfaz*.
+
+## 🎨 Diseño de la interfaz (obligatorio para todo lo nuevo)
+
+Estilo **japonés de los 90, sobrio y profesional**: papel washi, tinta sumi y un sello
+bermellón; tema oscuro de laca negra. **Nada de cyberpunk, neón, futurista ni Y2K**
+(cromados, brillos, degradés, translúcidos), ni emojis en títulos o botones.
+El skill `desktop-ui-design` tiene la dirección de arte completa.
+
+- **Fuente de verdad:** `ui_theme.py` (paletas `light`/`dark`, fuentes, hoja de estilos QSS)
+  y `ui_kit.py` (componentes). No usar `setStyleSheet` con colores fijos ni hex sueltos: los
+  colores salen de `theme.color("token")` o del QSS. Un estilo nuevo se agrega al QSS de
+  `ui_theme.py` (por `objectName` o propiedad dinámica) y se prueba en los dos temas.
+- **Armar pantallas con el kit:** `ui.page_body()` + `ui.columns()` + `ui.Panel("Título",
+  "rótulo japonés")`; formularios con `ui.FormGrid`; botones con `ui.button` (una sola acción
+  `"primary"` por panel; acciones del título del panel `"ghost"` + `size="small"`); estados
+  con `self.status_badge("clave")` + `self.set_status(clave, "ok"|"warn"|"error"|"idle", texto)`;
+  mensajes de resultado con `ui.status_text` / `ui.set_status_text`; aclaraciones con
+  `ui.note` (※); pestaña "Información" con `ui.DocSheet`; registros con `ui.log_list` +
+  `ui.append_log` (marcas ○ △ ×).
+- **Textos:** español rioplatense, cortos, sin emojis. Rótulos japoneses chicos y correctos
+  (se ocultan solos si no hay fuente con japonés).
+- **Propiedades dinámicas:** no usar nombres que ya existen en QWidget (`size`, `enabled`…):
+  `setProperty` falla callado. Tras cambiar una usada en el QSS, `ui.repolish(widget)`.
+- **Widgets pintados a mano** (como las teclas del Deck): leer colores de `theme` en
+  `paintEvent` y conectar `theme.changed` a `update`.
+- **Probar** cada pantalla en tema claro y oscuro y a 1080×680 (tamaño mínimo de la ventana).

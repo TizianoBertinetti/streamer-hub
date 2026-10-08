@@ -45,6 +45,8 @@ for (const [toolId, tool] of Object.entries(TOOLS)) {
     const toolApp = express();
     toolApp.use(express.json());
     toolApp.use(express.static(path.join(__dirname, tool.publicDir)));
+    // Estilo compartido de los overlays (mismo diseño que la app de escritorio)
+    toolApp.use('/shared', express.static(path.join(__dirname, 'public_shared')));
     toolApps[toolId] = toolApp;
 }
 const app = toolApps.multichat;  // la API de config vive en el puerto del MultiChat
@@ -110,6 +112,82 @@ function scheduleRetry(platform, reason) {
             connectYouTube();
         }
     }, delay);
+}
+
+// Cargar ajustes de alertas desde hub_settings.json (app desktop)
+const hubSettingsPath = path.join(baseDir, '..', 'hub_settings.json');
+function getAlertsConfig() {
+    try {
+        if (fs.existsSync(hubSettingsPath)) {
+            const data = JSON.parse(fs.readFileSync(hubSettingsPath, 'utf8'));
+            if (data && data.alerts) {
+                if (typeof data.alerts.enabled !== 'boolean') {
+                    data.alerts.enabled = true;
+                }
+                return data.alerts;
+            }
+        }
+    } catch (e) {
+        console.error('[Alertas] Error leyendo hub_settings.json:', e.message);
+    }
+    return {
+        enabled: true,
+        duration: 5,
+        volume: 80,
+        sound_enabled: true,
+        sound_file: 'alert.wav',
+        min_gift_amount: 1,
+        min_bits_amount: 1,
+        types: {
+            follow: true,
+            sub: true,
+            resub: true,
+            gift: true,
+            bits: true,
+            raid: true,
+            other: true
+        },
+        platforms: {
+            kick: true,
+            tiktok: true,
+            twitch: true,
+            youtube: true
+        }
+    };
+}
+
+// Emotes de 7TV: los carga la app de escritorio (emotes.py) en emotes_cache.json
+const emotesCachePath = path.join(baseDir, '..', 'emotes_cache.json');
+let emotesCache = { mtime: 0, map: {} };
+function getEmoteMap() {
+    try {
+        const mtime = fs.statSync(emotesCachePath).mtimeMs;
+        if (mtime !== emotesCache.mtime) {
+            const data = JSON.parse(fs.readFileSync(emotesCachePath, 'utf8'));
+            const map = {};
+            for (const [name, info] of Object.entries(data.emotes || {})) {
+                if (info && typeof info.url === 'string' && /^https:\/\//.test(info.url)) map[name] = info.url;
+            }
+            emotesCache = { mtime, map };
+        }
+    } catch (e) {
+        if (e.code !== 'ENOENT') console.error('[Emotes] Error leyendo emotes_cache.json:', e.message);
+    }
+    return emotesCache.map;
+}
+
+// Último estado de "Ahora suena", para los overlays que se conectan después
+let nowPlayingState = null;
+// Último estado de la mesa del casino (ídem)
+let casinoState = null;
+
+const safeUrl = (u) => (typeof u === 'string' && /^(https:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/.test(u)) ? u : '';
+const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+const POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'top', 'bottom', 'center'];
+
+for (const toolApp of Object.values(toolApps)) {
+    toolApp.get('/api/alerts-config', (req, res) => res.json(getAlertsConfig()));
+    toolApp.get('/api/emotes', (req, res) => res.json(getEmoteMap()));
 }
 
 // Rutas de la API
@@ -188,6 +266,14 @@ async function connectKick() {
                 rewardTitle: data.reward_title || '',
                 userInput: data.user_input || ''
             });
+            io.emit('stream_event', {
+                type: 'other',
+                platform: 'kick',
+                username: data.username,
+                amount: 1,
+                title: `¡Canjeó ${data.reward_title}!`,
+                imageUrl: ''
+            });
         });
 
         channel.bind('App\\Events\\ChatMessageEvent', (data) => {
@@ -248,6 +334,9 @@ function connectTikTok() {
     tiktokLiveConnection.on('chat', data => {
         const badges = [];
         if (data.user && data.user.userRole === 1) badges.push({ type: 'moderator_tiktok' });
+        if (data.user && (data.user.isSubscriber || (data.user.badgeList && data.user.badgeList.some(b => (b.name||b.type||'').toLowerCase().includes('sub'))))) {
+            badges.push({ type: 'subscriber_tiktok' });
+        }
         
         io.emit('chat_message', {
             platform: 'tiktok',
@@ -263,12 +352,57 @@ function connectTikTok() {
         // Ignorar combos en curso para no spamear, solo enviar cuando termina el combo
         if (data.giftType === 1 && !data.repeatEnd) return;
         
+        const username = data.user ? data.user.displayId : 'Alguien';
+        const title = `¡Envió ${data.repeatCount}x ${data.giftName}!`;
+        const imageUrl = data.giftPictureUrl || '';
+
         io.emit('chat_alert', {
             platform: 'tiktok',
-            username: data.user ? data.user.displayId : 'Alguien',
-            title: `¡Envió ${data.repeatCount}x ${data.giftName}!`,
-            imageUrl: data.giftPictureUrl || '',
+            username: username,
+            title: title,
+            imageUrl: imageUrl,
             color: '#00f2fe'
+        });
+        io.emit('stream_event', {
+            type: 'gift',
+            platform: 'tiktok',
+            username: username,
+            amount: Number(data.repeatCount) || 1,
+            title: title,
+            imageUrl: imageUrl
+        });
+    });
+
+    tiktokLiveConnection.on('follow', data => {
+        const username = data.user ? data.user.displayId : 'Alguien';
+        io.emit('stream_event', {
+            type: 'follow',
+            platform: 'tiktok',
+            username: username,
+            amount: 1,
+            title: '¡Comenzó a seguir en TikTok!',
+            imageUrl: (data.user && data.user.profilePictureUrl) || ''
+        });
+    });
+
+    tiktokLiveConnection.on('subscribe', data => {
+        const username = data.user ? data.user.displayId : 'Alguien';
+        const title = '¡Se suscribió en TikTok!';
+        const imageUrl = (data.user && data.user.profilePictureUrl) || '';
+        io.emit('chat_alert', {
+            platform: 'tiktok',
+            username: username,
+            title: title,
+            imageUrl: imageUrl,
+            color: '#00f2fe'
+        });
+        io.emit('stream_event', {
+            type: 'sub',
+            platform: 'tiktok',
+            username: username,
+            amount: 1,
+            title: title,
+            imageUrl: imageUrl
         });
     });
 
@@ -314,6 +448,18 @@ function connectTwitch() {
             if (tags.badges.broadcaster) badges.push({ type: 'broadcaster_twitch' });
             if (tags.badges.moderator) badges.push({ type: 'moderator_twitch' });
             if (tags.badges.vip) badges.push({ type: 'vip_twitch' });
+            if (tags.badges.subscriber || tags.badges.founder || tags.subscriber) badges.push({ type: 'subscriber_twitch' });
+        }
+
+        // Las posiciones de tags.emotes cuentan caracteres Unicode, no unidades UTF-16
+        const nativeEmotes = {};
+        if (tags.emotes) {
+            const chars = Array.from(message);
+            for (const [id, ranges] of Object.entries(tags.emotes)) {
+                const [start, end] = String(ranges[0]).split('-').map(Number);
+                const name = chars.slice(start, end + 1).join('');
+                if (name) nativeEmotes[name] = `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(id)}/default/dark/2.0`;
+            }
         }
 
         io.emit('chat_message', {
@@ -322,19 +468,67 @@ function connectTwitch() {
             color: tags.color || stringToColor(tags.username),
             message: message,
             badges: badges,
-            emotes: tags.emotes 
+            nativeEmotes: nativeEmotes
         });
     });
     
     // Alertas de Twitch
     client.on("subscription", (channel, username, method, message, userstate) => {
         io.emit('chat_alert', { platform: 'twitch', username: username, title: `¡Se suscribió a Twitch!`, color: '#9146FF' });
+        io.emit('stream_event', {
+            type: 'sub',
+            platform: 'twitch',
+            username: username,
+            amount: 1,
+            title: `¡Se suscribió a Twitch!`,
+            imageUrl: ''
+        });
     });
     client.on("resub", (channel, username, months, message, userstate, methods) => {
         io.emit('chat_alert', { platform: 'twitch', username: username, title: `¡Resub x${months} meses!`, color: '#9146FF' });
+        io.emit('stream_event', {
+            type: 'resub',
+            platform: 'twitch',
+            username: username,
+            amount: Number(months) || 1,
+            title: `¡Resub x${months} meses!`,
+            imageUrl: ''
+        });
     });
     client.on("cheer", (channel, userstate, message) => {
         io.emit('chat_alert', { platform: 'twitch', username: userstate.username, title: `¡Envió ${userstate.bits} Bits!`, color: '#9146FF' });
+        io.emit('stream_event', {
+            type: 'bits',
+            platform: 'twitch',
+            username: userstate.username,
+            amount: Number(userstate.bits) || 0,
+            title: `¡Envió ${userstate.bits} Bits!`,
+            imageUrl: ''
+        });
+    });
+    client.on("subgift", (channel, username, streakMonths, recipient, methods, userstate) => {
+        const title = `¡Regaló una sub a ${recipient}!`;
+        io.emit('chat_alert', { platform: 'twitch', username: username, title: title, color: '#9146FF' });
+        io.emit('stream_event', {
+            type: 'gift',
+            platform: 'twitch',
+            username: username,
+            amount: 1,
+            title: title,
+            imageUrl: ''
+        });
+    });
+    client.on("raided", (channel, username, viewers) => {
+        const title = `¡Raid de ${viewers} espectadores!`;
+        io.emit('chat_alert', { platform: 'twitch', username: username, title: title, color: '#9146FF' });
+        io.emit('stream_event', {
+            type: 'raid',
+            platform: 'twitch',
+            username: username,
+            amount: Number(viewers) || 0,
+            title: title,
+            imageUrl: ''
+        });
     });
 }
 
@@ -388,12 +582,17 @@ function connectYouTube() {
         const badges = [];
         if (chatItem.isModerator) badges.push({ type: 'moderator_youtube' });
         if (chatItem.isOwner) badges.push({ type: 'owner_youtube' });
+        if (chatItem.isSponsor) badges.push({ type: 'subscriber_youtube' });
 
         // Youtube envia un array de texto y emojis (message)
         let text = '';
+        const nativeEmotes = {};
         chatItem.message.forEach(item => {
             if (item.text) text += item.text;
-            if (item.emojiText) text += ` ${item.emojiText} `;
+            if (item.emojiText) {
+                text += ` ${item.emojiText} `;
+                if (item.isCustomEmoji && item.url) nativeEmotes[item.emojiText] = item.url;
+            }
         });
 
         io.emit('chat_message', {
@@ -401,8 +600,49 @@ function connectYouTube() {
             username: chatItem.author.name,
             color: stringToColor(chatItem.author.name),
             message: text,
-            badges: badges
+            badges: badges,
+            nativeEmotes: nativeEmotes
         });
+
+        // Eventos de Super Chat, Super Stickers y Membresías en YouTube
+        if (chatItem.superchat) {
+            const amountStr = chatItem.superchat.amount || '';
+            const amountNum = parseFloat(amountStr.replace(/[^0-9.]/g, '')) || 1;
+            const stickerUrl = (chatItem.superchat.sticker && chatItem.superchat.sticker.url) || '';
+            const title = `¡Super Chat: ${amountStr}!`;
+            io.emit('chat_alert', {
+                platform: 'youtube',
+                username: chatItem.author.name,
+                title: title,
+                imageUrl: stickerUrl,
+                color: chatItem.superchat.color || '#ff0000'
+            });
+            io.emit('stream_event', {
+                type: 'gift',
+                platform: 'youtube',
+                username: chatItem.author.name,
+                amount: amountNum,
+                title: title,
+                imageUrl: stickerUrl
+            });
+        } else if (chatItem.isMembership) {
+            const title = '¡Nueva membresía de YouTube!';
+            io.emit('chat_alert', {
+                platform: 'youtube',
+                username: chatItem.author.name,
+                title: title,
+                imageUrl: '',
+                color: '#107516'
+            });
+            io.emit('stream_event', {
+                type: 'sub',
+                platform: 'youtube',
+                username: chatItem.author.name,
+                amount: 1,
+                title: title,
+                imageUrl: ''
+            });
+        }
     });
 
     liveChat.start().catch(err => {
@@ -424,10 +664,47 @@ function reconnectAllPlatforms() {
 
 function onSocketConnection(socket) {
     socket.emit('platform_status', platformStatus);
+    socket.emit('alerts_config', getAlertsConfig());
+    if (nowPlayingState) socket.emit('nowplaying_state', nowPlayingState);
+    if (casinoState) socket.emit('casino_state', casinoState);
 
     // Ping/pong para medir latencia real desde el terminal v2.0
     socket.on('ping_req', () => {
         socket.emit('pong_ack');
+    });
+
+    // Alertas: consulta y actualización en caliente de ajustes
+    socket.on('get_alerts_config', () => {
+        socket.emit('alerts_config', getAlertsConfig());
+    });
+    socket.on('update_alerts_config', (newConfig) => {
+        io.emit('alerts_config', newConfig || getAlertsConfig());
+    });
+    socket.on('alerts_config_update', (newConfig) => {
+        io.emit('alerts_config', newConfig || getAlertsConfig());
+    });
+
+    // Alerta de prueba enviada desde la app de escritorio
+    socket.on('test_stream_event', (eventData) => {
+        const type = (eventData && eventData.type) || 'sub';
+        const platform = (eventData && eventData.platform) || 'twitch';
+        const username = (eventData && eventData.username) || 'UsuarioDePrueba';
+        const amount = Number((eventData && eventData.amount) || 1);
+        const title = (eventData && eventData.title) || `¡Evento de prueba: ${type}!`;
+        const imageUrl = (eventData && eventData.imageUrl) || '';
+
+        const event = { type, platform, username, amount, title, imageUrl };
+        io.emit('stream_event', event);
+
+        // Opcional: también emitir chat_alert para que el chat lo registre si corresponde
+        const colors = { twitch: '#9146FF', tiktok: '#00f2fe', kick: '#53fc18', youtube: '#ff3333' };
+        io.emit('chat_alert', {
+            platform: platform,
+            username: username,
+            title: title,
+            imageUrl: imageUrl,
+            color: colors[platform] || '#fca311'
+        });
     });
 
     // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina
@@ -436,12 +713,82 @@ function onSocketConnection(socket) {
             (video.type === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(video.id)) ||
             (video.type === 'tiktok' && /^\d+$/.test(video.id)));
         if (!validId) return;
+        const num = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
         io.emit('videoshare_play', {
-            type: video.type, id: video.id, user: String(video.user || ''), playId: video.playId
+            type: video.type, id: video.id, user: String(video.user || '').slice(0, 60), playId: video.playId,
+            title: String(video.title || '').slice(0, 200),
+            start: num(video.start, 86400), limit: num(video.limit, 86400),
+            tag: ['always', 'start', 'never'].includes(video.tag) ? video.tag : 'always',
+            tagSeconds: num(video.tagSeconds, 600), volume: num(video.volume, 100), fade: video.fade !== false
         });
     });
     socket.on('videoshare_stop', () => io.emit('videoshare_stop'));
+    socket.on('videoshare_pause', () => io.emit('videoshare_pause'));
+    socket.on('videoshare_resume', () => io.emit('videoshare_resume'));
+    socket.on('videoshare_volume', (data) => io.emit('videoshare_volume', {
+        volume: Math.min(100, Math.max(0, Math.floor(Number(data && data.volume) || 0)))
+    }));
     socket.on('videoshare_ended', (data) => io.emit('videoshare_ended', data));
+
+    // Kick Plays: la app manda los comandos ejecutados y los votos; el overlay (OBS) los muestra
+    socket.on('kickplays_event', (data) => {
+        if (!data || typeof data !== 'object') return;
+        io.emit('kickplays_event', {
+            user: String(data.user || '').slice(0, 40),
+            platform: String(data.platform || '').slice(0, 12),
+            command: String(data.command || '').slice(0, 30),
+            votes: Number(data.votes) || 0
+        });
+    });
+    socket.on('kickplays_state', (data) => {
+        if (!data || typeof data !== 'object') return;
+        io.emit('kickplays_state', data);
+    });
+
+    // Emotes: la app avisa que cambió la biblioteca de 7TV y pide los efectos del overlay
+    socket.on('emotes_updated', () => io.emit('emotes_updated'));
+    socket.on('emote_combo', (data) => {
+        if (!data || !safeUrl(data.url)) return;
+        io.emit('emote_combo', {
+            phase: data.phase === 'end' ? 'end' : 'update', name: clip(data.name, 100), url: data.url,
+            count: Math.max(0, Math.floor(Number(data.count) || 0)),
+            position: POSITIONS.includes(data.position) ? data.position : 'bottom-left'
+        });
+    });
+    socket.on('emote_rain', (data) => {
+        if (!data || !safeUrl(data.url)) return;
+        io.emit('emote_rain', {
+            name: clip(data.name, 100), url: data.url,
+            amount: Math.min(150, Math.max(1, Math.floor(Number(data.amount) || 30))),
+            style: data.style === 'rise' ? 'rise' : 'fall'
+        });
+    });
+
+    // Casino: la app lleva la mesa y manda el estado completo; el overlay solo lo dibuja
+    socket.on('casino_state', (data) => {
+        if (!data || typeof data !== 'object' || JSON.stringify(data).length > 20000) return;
+        casinoState = data;
+        io.emit('casino_state', data);
+    });
+
+    // Ahora suena: la app manda el tema y si se muestra; se guarda para los que entran después
+    socket.on('nowplaying_state', (data) => {
+        if (!data || typeof data !== 'object') return;
+        const t = data.track && typeof data.track === 'object' ? data.track : null;
+        nowPlayingState = {
+            track: t && {
+                key: clip(t.key, 300), title: clip(t.title, 200), artist: clip(t.artist, 200),
+                album: clip(t.album, 200), app: clip(t.app, 40), status: clip(t.status, 20),
+                position: Number(t.position) || 0, duration: Number(t.duration) || 0, thumb: safeUrl(t.thumb)
+            },
+            visible: !!data.visible && !!t,
+            style: data.style === 'lacquer' ? 'lacquer' : 'paper',
+            position: POSITIONS.includes(data.position) ? data.position : 'bottom-left',
+            cover: data.cover !== false, progress: data.progress !== false,
+            sent: Date.now()
+        };
+        io.emit('nowplaying_state', nowPlayingState);
+    });
 }
 
 // Dos herramientas en el mismo puerto no pueden convivir
@@ -459,7 +806,7 @@ let listening = 0;
 for (const [toolId, tool] of Object.entries(TOOLS)) {
     const port = toolPort(toolId);
     const server = http.createServer(toolApps[toolId]);
-    const ioServer = new Server(server, { cors: { origin: '*' } });
+    const ioServer = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 4e6 });
     ioServer.on('connection', onSocketConnection);
     ioServers.push(ioServer);
 

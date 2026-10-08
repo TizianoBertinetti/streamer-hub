@@ -4,15 +4,17 @@ import json
 import socket
 import subprocess
 import threading
+import time
 import socketio
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QStackedWidget, QFrame,
+    QLabel, QLineEdit, QStackedWidget, QFrame, QButtonGroup,
     QGridLayout, QCheckBox, QListWidget, QListWidgetItem, QSlider,
-    QSizePolicy, QPlainTextEdit, QComboBox, QSpinBox, QScrollArea
+    QPlainTextEdit, QComboBox, QSpinBox, QStatusBar,
+    QTableWidget, QTableWidgetItem, QHeaderView, QDialog, QAbstractItemView
 )
 from PySide6.QtCore import Qt, QTimer, QProcess, Signal, QObject, QThread, QUrl
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineSettings
@@ -20,6 +22,19 @@ from PySide6.QtWebEngineCore import QWebEngineSettings
 from hub_settings import load_settings, save_settings
 from tts import TtsEngine, short_voice_name
 from videoshare import VideoShareManager
+from deck import DeckController, OBSController, GlobalHotKeyManager, EventRule, DeckAction, ActionResult
+from deck_ui import WinHotKeyFilter, OBSWorker, DeckButtonWidget, DeckButtonDialog, EventRuleDialog
+from ui_theme import JP, theme
+from chaos import ChaosEngine
+from kickplays import KickPlaysEngine
+from games_ui import GamesUI
+from emotes import EmoteLibrary, EmoteTracker
+from emotes_ui import EmotesUI
+from media import MediaWatcher, NowPlaying
+from nowplaying_ui import NowPlayingUI
+from casino import CasinoEngine
+from casino_ui import CasinoUI
+import ui_kit as ui
 
 # --- RUTAS AL PROYECTO BACKEND ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -71,10 +86,35 @@ def port_is_free(port):
         except OSError:
             return False
 
-WAITING_HTML = """
-<body style="background:#2a2a2a;color:#f8e4c8;font-family:'Comic Sans MS',sans-serif;
-             display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
-  <h2>⏳ Esperando al servidor...</h2>
+PLATFORMS = [
+    ("kick", "Kick", "assets/kick.ico"),
+    ("tiktok", "TikTok", "assets/tiktok.ico"),
+    ("twitch", "Twitch", "assets/twitch.png"),
+    ("youtube", "YouTube", "assets/youtube.ico"),
+]
+
+EVENT_NAMES = {
+    "any": "Cualquiera", "sub": "Suscripción", "resub": "Resub", "gift": "Regalo",
+    "bits": "Bits", "raid": "Raid", "follow": "Follow", "other": "Otro",
+}
+PLATFORM_NAMES = {"any": "Todas", "twitch": "Twitch", "kick": "Kick", "tiktok": "TikTok", "youtube": "YouTube"}
+
+def platform_icon(path):
+    return os.path.join(BASE_DIR, path)
+
+def waiting_html():
+    """Página de las vistas previas mientras el servidor local no responde."""
+    t = theme.tokens
+    jp = ('<div style="font-family:\'Yu Gothic UI\',\'Yu Gothic\',sans-serif;font-size:12px;'
+          f'letter-spacing:6px;color:{t["ink_3"]}">サーバー待機中</div>') if theme.has_jp else ""
+    return f"""
+<body style="background:{t['preview_bg']};color:{t['preview_ink']};margin:0;height:100vh;
+             display:flex;flex-direction:column;align-items:center;justify-content:center;
+             font-family:'{theme.family('display')}',Georgia,serif">
+  {jp}
+  <div style="font-size:21px;margin-top:10px">Esperando al servidor&hellip;</div>
+  <div style="font-family:'Segoe UI',sans-serif;font-size:12px;margin-top:8px;color:{t['ink_3']}">
+    La vista previa aparece cuando el servidor local está activo.</div>
 </body>
 """
 
@@ -84,6 +124,7 @@ class SocketSignals(QObject):
     chat_received = Signal(dict)
     socket_state = Signal(bool)
     video_ended = Signal(dict)
+    alert_received = Signal(dict)
 
 sio_signals = SocketSignals()
 sio = socketio.Client(reconnection_delay=1, reconnection_delay_max=5)
@@ -108,160 +149,9 @@ def on_chat_message(data):
 def on_videoshare_ended(data):
     sio_signals.video_ended.emit(data or {})
 
-def get_stylesheet(is_dark=False):
-    if is_dark:
-        bg_main = "#2a2734"
-        bg_sidebar = "#1e1c26"
-        bg_window = "#312e3d"
-        text_color = "#e0e0e0"
-        text_dim = "#aaaaaa"
-        border = "#111111"
-        btn_base = "#454157"
-        btn_hover = "#57526b"
-        btn_active = "#c46c24"
-        c_orange = "#b45c14"
-        c_red = "#982c1c"
-        c_blue = "#3c6494"
-        c_pink = "#885070"
-    else:
-        bg_main = "#d8a0c0"
-        bg_sidebar = "#f8e4c8"
-        bg_window = "#f8e4c8"
-        text_color = "#2a2a2a"
-        text_dim = "#666666"
-        border = "#2a2a2a"
-        btn_base = "#f8e4c8"
-        btn_hover = "#fcdab4"
-        btn_active = "#f4b46c"
-        c_orange = "#f48c44"
-        c_red = "#e84c3c"
-        c_blue = "#7cb4f4"
-        c_pink = "#d8a0c0"
-
-    return f"""
-    QWidget {{
-        font-family: "Comic Sans MS", "Comic Neue", cursive, sans-serif;
-        font-size: 14px;
-        color: {text_color};
-    }}
-    QMainWindow {{ background-color: {bg_main}; }}
-    #sidebar {{ background-color: {bg_sidebar}; border-right: 2px solid {border}; }}
-    #profileName {{ font-size: 16px; font-weight: bold; color: {text_color}; }}
-    #profileHandle {{ color: {text_dim}; font-size: 12px; }}
-
-    QPushButton.sidebar-category {{
-        background-color: transparent; color: {text_color}; text-align: left;
-        padding: 8px 10px; border: none; font-weight: bold; font-size: 15px; margin-top: 5px;
-    }}
-    QPushButton.sidebar-category:hover {{ background-color: {btn_hover}; border: 2px solid {border}; }}
-
-    QPushButton.sidebar-subbtn {{
-        background-color: transparent; color: {text_dim}; text-align: left;
-        padding: 6px 15px; border: none; font-size: 14px; margin-left: 20px; border-left: 2px solid {text_dim};
-    }}
-    QPushButton.sidebar-subbtn:hover {{ color: {text_color}; background-color: {btn_hover}; border-left: 2px solid {c_orange}; }}
-    QPushButton.sidebar-subbtn:checked {{ color: #2a2a2a; background-color: {c_orange}; border: 2px solid {border}; font-weight: bold; }}
-
-    QPushButton.sidebar-btn {{
-        background-color: transparent; color: {text_color}; text-align: left;
-        padding: 10px 15px; border: 2px solid transparent; font-weight: bold; font-size: 15px;
-    }}
-    QPushButton.sidebar-btn:hover {{ background-color: {btn_hover}; border: 2px solid {border}; }}
-    QPushButton.sidebar-btn:checked {{ background-color: {c_orange}; color: #2a2a2a; border: 2px solid {border}; }}
-
-    #retroWindow {{ background-color: {bg_window}; border: 2px solid {border}; margin-top: 5px; margin-bottom: 5px; }}
-    #retroTitleBar {{ border-bottom: 2px solid {border}; }}
-    #retroTitleBar.orange {{ background-color: {c_orange}; }}
-    #retroTitleBar.red {{ background-color: {c_red}; }}
-    #retroTitleBar.blue {{ background-color: {c_blue}; }}
-    #retroTitleBar.pink {{ background-color: {c_pink}; }}
-    #retroTitleText {{ font-size: 15px; font-weight: bold; color: #2a2a2a; }}
-    #retroControlBtn {{ background-color: {bg_window}; border: 2px solid {border}; font-weight: bold; font-size: 12px; padding: 0px; color: {text_color}; }}
-    #retroControlBtn:hover {{ background-color: {c_red}; color: #fff; }}
-    #retroContent {{ background-color: transparent; }}
-
-    QLineEdit {{ background-color: {"#222" if is_dark else "#fff"}; color: {"#fff" if is_dark else "#000"}; border: 2px solid {border}; padding: 8px; font-size: 14px; }}
-    QLineEdit:focus {{ background-color: {"#333" if is_dark else "#fffde7"}; }}
-    QPushButton.primary-btn {{ background-color: {c_orange}; color: #2a2a2a; border: 2px solid {border}; padding: 8px 16px; font-weight: bold; font-size: 14px; }}
-    QPushButton.primary-btn:hover {{ background-color: {btn_hover}; }}
-    QPushButton.primary-btn:pressed {{ background-color: {btn_active}; padding: 10px 14px 6px 18px; }}
-
-    QSpinBox {{ background-color: {"#222" if is_dark else "#fff"}; color: {"#fff" if is_dark else "#000"}; border: 2px solid {border}; padding: 8px; font-size: 14px; }}
-    QSpinBox:focus {{ background-color: {"#333" if is_dark else "#fffde7"}; }}
-    QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; height: 0px; border: none; background: transparent; }}
-    
-    QListWidget {{ background-color: {"#222" if is_dark else "#fff"}; border: 2px solid {border}; outline: none; }}
-    QListWidget::item {{ border-bottom: 1px solid {border}; padding: 8px; }}
-    QListWidget::item:selected {{ background-color: {c_orange}; color: #2a2a2a; }}
-    
-    #chatViewer {{ background-color: {"#111" if is_dark else "#fdf5e6"}; border: 3px solid {border}; font-size: 16px; }}
-    #chatViewer::item {{ border-bottom: 1px dashed {text_dim}; padding: 10px; }}
-    
-    QCheckBox::indicator {{ width: 18px; height: 18px; border: 2px solid {border}; background: {"#222" if is_dark else "#fff"}; }}
-    QCheckBox::indicator:checked {{ background: {c_orange}; }}
-
-    QComboBox, QSpinBox {{ background-color: {"#222" if is_dark else "#fff"}; color: {"#fff" if is_dark else "#000"}; border: 2px solid {border}; padding: 6px; font-size: 14px; }}
-    QComboBox QAbstractItemView {{ background-color: {"#222" if is_dark else "#fff"}; color: {"#fff" if is_dark else "#000"}; selection-background-color: {c_orange}; selection-color: #2a2a2a; }}
-    QScrollArea, #scrollPage {{ background: transparent; border: none; }}
-    #ttsNowPlaying {{ background-color: {"#222" if is_dark else "#fff"}; border: 2px dashed {border}; padding: 8px; font-weight: bold; }}
-
-    #serverConsole {{ background-color: #1a1a1a; color: #c8f8c8; border: 2px solid {border}; font-family: Consolas, monospace; font-size: 12px; }}
-    """
-
-STATUS_BADGE_STYLE = "background-color: {bg}; padding: 4px 10px; border: 1px solid #2a2a2a; border-radius: 12px; font-size: 12px; color: black; font-weight: {weight};"
-
-def set_status_badge(label, text, color="red"):
-    bg = {"green": "#a8e6cf", "yellow": "#fce38a", "red": "#f8c8c8"}[color]
-    label.setText(text)
-    label.setStyleSheet(STATUS_BADGE_STYLE.format(bg=bg, weight="bold" if color == "green" else "normal"))
-
-def create_retro_window(title_text, content_layout, color_class="orange"):
-    window = QFrame()
-    window.setObjectName("retroWindow")
-    window.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
-    main_layout = QVBoxLayout(window)
-    main_layout.setContentsMargins(0, 0, 0, 0)
-    main_layout.setSpacing(0)
-    
-    title_bar = QFrame()
-    title_bar.setObjectName("retroTitleBar")
-    title_bar.setProperty("class", color_class)
-    title_layout = QHBoxLayout(title_bar)
-    title_layout.setContentsMargins(10, 6, 10, 6)
-    
-    lbl_title = QLabel(title_text)
-    lbl_title.setObjectName("retroTitleText")
-    
-    controls = QFrame()
-    controls_layout = QHBoxLayout(controls)
-    controls_layout.setContentsMargins(0, 0, 0, 0)
-    controls_layout.setSpacing(4)
-    btn_min = QPushButton("-")
-    btn_min.setObjectName("retroControlBtn")
-    btn_min.setFixedSize(22, 22)
-    btn_close = QPushButton("X")
-    btn_close.setObjectName("retroControlBtn")
-    btn_close.setFixedSize(22, 22)
-    controls_layout.addWidget(btn_min)
-    controls_layout.addWidget(btn_close)
-    
-    title_layout.addWidget(lbl_title)
-    title_layout.addStretch()
-    title_layout.addWidget(controls)
-    
-    main_layout.addWidget(title_bar)
-    
-    content_area = QWidget()
-    content_area.setObjectName("retroContent")
-    wrapper_layout = QVBoxLayout(content_area)
-    wrapper_layout.setContentsMargins(15, 15, 15, 15)
-    
-    if isinstance(content_layout, QWidget):
-        wrapper_layout.addWidget(content_layout)
-    else:
-        wrapper_layout.addLayout(content_layout)
-    main_layout.addWidget(content_area)
-    return window
+@sio.on('stream_event')
+def on_stream_event(data):
+    sio_signals.alert_received.emit(data or {})
 
 
 class KickFetchThread(QThread):
@@ -282,16 +172,16 @@ class KickFetchThread(QThread):
             )
             with urllib.request.urlopen(req) as response:
                 data = json.loads(response.read().decode('utf-8'))
-                
+
             user_data = data.get('user', {})
             profile_url = user_data.get('profile_pic')
-            
+
             img_data = b""
             if profile_url:
                 req_img = urllib.request.Request(profile_url, headers={'User-Agent': 'Mozilla/5.0'})
                 with urllib.request.urlopen(req_img) as response_img:
                     img_data = response_img.read()
-                    
+
             self.finished.emit({
                 'username': user_data.get('username', self.username),
                 'image_bytes': img_data
@@ -362,7 +252,7 @@ class ServerManager(QObject):
 
         def run():
             try:
-                # Con una función como URL, cada reintento usa el puerto actual (puede cambiar en Settings)
+                # Con una función como URL, cada reintento usa el puerto actual (puede cambiar en Ajustes)
                 sio.connect(lambda: tool_url("multichat"), retry=True)
             except Exception as e:
                 self.log_line.emit(f"[Hub] Error de Socket.IO: {e}")
@@ -450,42 +340,38 @@ class ServerManager(QObject):
 
 
 class StreamerHub(QMainWindow):
+    # Registro del Deck: los mensajes pueden llegar desde hilos (reversión de reglas)
+    deck_log_requested = Signal(str, bool)
+
     def __init__(self):
         super().__init__()
-        self.is_dark_mode = False # Se sobreescribe abajo
-        # Se carga más abajo después de load_settings, pero para la UI inicial:
+        self.settings = load_settings()
+        self.is_dark_mode = bool(self.settings.get("dark_mode", False))
+        theme.apply("dark" if self.is_dark_mode else "light")
+
         self.setWindowTitle("MultiChat de Uplifto")
-        self.resize(1200, 800)
-        
-        self.central_widget = QWidget()
-        self.setCentralWidget(self.central_widget)
-        self.main_layout = QHBoxLayout(self.central_widget)
-        self.main_layout.setContentsMargins(0, 0, 0, 0)
-        self.main_layout.setSpacing(0)
-        
-        self.stacked_widget = QStackedWidget()
-        self.nav_buttons = []
-        
+        self.resize(1240, 820)
+        self.setMinimumSize(1080, 680)
+
         # --- Lógica MultiChat ---
         self.server = ServerManager(self)
 
-        # UI Elements for Multichat status
-        self.mc_status_labels = {}
         self.mc_inputs = {}
-        self.obs_link_fields = {}  # herramienta -> QLineEdit con su link para OBS
+        self.obs_link_fields = {}  # herramienta -> [CopyField] con su link para OBS
+        self.status_badges = {}    # clave -> [StatusBadge] (servidor, plataformas, OBS, herramientas)
+        self._status_cache = {}
+        self.tool_pages = {}       # clave -> ToolPage
+        self.nav_items = {}        # clave -> NavItem
+        self.theme_selectors = []
 
         # Conectar señales del servidor y de Socket.IO
         self.server.log_line.connect(self.append_server_log)
         self.server.state_changed.connect(self.on_server_state)
         sio_signals.socket_state.connect(self.on_socket_state)
         sio_signals.status_updated.connect(self.update_multichat_status)
-        
+        self.deck_log_requested.connect(self._append_deck_log_now)
+
         # --- Ajustes de la app, VideoShare y TTS ---
-        self.settings = load_settings()
-        self.is_dark_mode = self.settings.get("dark_mode", False)
-        if self.is_dark_mode:
-            self.setStyleSheet(get_stylesheet(True))
-            # También cambiar texto del botón si existe (se crea después, así que lo dejamos que se cree bien)
         self._settings_save_timer = QTimer(self)
         self._settings_save_timer.setSingleShot(True)
         self._settings_save_timer.setInterval(500)
@@ -497,30 +383,101 @@ class StreamerHub(QMainWindow):
 
         self.tts_engine = TtsEngine(self.settings["tts"], self)
         sio_signals.chat_received.connect(self.tts_engine.handle_chat)
+        sio_signals.alert_received.connect(self.tts_engine.handle_alert)
 
-        self.setup_sidebar()
+        # --- Juegos: Chaos Mod (GTA SA) y Kick Plays ---
+        self.chaos = ChaosEngine(self.settings["games"]["chaos"], self)
+        self.kickplays = KickPlaysEngine(self.settings["games"]["kickplays"], parent=self)
+        sio_signals.chat_received.connect(self.chaos.handle_chat)
+        sio_signals.chat_received.connect(self.kickplays.handle_chat)
+
+        # --- Emotes (7TV, combos y lluvia) y Ahora suena ---
+        self.preview_views = []    # (vista, herramienta): se recargan al reconectar el servidor
+        self.emote_library = EmoteLibrary(self.settings["emotes"], self)
+        self.emote_tracker = EmoteTracker(self.settings["emotes"], self.emote_library, self)
+        sio_signals.chat_received.connect(self.emote_tracker.handle_chat)
+        self.emote_tracker.combo.connect(lambda d: self.emit_socket("emote_combo", d))
+        self.emote_tracker.rain.connect(lambda d: self.emit_socket("emote_rain", d))
+        self.media_watcher = MediaWatcher(self)
+        self.nowplaying = NowPlaying(self.settings["nowplaying"], self.media_watcher, self.emit_socket,
+                                     self.videoshare, self)
+        sio_signals.chat_received.connect(self.nowplaying.handle_chat)
+
+        # --- Casino del chat (tragamonedas, ruleta y blackjack, sin puntos) ---
+        self.casino = CasinoEngine(
+            self.settings["games"]["casino"], self,
+            emotes=lambda: [(n, i["url"]) for n, i in self.emote_library.emotes.items()])
+        sio_signals.chat_received.connect(self.casino.handle_chat)
+        self.casino.state_changed.connect(lambda st: self.emit_socket("casino_state", st))
+
+        # --- Control Deck & OBS ---
+        self.known_scenes = []
+        self.known_sources_map = {}
+        self.known_inputs = []
+        self.deck_btn_widgets = {}
+
+        self.obs_controller = OBSController(
+            host=self.settings.get("obs_host", "localhost"),
+            port=int(self.settings.get("obs_port", 4455)),
+            password=self.settings.get("obs_password", "")
+        )
+        self.hotkey_manager = GlobalHotKeyManager(on_trigger=self.on_deck_button_clicked)
+        self.deck_controller = DeckController(
+            self.settings,
+            obs_client=self.obs_controller,
+            hotkey_manager=self.hotkey_manager,
+            tts_engine=self.tts_engine,
+            videoshare_manager=self.videoshare,
+            sio_client=sio,
+            save_settings_callback=self.schedule_settings_save,
+            log_callback=self.append_deck_log,
+            toggle_feedback_callback=self.on_deck_sound_feedback,
+        )
+        self.deck_controller.add_sync_listener(self.on_deck_toggle_synced)
+        self._register_game_actions()
+        sio_signals.alert_received.connect(self.deck_controller.handle_stream_event)
+
+        if sys.platform == "win32":
+            self.native_hotkey_filter = WinHotKeyFilter(self.hotkey_manager)
+            QApplication.instance().installNativeEventFilter(self.native_hotkey_filter)
+
+        self.obs_worker = OBSWorker(
+            self.obs_controller,
+            lambda: (self.settings.get("obs_host", "localhost"), int(self.settings.get("obs_port", 4455)), self.settings.get("obs_password", ""))
+        )
+        self.obs_worker.signals.connection_changed.connect(self.on_obs_connection_changed)
+        self.obs_worker.signals.data_refreshed.connect(self.on_obs_data_refreshed)
+
+        self.build_ui()
+
+        # Registrar hotkeys iniciales
+        hk_warnings = self.deck_controller.reload_hotkeys()
+        if hk_warnings:
+            for w in hk_warnings:
+                self.append_deck_log(w, False)
+
+        # Iniciar conexión con OBS en hilo
+        self.obs_worker.start()
 
         self.videoshare.queue_changed.connect(self.on_vs_queue_changed)
         self.videoshare.now_playing.connect(self.on_vs_now_playing)
         self.videoshare.log.connect(self.append_vs_log)
+        self.videoshare.paused_changed.connect(self.on_vs_paused)
 
         self.tts_engine.voices_changed.connect(self.on_tts_voices_changed)
         self.tts_engine.outputs_changed.connect(self.on_tts_outputs_changed)
         self.tts_engine.queue_changed.connect(self.on_tts_queue_changed)
         self.tts_engine.now_playing.connect(self.on_tts_now_playing)
         self.tts_engine.log.connect(self.append_tts_log)
+        self.tts_engine.settings_updated.connect(self.schedule_settings_save)
         self.tts_engine.start()
-        
-        main_area = QWidget()
-        main_area_layout = QVBoxLayout(main_area)
-        main_area_layout.setContentsMargins(30, 30, 30, 30)
-        main_area_layout.addWidget(self.stacked_widget)
-        self.main_layout.addWidget(main_area)
-        
-        self.apply_theme()
-        self.btn_home.setChecked(True)
-        self.switch_page(0, self.btn_home)
-        
+        sio_signals.alert_received.connect(self.append_alert_log)
+
+        self.emote_library.refresh()
+        if self.nowplaying.enabled:
+            self.media_watcher.start()
+
+        self.show_tool("home")
         self.load_multichat_config()
 
         # El servidor arranca solo con la app; Socket.IO reintenta hasta que esté listo
@@ -532,7 +489,19 @@ class StreamerHub(QMainWindow):
 
     def closeEvent(self, event):
         save_settings(self.settings)
+        if hasattr(self, 'deck_controller'):
+            self.deck_controller.shutdown()
+        if hasattr(self, 'native_hotkey_filter'):
+            try:
+                QApplication.instance().removeNativeEventFilter(self.native_hotkey_filter)
+            except Exception:
+                pass
+        if hasattr(self, 'obs_worker'):
+            self.obs_worker.disconnect_now()
         self.tts_engine.shutdown()
+        self.kickplays.release_all()
+        self.chaos.stop()
+        self.media_watcher.stop()
         self.server.stop()
         try:
             sio.shutdown()  # corta también los reintentos de conexión pendientes
@@ -540,158 +509,423 @@ class StreamerHub(QMainWindow):
             pass
         event.accept()
 
-    def apply_theme(self):
-        self.setStyleSheet(get_stylesheet(self.is_dark_mode))
-        self.style().unpolish(self)
-        self.style().polish(self)
+    # --- TEMA ---
+    def set_theme_mode(self, mode):
+        dark = mode == "dark"
+        for selector in self.theme_selectors:
+            selector.set_current(mode)
+        if dark == self.is_dark_mode:
+            return
+        self.is_dark_mode = dark
+        self.settings["dark_mode"] = dark
+        self.schedule_settings_save()
+        theme.apply(mode)
 
     def toggle_theme(self):
-        self.is_dark_mode = not self.is_dark_mode
-        self.apply_theme()
+        self.set_theme_mode("light" if self.is_dark_mode else "dark")
 
-    def setup_sidebar(self):
-        self.sidebar = QFrame()
-        self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(240)
-        
-        self.sidebar_layout = QVBoxLayout(self.sidebar)
-        self.sidebar_layout.setContentsMargins(15, 30, 15, 30)
-        self.sidebar_layout.setSpacing(0)
-        
-        profile_widget = QWidget()
-        profile_layout = QHBoxLayout(profile_widget)
-        profile_layout.setContentsMargins(5, 0, 5, 0)
-        
-        self.lbl_avatar = QLabel()
-        self.lbl_avatar.setFixedSize(40, 40)
-        self.lbl_avatar.setStyleSheet("background-color: #d8a0c0; border: 2px solid #2a2a2a; border-radius: 20px;")
-        
-        names_layout = QVBoxLayout()
-        self.lbl_name = QLabel("No Configurado")
+    def theme_selector(self):
+        selector = ui.Segmented([("light", "Claro"), ("dark", "Oscuro")],
+                                current="dark" if self.is_dark_mode else "light")
+        selector.changed.connect(self.set_theme_mode)
+        self.theme_selectors.append(selector)
+        return selector
+
+    # --- ESTADOS (servidor, plataformas, OBS, herramientas) ---
+    def status_badge(self, key, plain=False, label=""):
+        """Indicador que se mantiene al día con set_status(key, ...)."""
+        badge = ui.StatusBadge(plain=plain, label=label)
+        state, text = self._status_cache.get(key, ("idle", "Desconectado"))
+        badge.set_state(state, text)
+        self.status_badges.setdefault(key, []).append(badge)
+        return badge
+
+    def set_status(self, key, state, text):
+        self._status_cache[key] = (state, text)
+        for badge in self.status_badges.get(key, []):
+            badge.set_state(state, text)
+
+    def refresh_tool_states(self):
+        for key, section in (("tts.enabled", "tts"), ("alerts.enabled", "alerts"), ("videoshare.enabled", "videoshare"),
+                             ("emotes.enabled", "emotes"), ("nowplaying.enabled", "nowplaying")):
+            on = bool(self.settings.get(section, {}).get("enabled", True))
+            self.set_status(key, "ok" if on else "idle", "Activo" if on else "Apagado")
+
+    def status_rows(self, rows):
+        """Filas "nombre ··· estado" (rows: [(clave, nombre, ícono o None)])."""
+        box = QVBoxLayout()
+        box.setSpacing(7)
+        for key, name, icon in rows:
+            row = QHBoxLayout()
+            row.addWidget(ui.icon_label(name, platform_icon(icon) if icon else None))
+            row.addStretch(1)
+            row.addWidget(self.status_badge(key))
+            box.addLayout(row)
+        return box
+
+    def socket_connected(self):
+        return sio.connected
+
+    def register_preview(self, view, tool):
+        """Vista previa de un overlay: se carga ahora (si hay servidor) y al reconectar."""
+        self.preview_views.append((view, tool))
+        if sio.connected:
+            view.setUrl(QUrl(obs_url(tool) + "?preview=1"))
+
+    def emit_socket(self, event, data):
+        """Manda un evento al servidor local (que lo reenvía a los overlays), si hay conexión."""
+        if sio.connected:
+            try:
+                sio.emit(event, data)
+            except Exception:
+                pass
+
+    # --- JUEGOS EN EL CONTROL DECK ---
+    def _register_game_actions(self):
+        reg = self.deck_controller.registry
+        reg.register(DeckAction(
+            id="kickplays.enabled", name="Kick Plays: Activar / Desactivar", category="Juegos",
+            action_type="toggle", handler=lambda **p: self._deck_kickplays(),
+            get_state=lambda: self.kickplays.enabled))
+        reg.register(DeckAction(
+            id="chaos.toggle", name="Chaos Mod: Iniciar / Detener", category="Juegos",
+            action_type="toggle", handler=lambda **p: self._deck_chaos(),
+            get_state=lambda: self.chaos.running))
+        reg.register(DeckAction(
+            id="casino.enabled", name="Casino: Abrir / Cerrar", category="Juegos",
+            action_type="toggle", handler=lambda **p: self._deck_casino(),
+            get_state=lambda: self.casino.enabled))
+        reg.register(DeckAction(
+            id="emotes.enabled", name="Emotes: Efectos On/Off", category="Emotes",
+            action_type="toggle", handler=lambda **p: self._deck_emotes(),
+            get_state=lambda: bool(self.settings["emotes"].get("enabled", True))))
+        reg.register(DeckAction(
+            id="emotes.rain", name="Emotes: Lluvia del más usado", category="Emotes",
+            action_type="trigger", handler=lambda **p: self._deck_emote_rain()))
+        reg.register(DeckAction(
+            id="nowplaying.show", name="Ahora suena: Mostrar", category="Ahora suena",
+            action_type="trigger", handler=lambda **p: self._deck_nowplaying()))
+        reg.register(DeckAction(
+            id="chaos.rapid_fire", name="Chaos Mod: Fuego rápido", category="Juegos",
+            action_type="trigger", handler=lambda **p: self._deck_rapid_fire()))
+
+    def _deck_casino(self):
+        self.casino.set_enabled(not self.casino.enabled)
+        self.schedule_settings_save()
+        if hasattr(self, "casino_ui"):
+            self.casino_ui.sync_enabled()
+        return ActionResult(True, f"Casino {'ABIERTO' if self.casino.enabled else 'CERRADO'}", True,
+                            self.casino.enabled)
+
+    def _deck_emotes(self):
+        new = not bool(self.settings["emotes"].get("enabled", True))
+        self.settings["emotes"]["enabled"] = new
+        self.schedule_settings_save()
+        self.refresh_tool_states()
+        if hasattr(self, "emotes_ui"):
+            self.emotes_ui.sync_enabled()
+        return ActionResult(True, f"Efectos de emotes {'ACTIVADOS' if new else 'DESACTIVADOS'}", True, new)
+
+    def _deck_emote_rain(self):
+        if self.emote_tracker.test_rain():
+            return ActionResult(True, "Lluvia de emotes")
+        return ActionResult(False, "No hay emotes para la lluvia")
+
+    def _deck_nowplaying(self):
+        if self.nowplaying.show():
+            return ActionResult(True, "Ahora suena: visible")
+        return ActionResult(False, "Ahora suena: no suena nada")
+
+    def _deck_kickplays(self):
+        new = not self.kickplays.enabled
+        if new and not self.kickplays.settings.get("window_title"):
+            return ActionResult(False, "Kick Plays: primero elegí la ventana del juego en Juegos → Kick Plays")
+        self.kickplays.set_enabled(new)
+        self.games_ui.sync_enabled()
+        self.schedule_settings_save()
+        return ActionResult(True, f"Kick Plays {'ACTIVADO' if new else 'DESACTIVADO'}", True, new)
+
+    def _deck_chaos(self):
+        if self.chaos.running:
+            self.chaos.stop()
+        elif not self.chaos.start():
+            return ActionResult(False, "Chaos: no se pudo iniciar (mirá el historial en Juegos)", True, False)
+        self.games_ui.refresh_chaos()
+        return ActionResult(True, f"Chaos {'INICIADO' if self.chaos.running else 'DETENIDO'}", True,
+                            self.chaos.running)
+
+    def _deck_rapid_fire(self):
+        if self.chaos.trigger_rapid_fire():
+            return ActionResult(True, "Chaos: fuego rápido")
+        return ActionResult(False, "Chaos: el fuego rápido solo arranca durante una votación")
+
+    def obs_link(self, tool_id):
+        """Link para OBS de una herramienta, con botón Copiar; se actualiza solo al cambiar el puerto."""
+        field = ui.CopyField(obs_url(tool_id))
+        self.obs_link_fields.setdefault(tool_id, []).append(field)
+        return field
+
+    def ports_summary(self):
+        return "Puertos locales  " + " · ".join(str(PORTS[t]) for t in TOOLS)
+
+    # --- ESTRUCTURA ---
+    def build_ui(self):
+        self._status_cache.update({
+            "server": ("idle", "Detenido"),
+            "chaos.game": ("idle", "Apagado"),
+            "obs": ("idle", "Desconectado"),
+            **{key: ("idle", "Desconectado") for key, _, _ in PLATFORMS},
+        })
+        self.refresh_tool_states()
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self.pages = QStackedWidget()
+        self.pages.setObjectName("mainArea")
+        self.games_ui = GamesUI(self)
+        self.emotes_ui = EmotesUI(self)
+        self.nowplaying_ui = NowPlayingUI(self)
+        self.casino_ui = CasinoUI(self)
+
+        tools = [
+            ("home", "00", "Inicio", "Inicio",
+             "Estado general del hub y accesos a cada herramienta.",
+             None, self.create_home_page),
+            ("multichat", "01", "MultiChat", "MultiChat",
+             "Une los chats de Kick, TikTok, Twitch y YouTube en un solo overlay para OBS.",
+             [("Panel", self.create_multichat_dash), ("Chat en vivo", self.create_multichat_viewer),
+              ("Información", self.create_multichat_info)], None),
+            ("videoshare", "02", "VideoShare", "VideoShare",
+             "Tus viewers comparten videos de YouTube y TikTok desde el chat.",
+             [("Panel", self.create_videoshare_dash), ("Configuración", self.create_videoshare_config),
+              ("Reproductor", self.create_videoshare_viewer),
+              ("Información", self.create_videoshare_info)], None),
+            ("tts", "03", "Texto a voz", "TTS",
+             "Lee en voz alta el chat, los canjes y las alertas, con una cola que se puede moderar.",
+             [("Panel", self.create_tts_dash), ("Registro", self.create_tts_viewer),
+              ("Información", self.create_tts_info)], None),
+            ("alerts", "04", "Alertas", "Alertas",
+             "Overlay animado de follows, subs, regalos, bits y raids para OBS.",
+             [("Panel", self.create_alerts_dash), ("Vista previa", self.create_alerts_viewer),
+              ("Información", self.create_alerts_info)], None),
+            ("deck", "05", "Control Deck", "Control Deck",
+             "Botonera estilo Stream Deck con hotkeys globales, control de OBS y automatizaciones.",
+             [("Botonera", self.create_deck_dash), ("Conexión OBS", self.create_deck_obs_dash),
+              ("Reglas por evento", self.create_deck_rules_dash)], None),
+            ("games", "06", "Juegos", "Juegos",
+             "Chaos Mod de GTA San Andreas, Kick Plays y el casino del chat.",
+             [("Chaos Mod", self.games_ui.create_chaos_page), ("Efectos", self.games_ui.create_effects_page),
+              ("Kick Plays", self.games_ui.create_kickplays_page), ("Casino", self.casino_ui.create_page),
+              ("Información", self.games_ui.create_info_page)], None),
+            ("emotes", "07", "Emotes", "Emotes",
+             "Emotes de 7TV para el chat y efectos en pantalla: combos y lluvia de emotes.",
+             [("Panel", self.emotes_ui.create_effects_page), ("Emotes 7TV", self.emotes_ui.create_library_page),
+              ("Vista previa", self.emotes_ui.create_preview_page),
+              ("Información", self.emotes_ui.create_info_page)], None),
+            ("nowplaying", "08", "Ahora suena", "Ahora suena",
+             "Muestra en OBS lo que suena en Spotify, YouTube u otro reproductor de Windows.",
+             [("Panel", self.nowplaying_ui.create_page), ("Vista previa", self.nowplaying_ui.create_preview_page),
+              ("Información", self.nowplaying_ui.create_info_page)], None),
+            ("settings", "09", "Ajustes", "Ajustes",
+             "Perfil de Kick, puertos locales y apariencia.",
+             None, self.create_settings_page),
+        ]
+        self.tool_numbers = {key: (number, title, nav_text) for key, number, title, nav_text, *_ in tools}
+        for key, number, title, nav_text, desc, tabs, single in tools:
+            if tabs:
+                page = ui.ToolPage(number, title, JP[key], desc, tabs=[(text, build()) for text, build in tabs])
+            else:
+                page = ui.ToolPage(number, title, JP[key], desc, page=single())
+            self.tool_pages[key] = page
+            self.pages.addWidget(page)
+
+        # Indicadores a la derecha del título de cada herramienta
+        self.tool_pages["multichat"].header.add_right(self.status_badge("server"))
+        self.tool_pages["videoshare"].header.add_right(self.status_badge("videoshare.enabled"))
+        self.tool_pages["tts"].header.add_right(self.status_badge("tts.enabled"))
+        self.tool_pages["alerts"].header.add_right(self.status_badge("alerts.enabled"))
+        self.tool_pages["games"].header.add_right(self.status_badge("chaos.game"))
+        self.tool_pages["emotes"].header.add_right(self.status_badge("emotes.enabled"))
+        self.tool_pages["nowplaying"].header.add_right(self.status_badge("nowplaying.enabled"))
+
+        root.addWidget(self.build_sidebar())
+        root.addWidget(self.pages, 1)
+        self.build_status_bar()
+
+    def build_sidebar(self):
+        side = QFrame()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(240)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(0, 20, 0, 14)
+        lay.setSpacing(0)
+
+        brand = QHBoxLayout()
+        brand.setContentsMargins(18, 0, 14, 0)
+        brand.setSpacing(11)
+        brand.addWidget(ui.SealMark(38), 0, Qt.AlignVCenter)
+        names = QVBoxLayout()
+        names.setSpacing(1)
+        title = QLabel("MultiChat de Uplifto")
+        title.setObjectName("brandTitle")
+        sub = QLabel("Streamer Hub · 配信ツール" if theme.has_jp else "Streamer Hub")
+        sub.setObjectName("brandSub")
+        names.addWidget(title)
+        names.addWidget(sub)
+        brand.addLayout(names, 1)
+        lay.addLayout(brand)
+        lay.addSpacing(24)
+
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        for key, (number, _title, nav_text) in self.tool_numbers.items():
+            if key == "settings":
+                lay.addSpacing(10)
+                lay.addWidget(self._nav_separator())
+                lay.addSpacing(10)
+            item = ui.NavItem(number, nav_text, JP[key])
+            item.clicked.connect(lambda _=False, k=key: self.show_tool(k))
+            self.nav_group.addButton(item)
+            self.nav_items[key] = item
+            lay.addWidget(item)
+            if key == "home":
+                lay.addSpacing(10)
+                lay.addWidget(self._nav_separator())
+                lay.addSpacing(10)
+        lay.addStretch(1)
+
+        lay.addWidget(self._nav_separator())
+        profile = QHBoxLayout()
+        profile.setContentsMargins(18, 12, 14, 12)
+        profile.setSpacing(10)
+        self.avatar = ui.Avatar(36)
+        profile.addWidget(self.avatar, 0, Qt.AlignVCenter)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        self.lbl_name = QLabel("Sin perfil")
         self.lbl_name.setObjectName("profileName")
-        self.lbl_handle = QLabel("@usuario")
+        self.lbl_handle = QLabel("Vinculalo en Ajustes")
         self.lbl_handle.setObjectName("profileHandle")
-        names_layout.addWidget(self.lbl_name)
-        names_layout.addWidget(self.lbl_handle)
-        
-        profile_layout.addWidget(self.lbl_avatar)
-        profile_layout.addLayout(names_layout)
-        profile_layout.addStretch()
-        
-        self.sidebar_layout.addWidget(profile_widget)
-        self.sidebar_layout.addSpacing(30)
-        
-        self.btn_home = QPushButton("🏠 Home")
-        self.btn_home.setProperty("class", "sidebar-btn")
-        self.btn_home.setCheckable(True)
-        self.btn_home.clicked.connect(lambda _, i=0, b=self.btn_home: self.switch_page(i, b))
-        self.sidebar_layout.addWidget(self.btn_home)
-        self.nav_buttons.append(self.btn_home)
-        
-        page_idx = 0
-        self.stacked_widget.addWidget(self.create_home_page())
-        
-        def add_category(icon, name, subpages):
-            nonlocal page_idx
-            btn_cat = QPushButton(f"{icon} {name}")
-            btn_cat.setProperty("class", "sidebar-category")
-            self.sidebar_layout.addWidget(btn_cat)
-            
-            sub_container = QWidget()
-            sub_layout = QVBoxLayout(sub_container)
-            sub_layout.setContentsMargins(0, 0, 0, 0)
-            sub_layout.setSpacing(0)
-            
-            btn_cat.clicked.connect(lambda _, c=sub_container: c.setVisible(not c.isVisible()))
-            
-            for sub_name, widget_builder in subpages:
-                page_idx += 1
-                self.stacked_widget.addWidget(widget_builder())
-                btn_sub = QPushButton(sub_name)
-                btn_sub.setProperty("class", "sidebar-subbtn")
-                btn_sub.setCheckable(True)
-                btn_sub.clicked.connect(lambda _, i=page_idx, b=btn_sub: self.switch_page(i, b))
-                sub_layout.addWidget(btn_sub)
-                self.nav_buttons.append(btn_sub)
-                
-            self.sidebar_layout.addWidget(sub_container)
-            sub_container.setVisible(False)
+        names.addWidget(self.lbl_name)
+        names.addWidget(self.lbl_handle)
+        profile.addLayout(names, 1)
+        lay.addLayout(profile)
 
-        add_category("💬", "MultiChat", [
-            ("Info / Qué es", self.create_multichat_info),
-            ("Dashboard", self.create_multichat_dash),
-            ("Chat en Vivo", self.create_multichat_viewer)
-        ])
-        
-        add_category("📺", "VideoShare", [
-            ("Info / Qué es", self.create_videoshare_info),
-            ("Dashboard", self.create_videoshare_dash),
-            ("Reproductor", self.create_videoshare_viewer)
-        ])
-        
-        add_category("🗣️", "Text-to-Speech", [
-            ("Info / Qué es", self.create_tts_info),
-            ("Dashboard", self.create_tts_dash),
-            ("Logs en vivo", self.create_tts_viewer)
-        ])
+        theme_row = QHBoxLayout()
+        theme_row.setContentsMargins(18, 0, 14, 0)
+        theme_row.setSpacing(10)
+        theme_row.addWidget(ui.label("Tema", "fieldLabel"))
+        theme_row.addWidget(self.theme_selector(), 1)
+        lay.addLayout(theme_row)
+        return side
 
-        self.sidebar_layout.addSpacing(20)
-        
-        page_idx += 1
-        self.btn_settings = QPushButton("⚙️ Settings")
-        self.btn_settings.setProperty("class", "sidebar-btn")
-        self.btn_settings.setCheckable(True)
-        self.btn_settings.clicked.connect(lambda _, i=page_idx, b=self.btn_settings: self.switch_page(i, b))
-        self.sidebar_layout.addWidget(self.btn_settings)
-        self.nav_buttons.append(self.btn_settings)
-        self.stacked_widget.addWidget(self.create_settings_page())
-        
-        self.sidebar_layout.addStretch()
-        
-        btn_theme = QPushButton("🌓 Toggle Dark Mode")
-        btn_theme.setProperty("class", "primary-btn")
-        btn_theme.clicked.connect(self.toggle_theme)
-        self.sidebar_layout.addWidget(btn_theme)
-        
-        self.main_layout.addWidget(self.sidebar)
+    @staticmethod
+    def _nav_separator():
+        holder = QWidget()
+        hl = QHBoxLayout(holder)
+        hl.setContentsMargins(18, 0, 18, 0)
+        line = QFrame()
+        line.setObjectName("navSeparator")
+        hl.addWidget(line)
+        return holder
 
-    def switch_page(self, index, active_btn):
-        self.stacked_widget.setCurrentIndex(index)
-        for btn in self.nav_buttons:
-            btn.setChecked(False)
-        active_btn.setChecked(True)
+    def build_status_bar(self):
+        bar = QStatusBar()
+        bar.setSizeGripEnabled(False)
+        holder = QWidget()
+        hl = QHBoxLayout(holder)
+        hl.setContentsMargins(12, 0, 0, 0)
+        hl.setSpacing(18)
+        for key, text in [("server", "Servidor"), ("kick", "Kick"), ("tiktok", "TikTok"),
+                          ("twitch", "Twitch"), ("youtube", "YouTube"), ("obs", "OBS")]:
+            hl.addWidget(self.status_badge(key, plain=True, label=text))
+        bar.addWidget(holder)
+        self.lbl_ports_summary = QLabel(self.ports_summary())
+        self.lbl_ports_summary.setContentsMargins(0, 0, 14, 0)
+        bar.addPermanentWidget(self.lbl_ports_summary)
+        self.setStatusBar(bar)
 
-    def create_page_wrapper(self, title, description=None, align_top=True):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        if align_top:
-            layout.setAlignment(Qt.AlignTop)
-        
-        lbl_title = QLabel(title)
-        lbl_title.setStyleSheet("font-size: 28px; font-weight: bold; margin-bottom: 5px;")
-        layout.addWidget(lbl_title)
-        
-        if description:
-            lbl_desc = QLabel(description)
-            lbl_desc.setStyleSheet("font-size: 15px; margin-bottom: 15px;")
-            layout.addWidget(lbl_desc)
-            
-        return page, layout
+    def show_tool(self, key, tab=None):
+        page = self.tool_pages[key]
+        self.pages.setCurrentWidget(page)
+        self.nav_items[key].setChecked(True)
+        if tab is not None and page.tabs is not None:
+            page.tabs.setCurrentIndex(tab)
 
+    def make_preview_view(self, autoplay=False):
+        view = QWebEngineView()
+        if autoplay:
+            view.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
+        view.page().setBackgroundColor(QColor(theme.tokens["preview_bg"]))
+        view.setHtml(waiting_html())
+        return view
+
+    @staticmethod
+    def preview_frame(view):
+        frame = QFrame()
+        frame.setObjectName("previewFrame")
+        lay = QVBoxLayout(frame)
+        lay.setContentsMargins(1, 1, 1, 1)
+        lay.addWidget(view)
+        return frame
+
+    # --- INICIO ---
     def create_home_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
-        layout.addSpacing(50)
-        lbl_title = QLabel("MultiChat de Uplifto")
-        lbl_title.setStyleSheet("font-size: 38px; font-weight: bold; margin-bottom: 10px;")
-        lbl_title.setAlignment(Qt.AlignCenter)
-        layout.addWidget(lbl_title)
-        lbl_subtitle = QLabel("Panel de Control y Estado de Conexiones")
-        lbl_subtitle.setStyleSheet("font-size: 16px;")
-        lbl_subtitle.setAlignment(Qt.AlignCenter)
-        layout.addWidget(lbl_subtitle)
-        return page
+        body, lay = ui.page_body()
+
+        status = ui.Panel("Estado general", "接続状況")
+        status.add(self.status_rows(
+            [("server", "Servidor local", None)]
+            + [(key, name, icon) for key, name, icon in PLATFORMS]
+            + [("obs", "OBS Studio", None)]
+        ))
+
+        sources = ui.Panel("Fuentes para OBS", "OBS用ソース")
+        form = ui.FormGrid()
+        for tool_id, tool in TOOLS.items():
+            form.add_row(tool["name"], self.obs_link(tool_id))
+        sources.add(form)
+        sources.add(ui.note("Agregalas en OBS como Fuente de navegador. Si cambiás un puerto en Ajustes, "
+                            "los links se actualizan solos."))
+
+        lay.addLayout(ui.columns([status], [sources], stretches=[2, 3]))
+
+        heading = QHBoxLayout()
+        heading.setSpacing(8)
+        heading.addWidget(ui.caption("Herramientas"))
+        heading.addWidget(ui.jp_label("道具", "panelJp"))
+        heading.addStretch(1)
+        lay.addSpacing(4)
+        lay.addLayout(heading)
+
+        cards = QGridLayout()
+        cards.setSpacing(ui.GAP)
+        entries = [
+            ("multichat", "Chat unificado de Kick, TikTok, Twitch y YouTube.", "server"),
+            ("videoshare", "Videos de YouTube y TikTok pedidos desde el chat.", "videoshare.enabled"),
+            ("tts", "Lectura en voz alta del chat, los canjes y las alertas.", "tts.enabled"),
+            ("alerts", "Overlay animado de los eventos del stream.", "alerts.enabled"),
+            ("deck", "Botonera con hotkeys globales y control de OBS.", None),
+            ("games", "Chaos Mod de GTA SA, Kick Plays y casino: el chat juega.", "chaos.game"),
+            ("emotes", "Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
+            ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
+            ("settings", "Perfil de Kick, puertos locales y apariencia.", None),
+        ]
+        for i, (key, desc, badge_key) in enumerate(entries):
+            number, title, _nav = self.tool_numbers[key]
+            badge = self.status_badge(badge_key) if badge_key else None
+            card = ui.ToolCard(number, title, JP[key], desc, badge)
+            card.clicked.connect(lambda k=key: self.show_tool(k))
+            cards.addWidget(card, i // 3, i % 3)
+        for c in range(3):
+            cards.setColumnStretch(c, 1)
+        lay.addLayout(cards)
+        lay.addStretch(1)
+        return body
 
     # --- MULTICHAT LOGIC ---
     def load_multichat_config(self):
@@ -721,15 +955,13 @@ class StreamerHub(QMainWindow):
             self.server_console.appendPlainText(line)
 
     def on_server_state(self, state):
-        if 'server' not in self.mc_status_labels:
-            return
-        text, color = {
-            "starting": ("Iniciando...", "yellow"),
-            "running": ("Activo", "green"),
-            "stopped": ("Detenido", "red"),
-            "error": ("Error", "red"),
+        text, st = {
+            "starting": ("Iniciando…", "warn"),
+            "running": ("Activo", "ok"),
+            "stopped": ("Detenido", "idle"),
+            "error": ("Error", "error"),
         }[state]
-        set_status_badge(self.mc_status_labels['server'], text, color)
+        self.set_status("server", st, text)
 
     def on_socket_state(self, connected):
         if connected:
@@ -739,436 +971,524 @@ class StreamerHub(QMainWindow):
                     view.setUrl(QUrl(obs_url("multichat")))
             if hasattr(self, 'vs_web_view'):
                 self.vs_web_view.setUrl(QUrl(obs_url("videoshare") + "?preview=1"))
+            if hasattr(self, 'alerts_web_view'):
+                self.alerts_web_view.setUrl(QUrl(obs_url("alerts")))
+            for view, tool in self.preview_views:
+                view.setUrl(QUrl(obs_url(tool) + "?preview=1"))
+            # El servidor arrancó de cero: no tiene el último estado de "Ahora suena"
+            self.nowplaying.resend()
+            self.emit_socket("casino_state", self.casino.state())
         else:
             self.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 
     def update_multichat_status(self, platform_status):
         # platform_status -> {"kick": true, "tiktok": false, ...}
         for plat, connected in platform_status.items():
-            if plat in self.mc_status_labels and plat != 'server':
+            if plat in ("kick", "tiktok", "twitch", "youtube"):
                 if connected:
-                    set_status_badge(self.mc_status_labels[plat], "Conectado", "green")
+                    self.set_status(plat, "ok", "Conectado")
                 else:
-                    set_status_badge(self.mc_status_labels[plat], "Desconectado", "red")
-
+                    self.set_status(plat, "idle", "Desconectado")
 
     def create_multichat_info(self):
-        page, layout = self.create_page_wrapper("💬 MultiChat: Información", "Herramienta que unifica los chats de múltiples plataformas en un solo overlay para OBS.")
-        return page
+        body, lay = ui.page_body()
+        doc = ui.DocSheet()
+        doc.heading("Qué hace", "概要")
+        doc.paragraph("Junta en un solo chat los mensajes de **Kick**, **TikTok**, **Twitch** y **YouTube**, "
+                      "con badges y emotes de Kick y 7TV. El servidor local lo publica como fuente de "
+                      "navegador para OBS.")
+        doc.heading("Cómo se usa", "使い方")
+        doc.steps([
+            "En **Panel**, cargá tu usuario de cada plataforma. En YouTube va el `@canal` o el ID del canal.",
+            "Tocá **Guardar y conectar**: el servidor reconecta las plataformas sin reiniciarse.",
+            "Copiá el **Link para OBS** y agregalo en OBS como *Fuente de navegador*.",
+            "En **Chat en vivo** ves el mismo overlay dentro de la app, o en una ventana flotante "
+            "siempre visible.",
+        ])
+        doc.note("El servidor local arranca solo con la app. Si todavía no estás en vivo en TikTok o YouTube, "
+                 "reintenta solo; si una plataforma no conecta, mirá la **Consola del servidor** en el Panel.")
+        lay.addWidget(doc)
+        lay.addStretch(1)
+        return body
 
     def create_multichat_dash(self):
-        page, layout = self.create_page_wrapper("⚙️ Dashboard - MultiChat", "Configura tus cuentas y conecta.")
-        h_layout = QHBoxLayout()
-        
-        col_left = QVBoxLayout()
-        accounts_inner = QVBoxLayout()
-        
-        mapping = [
-            ("Kick Username", "Farfadox", "kick", "assets/kick.ico"),
-            ("TikTok Username", "sakadou", "tiktok", "assets/tiktok.ico"),
-            ("Twitch Username", "Ej: elxokas", "twitch", "assets/twitch.png"),
-            ("YouTube Video ID", "Ej: @PewDiePie", "youtube", "assets/youtube.ico")
-        ]
-        
-        from PySide6.QtGui import QIcon, QPixmap
-        
-        for name, ph, key, icon_path in mapping:
-            lbl_row = QHBoxLayout()
-            icon_lbl = QLabel()
-            icon_lbl.setPixmap(QPixmap(os.path.join(BASE_DIR, icon_path)).scaled(16, 16, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            lbl_row.addWidget(icon_lbl)
-            lbl_row.addWidget(QLabel(name))
-            lbl_row.addStretch()
-            accounts_inner.addLayout(lbl_row)
-            
+        body, lay = ui.page_body()
+
+        accounts = ui.Panel("Cuentas", "アカウント")
+        form = ui.FormGrid()
+        placeholders = {
+            "kick": "usuario de Kick",
+            "tiktok": "usuario de TikTok (sin @)",
+            "twitch": "usuario de Twitch",
+            "youtube": "@canal o ID del canal",
+        }
+        for key, name, icon in PLATFORMS:
             inp = QLineEdit()
-            inp.setPlaceholderText(ph)
+            inp.setPlaceholderText(placeholders[key])
             self.mc_inputs[key] = inp
-            accounts_inner.addWidget(inp)
-            accounts_inner.addSpacing(10)
-            
-        btn_connect = QPushButton("Guardar y Conectar")
-        btn_connect.setProperty("class", "primary-btn")
-        btn_connect.clicked.connect(self.save_and_connect_multichat)
-        accounts_inner.addWidget(btn_connect)
-        col_left.addWidget(create_retro_window("Cuentas", accounts_inner, "orange"))
-        col_left.addStretch()
-        
-        col_right = QVBoxLayout()
-        status_inner = QVBoxLayout()
+            form.add_row(ui.icon_label(name, platform_icon(icon)), inp)
+        accounts.add(form)
+        accounts.add(ui.button_row(
+            ui.button("Guardar y conectar", "primary", on_click=self.save_and_connect_multichat), align="right"))
 
-        server_row = QHBoxLayout()
-        server_row.addWidget(QLabel("🖥️ Servidor local"))
-        server_row.addStretch()
-        lbl_server = QLabel()
-        set_status_badge(lbl_server, "Detenido", "red")
-        self.mc_status_labels['server'] = lbl_server
-        server_row.addWidget(lbl_server)
-        status_inner.addLayout(server_row)
+        status = ui.Panel("Estado en vivo", "接続状況")
+        status.add(self.status_rows([("server", "Servidor local", None)] + PLATFORMS))
 
-        for key, plat, icon_path in [
-            ("kick", "Kick", "assets/kick.ico"), 
-            ("tiktok", "TikTok", "assets/tiktok.ico"), 
-            ("twitch", "Twitch", "assets/twitch.png"), 
-            ("youtube", "YouTube", "assets/youtube.ico")
-        ]:
-            row = QHBoxLayout()
-            icon_lbl = QLabel()
-            icon_lbl.setPixmap(QPixmap(os.path.join(BASE_DIR, icon_path)).scaled(16, 16, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            row.addWidget(icon_lbl)
-            row.addWidget(QLabel(plat))
-            row.addStretch()
-            lbl_stat = QLabel()
-            set_status_badge(lbl_stat, "Desconectado", "red")
-            self.mc_status_labels[key] = lbl_stat
-            row.addWidget(lbl_stat)
-            status_inner.addLayout(row)
-        col_right.addWidget(create_retro_window("Estado en Vivo", status_inner, "red"))
-        
-        obs_inner = QVBoxLayout()
-        obs_row = QHBoxLayout()
-        inp_obs = QLineEdit(obs_url("multichat"))
-        inp_obs.setReadOnly(True)
-        self.obs_link_fields["multichat"] = inp_obs
-        btn_copy = QPushButton("Copiar")
-        btn_copy.setProperty("class", "primary-btn")
-        btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(inp_obs.text()))
-        obs_row.addWidget(inp_obs)
-        obs_row.addWidget(btn_copy)
-        obs_inner.addLayout(obs_row)
-        obs_help = QLabel("Añade este link como 'Fuente de Navegador' en OBS.")
-        obs_inner.addWidget(obs_help)
-        col_right.addWidget(create_retro_window("Link para OBS", obs_inner, "pink"))
-        col_right.addStretch()
-        
-        h_layout.addLayout(col_left, 1)
-        h_layout.addLayout(col_right, 1)
-        layout.addLayout(h_layout)
+        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs.add(self.obs_link("multichat"))
+        obs.add(ui.note("Agregalo en OBS como Fuente de navegador."))
 
-        console_inner = QVBoxLayout()
-        self.server_console = QPlainTextEdit()
-        self.server_console.setObjectName("serverConsole")
-        self.server_console.setReadOnly(True)
-        self.server_console.setMaximumBlockCount(500)
-        self.server_console.setFixedHeight(160)
-        console_inner.addWidget(self.server_console)
+        lay.addLayout(ui.columns([accounts], [status, obs]))
 
-        btn_restart = QPushButton("🔄 Reiniciar Servidor")
-        btn_restart.setProperty("class", "primary-btn")
-        btn_restart.clicked.connect(self.server.restart)
-        console_inner.addWidget(btn_restart, alignment=Qt.AlignRight)
-        layout.addWidget(create_retro_window("Consola del Servidor", console_inner, "blue"))
-        return page
+        self.server_console = ui.console()
+        self.server_console.setMinimumHeight(170)
+        console = ui.Panel("Consola del servidor", "サーバーログ", grow=True, actions=[
+            ui.button("Reiniciar servidor", "ghost", "small", on_click=self.server.restart),
+        ])
+        console.add(self.server_console, 1)
+        lay.addWidget(console, 1)
+        return body
 
     def create_multichat_viewer(self):
-        page, layout = self.create_page_wrapper("📺 Chat en Vivo", align_top=False)
-        
-        # Popout Button Header
-        h_layout = QHBoxLayout()
-        btn_popout = QPushButton("🔗 Abrir Ventana Flotante")
-        btn_popout.setProperty("class", "primary-btn")
-        btn_popout.clicked.connect(self.open_floating_chat)
-        h_layout.addStretch()
-        h_layout.addWidget(btn_popout)
-        layout.addLayout(h_layout)
-        
-        self.web_chat_view = QWebEngineView()
-        self.web_chat_view.setHtml(WAITING_HTML)
-        
-        view_wrapper = QFrame()
-        view_wrapper.setStyleSheet("border: 2px solid #2a2a2a; background: #2a2a2a;")
-        vw_layout = QVBoxLayout(view_wrapper)
-        vw_layout.setContentsMargins(0,0,0,0)
-        vw_layout.addWidget(self.web_chat_view)
-        
-        layout.addWidget(view_wrapper, 1)
-        return page
+        body, lay = ui.page_body(scroll=False)
+        bar = QHBoxLayout()
+        bar.addWidget(ui.label("El overlay del chat, tal como se ve en OBS.", "muted"))
+        bar.addStretch(1)
+        bar.addWidget(ui.button("Abrir ventana flotante", on_click=self.open_floating_chat,
+                                tooltip="Ventana siempre visible con el chat"))
+        lay.addLayout(bar)
+        self.web_chat_view = self.make_preview_view()
+        lay.addWidget(self.preview_frame(self.web_chat_view), 1)
+        return body
 
     def open_floating_chat(self):
         if not hasattr(self, 'floating_chat_win') or not self.floating_chat_win.isVisible():
             self.floating_chat_win = QMainWindow(self)
-            self.floating_chat_win.setWindowTitle("Chat Flotante")
+            self.floating_chat_win.setWindowTitle("Chat flotante · MultiChat")
             self.floating_chat_win.resize(350, 600)
-            
+
             # Mantener siempre por encima (Always on Top)
             self.floating_chat_win.setWindowFlags(Qt.Window | Qt.WindowStaysOnTopHint)
-            
+
             cw = QWidget()
             cl = QVBoxLayout(cw)
             cl.setContentsMargins(0,0,0,0)
-            
-            self.floating_web_view = QWebEngineView()
+
+            self.floating_web_view = self.make_preview_view()
             if sio.connected:
                 self.floating_web_view.setUrl(QUrl(obs_url("multichat")))
-            else:
-                self.floating_web_view.setHtml(WAITING_HTML)
             cl.addWidget(self.floating_web_view)
-            
+
             self.floating_chat_win.setCentralWidget(cw)
             self.floating_chat_win.show()
 
     # --- VIDEOSHARE ---
     def create_videoshare_info(self):
-        page, layout = self.create_page_wrapper("📺 VideoShare: Información", "Permite a tus viewers compartir videos de YouTube o TikTok en vivo.")
-        lbl = QLabel(
-            "<b>Cómo se usa</b><br>"
-            "• En el chat: <code>!play &lt;link&gt;</code> (YouTube, Shorts, TikTok y links cortos vm.tiktok.com).<br>"
-            "• En OBS: agregá una <i>Fuente de Navegador</i> con el link del Dashboard "
-            "y tildá <i>Controlar audio a través de OBS</i>.<br>"
-            "• Con <i>Reproducción automática</i>, cuando termina un video arranca el siguiente de la cola.<br>"
-            "• La pestaña <i>Reproductor</i> es una vista previa sin sonido de lo que se ve en OBS.<br><br>"
-            "<b>Anti-spam</b><br>"
-            "Los mods y el streamer no tienen límite; el resto tiene un máximo de videos en cola por usuario."
-        )
-        lbl.setWordWrap(True)
-        lbl.setTextFormat(Qt.RichText)
-        layout.addWidget(create_retro_window("Guía rápida", lbl, "orange"))
-        return page
+        body, lay = ui.page_body()
+        doc = ui.DocSheet()
+        doc.heading("Cómo se usa", "使い方")
+        doc.steps([
+            "En el chat: `!play <link>` (YouTube, Shorts, YouTube Music, TikTok y links cortos vm.tiktok.com).",
+            "En OBS: agregá una *Fuente de navegador* con el link del **Panel** y tildá "
+            "*Controlar audio a través de OBS*.",
+            "Con *Reproducción automática*, cuando termina un video arranca el siguiente de la cola.",
+            "La pestaña **Reproductor** es una vista previa sin sonido de lo que se ve en OBS.",
+        ])
+        doc.heading("Duración por tipo", "再生時間")
+        doc.paragraph("Antes de entrar a la cola, la app busca el título y la duración de cada video. "
+                      "Así sabe si es un **corto** (Shorts y TikTok), **música** (videos de la categoría "
+                      "Música de YouTube) o un **video** común, y cada tipo se reproduce entero o "
+                      "recortado a los segundos que elijas en **Configuración**.")
+        doc.bullets([
+            "Si el link trae un minuto de inicio (`?t=1m30s`), el video arranca ahí y el recorte se cuenta desde ese punto.",
+            "Los videos que se reproducen enteros y superan la *duración máxima* se rechazan.",
+            "Los directos y los videos que el autor no deja reproducir fuera de YouTube se rechazan.",
+        ])
+        doc.note("Si YouTube o TikTok no responden, el video entra igual como *video* común.")
+        doc.heading("Saltar y moderación", "スキップ")
+        doc.bullets([
+            "`!skip`: los mods y el streamer saltan el video al instante; el que lo pidió puede saltar el suyo.",
+            "El resto del chat vota: al llegar a los votos configurados, se pasa al siguiente.",
+            "Los mods y el streamer no tienen límite de pedidos ni cooldown.",
+        ])
+        lay.addWidget(doc)
+        lay.addStretch(1)
+        return body
+
+    def _vs_save(self, key, value):
+        self.settings["videoshare"][key] = value
+        self.schedule_settings_save()
+
+    def _vs_spin(self, key, lo, hi, suffix, special=None):
+        spin = QSpinBox()
+        spin.setRange(lo, hi)
+        spin.setSuffix(suffix)
+        if special:
+            spin.setSpecialValueText(special)
+        spin.setValue(int(self.settings["videoshare"].get(key, lo)))
+        spin.valueChanged.connect(lambda v: self._vs_save(key, v))
+        return spin
+
+    def _vs_check(self, text, key, default=True):
+        cb = QCheckBox(text)
+        cb.setChecked(bool(self.settings["videoshare"].get(key, default)))
+        cb.toggled.connect(lambda v: self._vs_save(key, v))
+        return cb
+
+    def _vs_list_field(self, key, placeholder="separados por coma"):
+        inp = QLineEdit(", ".join(self.settings["videoshare"].get(key, [])))
+        inp.setPlaceholderText(placeholder)
+        inp.editingFinished.connect(lambda: self._vs_save(
+            key, [w.strip() for w in inp.text().split(",") if w.strip()]))
+        return inp
+
+    def create_videoshare_config(self):
+        cfg = self.settings["videoshare"]
+        body, lay = ui.page_body()
+
+        # Pedidos
+        req = ui.Panel("Pedidos", "リクエスト")
+        form = ui.FormGrid()
+        self.cb_vs_enabled = QCheckBox("Aceptar pedidos de videos por chat")
+        self.cb_vs_enabled.setChecked(bool(cfg.get("enabled", True)))
+        self.cb_vs_enabled.toggled.connect(lambda v: (
+            self._vs_save("enabled", v),
+            self.deck_controller._notify_toggle_changed("videoshare.enabled", v),
+            self.update_deck_grid_states()
+        ))
+        form.add_full(self.cb_vs_enabled)
+        form.add_spacing(2)
+
+        inp_cmd = QLineEdit(cfg["command"])
+        inp_cmd.editingFinished.connect(lambda: self._vs_save("command", inp_cmd.text().strip() or "!play"))
+        form.add_row("Comando", inp_cmd)
+
+        cmb_perm = QComboBox()
+        for text, value in (("Todos", "all"), ("Solo subs, VIPs y mods", "subs"), ("Solo mods", "mods")):
+            cmb_perm.addItem(text, value)
+        cmb_perm.setCurrentIndex(max(0, cmb_perm.findData(cfg.get("permission", "all"))))
+        cmb_perm.currentIndexChanged.connect(lambda _: self._vs_save("permission", cmb_perm.currentData()))
+        form.add_row("Quién puede pedir", cmb_perm)
+
+        plats = [self._vs_check(name, key) for key, name in (("youtube", "YouTube"), ("tiktok", "TikTok"))]
+        form.add_row("Plataformas", ui.inline(*plats, spacing=18))
+        form.add_row("Por usuario", self._vs_spin("max_per_user", 1, 20, " en cola"))
+        form.add_row("Cola máxima", self._vs_spin("max_queue", 1, 200, " videos"))
+        form.add_row("Cooldown por usuario", self._vs_spin("user_cooldown", 0, 3600, " s", "Sin cooldown"))
+        form.add_spacing(2)
+        form.add_full(self._vs_check("Reproducción automática", "autoplay"))
+        form.add_row("Pausa entre videos", self._vs_spin("gap", 0, 60, " s", "Sin pausa"))
+        req.add(form)
+
+        # Duración por tipo
+        dur = ui.Panel("Duración", "再生時間")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(8)
+        for col, text in enumerate(("Tipo", "Aceptar", "Se reproduce", "Recortar a")):
+            grid.addWidget(ui.field_label(text), 0, col)
+        limits = cfg.setdefault("limits", {})
+        allowed = cfg.setdefault("allowed_kinds", {})
+        rows = (("short", "Cortos", "Shorts y TikTok"),
+                ("music", "Música", "Videos de la categoría Música de YouTube"),
+                ("video", "Videos", "Todo lo demás"))
+        for row, (kind, name, hint) in enumerate(rows, start=1):
+            rule = limits.setdefault(kind, {"mode": "full", "seconds": 60})
+            name_lbl = ui.label(name)
+            name_lbl.setToolTip(hint)
+            grid.addWidget(name_lbl, row, 0)
+
+            cb = QCheckBox()
+            cb.setChecked(bool(allowed.get(kind, True)))
+            cb.setToolTip(f"Aceptar pedidos de {name.lower()}")
+            grid.addWidget(cb, row, 1)
+
+            seg = ui.Segmented([("full", "Entero"), ("limit", "Recortado")], rule.get("mode", "full"))
+            grid.addWidget(seg, row, 2)
+
+            spin = QSpinBox()
+            spin.setRange(5, 3600)
+            spin.setSuffix(" s")
+            spin.setValue(int(rule.get("seconds", 60)))
+            grid.addWidget(spin, row, 3)
+
+            def refresh(k=kind, sg=seg, sp=spin):
+                on = bool(allowed.get(k, True))
+                sg.setEnabled(on)
+                sp.setEnabled(on and limits[k].get("mode") == "limit")
+
+            def set_allowed(v, k=kind, r=refresh):
+                allowed[k] = v
+                r()
+                self.schedule_settings_save()
+
+            def set_mode(mode, k=kind, r=refresh):
+                limits[k]["mode"] = mode
+                r()
+                self.schedule_settings_save()
+
+            def set_seconds(v, k=kind):
+                limits[k]["seconds"] = v
+                self.schedule_settings_save()
+
+            cb.toggled.connect(set_allowed)
+            seg.changed.connect(set_mode)
+            spin.valueChanged.connect(set_seconds)
+            refresh()
+        grid.setColumnStretch(2, 1)
+        dur.add(grid)
+        dur.add(ui.hrule())
+        form = ui.FormGrid()
+        form.add_row("Duración máxima", self._vs_spin("max_length", 0, 600, " min", "Sin límite"))
+        form.add_full(ui.note("Para los tipos que se reproducen enteros: lo que dure más se rechaza."))
+        form.add_spacing(2)
+        form.add_full(self._vs_check("Respetar el minuto de inicio del link (?t=)", "respect_start"))
+        form.add_full(self._vs_check("Aceptar directos (no terminan solos)", "allow_live", False))
+        form.add_full(self._vs_check("Bajar el volumen al final de los videos recortados", "fade_out"))
+        dur.add(form)
+
+        # Saltar y moderación
+        mod = ui.Panel("Saltar y moderación", "スキップ・管理")
+        form = ui.FormGrid()
+        inp_skip = QLineEdit(cfg.get("skip_command", "!skip"))
+        inp_skip.setPlaceholderText("vacío = desactivado")
+        inp_skip.editingFinished.connect(lambda: self._vs_save("skip_command", inp_skip.text().strip()))
+        form.add_row("Comando para saltar", inp_skip)
+        form.add_row("Votos para saltar", self._vs_spin("skip_votes", 0, 100, " votos", "Solo mods"))
+        form.add_full(self._vs_check("El que pidió el video puede saltarlo", "requester_can_skip"))
+        form.add_spacing(2)
+        form.add_row("Usuarios bloqueados", self._vs_list_field("blocked_users"))
+        form.add_row("Palabras bloqueadas", self._vs_list_field("blocked_words"))
+        form.add_full(ui.note("Las palabras bloqueadas se buscan en el título y el canal del video."))
+        mod.add(form)
+
+        # En pantalla
+        screen = ui.Panel("En pantalla", "表示")
+        form = ui.FormGrid()
+        seg_tag = ui.Segmented([("always", "Siempre"), ("start", "Al empezar"), ("never", "Nunca")],
+                               cfg.get("tag_mode", "always"))
+        spin_tag = self._vs_spin("tag_seconds", 2, 120, " s")
+        spin_tag.setEnabled(cfg.get("tag_mode") == "start")
+
+        def set_tag(mode):
+            self._vs_save("tag_mode", mode)
+            spin_tag.setEnabled(mode == "start")
+
+        seg_tag.changed.connect(set_tag)
+        form.add_row("Rótulo «pedido por»", seg_tag)
+        form.add_row("Mostrar durante", spin_tag)
+        form.add_full(self._vs_check("Mostrar el título del video en el rótulo", "show_title"))
+        screen.add(form)
+        screen.add(ui.note("El volumen y la pausa están en el Panel."))
+
+        lay.addLayout(ui.columns([req, mod], [dur, screen], stretches=[1, 1]))
+        return body
 
     def create_videoshare_dash(self):
-        page, layout = self.create_page_wrapper("⚙️ Dashboard - VideoShare")
         cfg = self.settings["videoshare"]
+        body, lay = ui.page_body()
 
-        h_layout = QHBoxLayout()
-        col_left = QVBoxLayout()
+        # Reproducción
+        queue = ui.Panel("Cola de reproducción", "再生待ち")
+        self.vs_now = ui.NowPlaying("Detenido", "Reproduciendo", "Nada en reproducción")
+        queue.add(self.vs_now)
+        self.btn_vs_pause = ui.button("Pausar", on_click=self.videoshare.toggle_pause)
+        self.btn_vs_pause.setEnabled(False)
+        queue.add(ui.button_row(
+            ui.button("Siguiente", "primary", on_click=self.videoshare.play_next),
+            self.btn_vs_pause,
+            ui.button("Detener", on_click=self.videoshare.stop),
+        ))
 
-        def save(key, value):
-            cfg[key] = value
-            self.schedule_settings_save()
-
-        # Configuración
-        cfg_inner = QGridLayout()
-        cfg_inner.setColumnStretch(1, 1)
-        cfg_inner.addWidget(QLabel("Comando:"), 0, 0)
-        inp_cmd = QLineEdit(cfg["command"])
-        inp_cmd.editingFinished.connect(lambda: save("command", inp_cmd.text().strip() or "!play"))
-        cfg_inner.addWidget(inp_cmd, 0, 1)
-
-        cfg_inner.addWidget(QLabel("Por usuario:"), 1, 0)
-        sp_user = QSpinBox()
-        sp_user.setRange(1, 20)
-        sp_user.setSuffix(" en cola")
-        sp_user.setValue(int(cfg["max_per_user"]))
-        sp_user.valueChanged.connect(lambda v: save("max_per_user", v))
-        cfg_inner.addWidget(sp_user, 1, 1)
-
-        cfg_inner.addWidget(QLabel("Cola máxima:"), 2, 0)
-        sp_queue = QSpinBox()
-        sp_queue.setRange(1, 200)
-        sp_queue.setSuffix(" videos")
-        sp_queue.setValue(int(cfg["max_queue"]))
-        sp_queue.valueChanged.connect(lambda v: save("max_queue", v))
-        cfg_inner.addWidget(sp_queue, 2, 1)
-
-        cb_auto = QCheckBox("Reproducción automática")
-        cb_auto.setChecked(cfg["autoplay"])
-        cb_auto.toggled.connect(lambda v: save("autoplay", v))
-        cfg_inner.addWidget(cb_auto, 3, 0, 1, 2)
-
-        plat_row = QHBoxLayout()
-        for key, name in (("youtube", "YouTube"), ("tiktok", "TikTok")):
-            cb = QCheckBox(name)
-            cb.setChecked(cfg[key])
-            cb.toggled.connect(lambda v, k=key: save(k, v))
-            plat_row.addWidget(cb)
-        plat_row.addStretch()
-        cfg_inner.addWidget(QLabel("Plataformas:"), 4, 0)
-        cfg_inner.addLayout(plat_row, 4, 1)
-        col_left.addWidget(create_retro_window("Configuración", cfg_inner, "blue"))
-
-        # Link para OBS
-        obs_inner = QVBoxLayout()
-        obs_row = QHBoxLayout()
-        inp_obs = QLineEdit(obs_url("videoshare"))
-        inp_obs.setReadOnly(True)
-        self.obs_link_fields["videoshare"] = inp_obs
-        btn_copy = QPushButton("Copiar")
-        btn_copy.setProperty("class", "primary-btn")
-        btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(inp_obs.text()))
-        obs_row.addWidget(inp_obs)
-        obs_row.addWidget(btn_copy)
-        obs_inner.addLayout(obs_row)
-        obs_help = QLabel("Fuente de Navegador en OBS (sugerido 1280x720).")
-        obs_help.setWordWrap(True)
-        obs_inner.addWidget(obs_help)
-        col_left.addWidget(create_retro_window("Link para OBS", obs_inner, "pink"))
-        col_left.addStretch()
-
-        # Cola de Reproducción
-        col_right = QVBoxLayout()
-        queue_inner = QVBoxLayout()
-
-        self.lbl_vs_now = QLabel("⏹️ Nada en reproducción")
-        self.lbl_vs_now.setObjectName("ttsNowPlaying")
-        self.lbl_vs_now.setWordWrap(True)
-        queue_inner.addWidget(self.lbl_vs_now)
+        sl_vol = QSlider(Qt.Horizontal)
+        sl_vol.setRange(0, 100)
+        sl_vol.setValue(int(cfg.get("volume", 100)))
+        lbl_vol = ui.label(f"{sl_vol.value()}%", "muted")
+        lbl_vol.setMinimumWidth(40)
+        sl_vol.valueChanged.connect(lambda v: lbl_vol.setText(f"{v}%"))
+        sl_vol.sliderReleased.connect(lambda: (self.videoshare.set_volume(sl_vol.value()),
+                                               self.schedule_settings_save()))
+        vol_form = ui.FormGrid()
+        vol_form.add_row("Volumen", ui.inline(sl_vol, lbl_vol, stretch_end=False))
+        queue.add(vol_form)
+        queue.add(ui.note("Solo YouTube; el volumen de TikTok se maneja desde OBS."))
 
         self.list_vs_queue = QListWidget()
-        queue_inner.addWidget(self.list_vs_queue)
+        self.list_vs_queue.setMinimumHeight(180)
+        queue.add(self.list_vs_queue)
 
-        q_btns = QHBoxLayout()
-        btn_play = QPushButton("▶️ Siguiente")
-        btn_play.clicked.connect(self.videoshare.play_next)
-        btn_stop = QPushButton("⏹️ Detener")
-        btn_stop.clicked.connect(self.videoshare.stop)
-        btn_remove = QPushButton("🗑️ Eliminar")
-        btn_remove.clicked.connect(lambda: self.videoshare.remove(self.list_vs_queue.currentRow()))
-        for b in (btn_play, btn_stop, btn_remove):
-            q_btns.addWidget(b)
-        queue_inner.addLayout(q_btns)
-        col_right.addWidget(create_retro_window("Cola de Reproducción", queue_inner, "red"))
+        def move(delta):
+            row = self.videoshare.move(self.list_vs_queue.currentRow(), delta)
+            self.list_vs_queue.setCurrentRow(row)
 
-        log_inner = QVBoxLayout()
-        self.list_vs_log = QListWidget()
-        self.list_vs_log.setFixedHeight(140)
-        log_inner.addWidget(self.list_vs_log)
-        col_right.addWidget(create_retro_window("Actividad", log_inner, "orange"))
-        col_right.addStretch()
+        queue.add(ui.button_row(
+            ui.button("Subir", "ghost", "small", on_click=lambda: move(-1)),
+            ui.button("Bajar", "ghost", "small", on_click=lambda: move(1)),
+            ui.button("Quitar", "danger", "small",
+                      on_click=lambda: self.videoshare.remove(self.list_vs_queue.currentRow())),
+            ui.button("Vaciar cola", "danger", "small", on_click=self.videoshare.clear),
+        ))
 
-        h_layout.addLayout(col_left, 1)
-        h_layout.addLayout(col_right, 2)
-        layout.addLayout(h_layout)
-        return page
+        # Agregar un video a mano (sin límites, como un mod)
+        add = ui.Panel("Agregar un video", "追加")
+        inp_url = QLineEdit()
+        inp_url.setPlaceholderText("Link de YouTube o TikTok")
+
+        def add_manual():
+            url = inp_url.text().strip()
+            if url and self.videoshare.add_url(url, "streamer", privileged=True):
+                inp_url.clear()
+
+        inp_url.returnPressed.connect(add_manual)
+        add.add(ui.inline(inp_url, ui.button("Agregar", on_click=add_manual), stretch_end=False))
+        add.add(ui.note("Pasa los mismos filtros de duración, sin límite de cola."))
+
+        # Link para OBS
+        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs.add(self.obs_link("videoshare"))
+        obs.add(ui.note("Fuente de navegador en OBS (sugerido 1280×720)."))
+
+        self.list_vs_log = ui.log_list(150)
+        log = ui.Panel("Actividad", "履歴", actions=[
+            ui.button("Limpiar", "ghost", "small", on_click=self.list_vs_log.clear),
+        ])
+        log.add(self.list_vs_log)
+
+        lay.addLayout(ui.columns([queue, add], [obs, log], stretches=[3, 2]))
+        return body
 
     def create_videoshare_viewer(self):
-        page, layout = self.create_page_wrapper("📺 Reproductor (vista previa sin sonido)", align_top=False)
-        self.vs_web_view = QWebEngineView()
-        self.vs_web_view.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
-        self.vs_web_view.setHtml(WAITING_HTML)
-
-        view_wrapper = QFrame()
-        view_wrapper.setStyleSheet("border: 2px solid #2a2a2a; background: black;")
-        vw_layout = QVBoxLayout(view_wrapper)
-        vw_layout.setContentsMargins(0,0,0,0)
-        vw_layout.addWidget(self.vs_web_view)
-
-        layout.addWidget(view_wrapper, 1)
-        return page
+        body, lay = ui.page_body(scroll=False)
+        lay.addWidget(ui.label("Vista previa sin sonido de lo que se ve en OBS.", "muted"))
+        self.vs_web_view = self.make_preview_view(autoplay=True)
+        lay.addWidget(self.preview_frame(self.vs_web_view), 1)
+        return body
 
     def on_vs_queue_changed(self, items):
+        row = self.list_vs_queue.currentRow()
         self.list_vs_queue.clear()
         for idx, text in enumerate(items):
             self.list_vs_queue.addItem(f"{idx + 1}. {text}")
+        if 0 <= row < len(items):
+            self.list_vs_queue.setCurrentRow(row)
 
     def on_vs_now_playing(self, text):
-        self.lbl_vs_now.setText(f"▶️ {text}" if text else "⏹️ Nada en reproducción")
+        self.vs_now.set_text(text)
+        if hasattr(self, "btn_vs_pause"):
+            self.btn_vs_pause.setEnabled(bool(text))
+
+    def on_vs_paused(self, paused):
+        self.btn_vs_pause.setText("Reanudar" if paused else "Pausar")
 
     def append_vs_log(self, line):
-        self.list_vs_log.addItem(line)
-        if self.list_vs_log.count() > 300:
-            self.list_vs_log.takeItem(0)
-        self.list_vs_log.scrollToBottom()
+        ui.append_log(self.list_vs_log, line, limit=300)
 
     # --- TTS ---
     def create_tts_info(self):
-        page, layout = self.create_page_wrapper("🗣️ TTS: Información", "Lee los mensajes de chat en voz alta con cola interactiva.")
-        lbl = QLabel(
-            "<b>Cómo se usa</b><br>"
-            "• En el chat: <code>!tts hola</code> lee con la voz por defecto.<br>"
-            "• Cada voz tiene su propio comando (ej: <code>!helena hola</code>), editable en el Dashboard.<br>"
-            "• Canjes de Kick: poné el título exacto del canje en <i>Reglas</i> y se lee el texto del viewer.<br><br>"
-            "<b>Voces</b><br>"
-            "Usa las voces SAPI instaladas en Windows. Las voces viejas de 32 bits (Loquendo: Jorge, Carmen...) "
-            "también funcionan: instalalas y reiniciá la app.<br><br>"
-            "<b>Audio en OBS</b><br>"
-            "Por defecto suena por la salida predeterminada (OBS la captura como Audio del escritorio). "
-            "En <i>Salida de audio</i> podés mandarlo a otro dispositivo para tenerlo en su propio canal."
-        )
-        lbl.setWordWrap(True)
-        lbl.setTextFormat(Qt.RichText)
-        layout.addWidget(create_retro_window("Guía rápida", lbl, "orange"))
-        return page
+        body, lay = ui.page_body()
+        doc = ui.DocSheet()
+        doc.heading("Cómo se usa", "使い方")
+        doc.bullets([
+            "En el chat: `!tts hola` lee con la voz por defecto (o con tu voz personal).",
+            "Cada voz tiene su propio comando (ej.: `!helena hola`), editable en el **Panel**.",
+            "Voz personal: `!voz` lista las voces disponibles, `!voz <n|nombre>` fija tu voz preferida "
+            "para `!tts` y `!voz reset` la borra.",
+            "Moderación por chat (mods y streamer): `!ttsskip` omite el actual, `!ttsclear` vacía la cola, "
+            "`!ttspause` / `!ttsresume` pausan o reanudan.",
+            "Canjes de Kick: poné el título exacto del canje en **Reglas** y se lee el texto del viewer.",
+            "Alertas del stream: activá **Lectura de alertas** para escuchar follows, subs, bits, etc.",
+        ])
+        doc.heading("Voces", "音声")
+        doc.paragraph("Usa las voces SAPI instaladas en Windows. Las voces viejas de 32 bits (Loquendo: Jorge, "
+                      "Carmen…) también funcionan: instalalas y reiniciá la app.")
+        doc.heading("Audio en OBS", "OBSの音声")
+        doc.paragraph("Por defecto suena por la salida predeterminada (OBS la captura como *Audio del escritorio*). "
+                      "En **Salida de audio** podés mandarlo a otro dispositivo para tenerlo en su propio canal.")
+        lay.addWidget(doc)
+        lay.addStretch(1)
+        return body
 
     def create_tts_dash(self):
-        page, layout = self.create_page_wrapper("⚙️ Dashboard - TTS")
         cfg = self.settings["tts"]
+        body, lay = ui.page_body()
 
-        h_layout = QHBoxLayout()
-
-        # Columna Izquierda: Voces
-        col_left = QVBoxLayout()
-
-        voices_inner = QVBoxLayout()
+        # Columna izquierda: voces
+        voices = ui.Panel("Voces disponibles", "音声一覧")
         self.tts_voice_list = QListWidget()
-        self.tts_voice_list.setFixedHeight(140)
-        self.tts_voice_list.addItem("Buscando voces instaladas...")
+        self.tts_voice_list.setFixedHeight(150)
+        self.tts_voice_list.addItem("Buscando voces instaladas…")
         self.tts_voice_list.itemChanged.connect(self.on_tts_voice_toggled)
         self.tts_voice_list.currentItemChanged.connect(self.on_tts_voice_selected)
-        voices_inner.addWidget(self.tts_voice_list)
-        col_left.addWidget(create_retro_window("Voces Disponibles", voices_inner, "orange"))
+        voices.add(self.tts_voice_list)
+        voices.add(ui.note("Tildá las voces que se pueden usar desde el chat y elegí una para editarla."))
 
-        voice_cfg = QVBoxLayout()
-        self.lbl_tts_editing = QLabel("Elegí una voz de la lista")
-        self.lbl_tts_editing.setWordWrap(True)
-        voice_cfg.addWidget(self.lbl_tts_editing)
-        voice_cfg.addWidget(QLabel("Comando de chat:"))
+        voice_cfg = ui.Panel("Configuración de voz", "音声設定")
+        self.lbl_tts_editing = ui.label("Elegí una voz de la lista.", "muted", wrap=True)
+        voice_cfg.add(self.lbl_tts_editing)
+        form = ui.FormGrid()
         self.inp_tts_voice_cmd = QLineEdit()
         self.inp_tts_voice_cmd.editingFinished.connect(self.on_tts_voice_edited)
-        voice_cfg.addWidget(self.inp_tts_voice_cmd)
+        form.add_row("Comando de chat", self.inp_tts_voice_cmd)
 
-        self.lbl_tts_volume = QLabel("Volumen: 100")
-        voice_cfg.addWidget(self.lbl_tts_volume)
         self.sld_tts_volume = QSlider(Qt.Horizontal)
         self.sld_tts_volume.setRange(0, 100)
         self.sld_tts_volume.valueChanged.connect(self.on_tts_voice_edited)
-        voice_cfg.addWidget(self.sld_tts_volume)
+        self.lbl_tts_volume = ui.label("100", "muted")
+        self.lbl_tts_volume.setFixedWidth(30)
+        self.lbl_tts_volume.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        form.add_row("Volumen", ui.inline(self.sld_tts_volume, self.lbl_tts_volume, stretch_end=False))
 
-        self.lbl_tts_rate = QLabel("Velocidad: 0")
-        voice_cfg.addWidget(self.lbl_tts_rate)
         self.sld_tts_rate = QSlider(Qt.Horizontal)
         self.sld_tts_rate.setRange(-10, 10)
         self.sld_tts_rate.valueChanged.connect(self.on_tts_voice_edited)
-        voice_cfg.addWidget(self.sld_tts_rate)
+        self.lbl_tts_rate = ui.label("0", "muted")
+        self.lbl_tts_rate.setFixedWidth(30)
+        self.lbl_tts_rate.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        form.add_row("Velocidad", ui.inline(self.sld_tts_rate, self.lbl_tts_rate, stretch_end=False))
 
         self.inp_tts_test = QLineEdit("Hola, esto es una prueba de voz.")
-        voice_cfg.addWidget(self.inp_tts_test)
-        btn_test = QPushButton("Probar Voz")
-        btn_test.setProperty("class", "primary-btn")
-        btn_test.clicked.connect(self.test_tts_voice)
-        voice_cfg.addWidget(btn_test)
+        form.add_row("Texto de prueba", self.inp_tts_test)
+        voice_cfg.add(form)
+        btn_test = ui.button("Probar voz", "primary", on_click=self.test_tts_voice)
+        voice_cfg.add(ui.button_row(btn_test, align="right"))
         self._tts_voice_editor = [self.inp_tts_voice_cmd, self.sld_tts_volume, self.sld_tts_rate, btn_test]
         for w in self._tts_voice_editor:
             w.setEnabled(False)
-        col_left.addWidget(create_retro_window("Configuración de Voz", voice_cfg, "blue"))
-        col_left.addStretch()
 
-        # Columna Derecha: Cola + Reglas
-        col_right = QVBoxLayout()
-        queue_inner = QVBoxLayout()
+        dictionary = ui.Panel("Diccionario de pronunciación", "読み方辞書")
+        dictionary.add(ui.label("Un reemplazo por línea, con el formato origen=reemplazo.", "muted", wrap=True))
+        rep_lines = "\n".join(f"{k}={v}" for k, v in cfg.get("replacements", {}).items())
+        txt_rep = QPlainTextEdit(rep_lines)
+        txt_rep.setFont(theme.font("mono", 12))
+        txt_rep.setFixedHeight(96)
+        txt_rep.setPlaceholderText("xd=jajá\ngg=gé gé")
+        def on_rep_changed():
+            reps = {}
+            for line in txt_rep.toPlainText().splitlines():
+                line = line.strip()
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    if k.strip():
+                        reps[k.strip()] = v.strip()
+            self._set_tts("replacements", reps)
+        txt_rep.textChanged.connect(on_rep_changed)
+        dictionary.add(txt_rep)
 
-        self.lbl_tts_now = QLabel("🔇 En silencio")
-        self.lbl_tts_now.setObjectName("ttsNowPlaying")
-        self.lbl_tts_now.setWordWrap(True)
-        queue_inner.addWidget(self.lbl_tts_now)
-
+        # Columna derecha: cola + reglas
+        queue = ui.Panel("Cola de mensajes", "読み上げ待ち")
+        self.tts_now = ui.NowPlaying("En silencio", "Leyendo", "Nada en lectura")
+        queue.add(self.tts_now)
         self.tts_queue_list = QListWidget()
         self.tts_queue_list.setFixedHeight(150)
-        queue_inner.addWidget(self.tts_queue_list)
-
-        q_btns = QHBoxLayout()
-        btn_q_skip = QPushButton("⏭️ Omitir Actual")
-        btn_q_skip.clicked.connect(self.tts_engine.skip)
-        btn_q_remove = QPushButton("🗑️ Eliminar")
-        btn_q_remove.clicked.connect(lambda: self.tts_engine.remove(self.tts_queue_list.currentRow()))
-        btn_q_clear = QPushButton("🧹 Vaciar")
-        btn_q_clear.clicked.connect(self.tts_engine.clear)
-        self.btn_tts_pause = QPushButton("⏸️ Pausar")
-        self.btn_tts_pause.setCheckable(True)
+        queue.add(self.tts_queue_list)
+        self.btn_tts_pause = ui.button("Pausar", checkable=True)
         self.btn_tts_pause.toggled.connect(self.on_tts_pause_toggled)
-        for b in (btn_q_skip, btn_q_remove, btn_q_clear, self.btn_tts_pause):
-            q_btns.addWidget(b)
-        queue_inner.addLayout(q_btns)
-        col_right.addWidget(create_retro_window("Cola de Mensajes TTS", queue_inner, "red"))
-
-        rules = QGridLayout()
-        rules.setColumnStretch(1, 1)
-        row = 0
-
-        def add_rule(label, widget):
-            nonlocal row
-            rules.addWidget(QLabel(label), row, 0)
-            rules.addWidget(widget, row, 1)
-            row += 1
+        queue.add(ui.button_row(
+            ui.button("Omitir actual", on_click=self.tts_engine.skip),
+            ui.button("Quitar", on_click=lambda: self.tts_engine.remove(self.tts_queue_list.currentRow())),
+            ui.button("Vaciar", "danger", on_click=self.tts_engine.clear),
+            self.btn_tts_pause,
+        ))
 
         def bind_check(text, key):
             cb = QCheckBox(text)
@@ -1189,84 +1509,124 @@ class StreamerHub(QMainWindow):
             inp.editingFinished.connect(lambda: self._set_tts(key, inp.text().strip()))
             return inp
 
-        rules.addWidget(bind_check("TTS activado", "enabled"), row, 0)
-        rules.addWidget(bind_check("Leer el nombre de usuario", "read_username"), row, 1)
-        row += 1
-        add_rule("Comando general:", bind_line("default_command"))
+        rules_panel = ui.Panel("Reglas", "ルール")
+        rules = ui.FormGrid()
+        self.cb_tts_enabled = bind_check("TTS activado", "enabled")
+        self.cb_tts_enabled.toggled.connect(lambda _: self.update_deck_grid_states())
+        rules.add_full(ui.inline(self.cb_tts_enabled, bind_check("Leer el nombre de usuario", "read_username"),
+                                 spacing=24))
+        rules.add_spacing(2)
+        rules.add_row("Comando general", bind_line("default_command"))
 
         self.cmb_tts_default_voice = QComboBox()
         self.cmb_tts_default_voice.currentIndexChanged.connect(
             lambda _: self._set_tts("default_voice", self.cmb_tts_default_voice.currentData() or ""))
-        add_rule("Voz por defecto:", self.cmb_tts_default_voice)
+        rules.add_row("Voz por defecto", self.cmb_tts_default_voice)
 
         self.cmb_tts_output = QComboBox()
         self.cmb_tts_output.addItem("Predeterminada de Windows", "")
         self.cmb_tts_output.currentIndexChanged.connect(
             lambda _: self._set_tts("output", self.cmb_tts_output.currentData() or ""))
-        add_rule("Salida de audio:", self.cmb_tts_output)
+        rules.add_row("Salida de audio", self.cmb_tts_output)
 
         cmb_perm = QComboBox()
         cmb_perm.addItem("Todos", "all")
-        cmb_perm.addItem("Solo mods y VIP", "mods")
-        cmb_perm.setCurrentIndex(max(0, cmb_perm.findData(cfg["permission"])))
+        cmb_perm.addItem("Solo subs, VIPs y mods", "subs")
+        cmb_perm.addItem("Solo mods", "mods")
+        perm_curr = cfg.get("permission", "all")
+        if perm_curr in ("mods", "solo mods"):
+            idx_perm = 2
+        elif perm_curr in ("subs", "subs_vips_mods", "solo subs+vips+mods", "sub_vip_mod"):
+            idx_perm = 1
+        else:
+            idx_perm = 0
+        cmb_perm.setCurrentIndex(idx_perm)
         cmb_perm.currentIndexChanged.connect(lambda _: self._set_tts("permission", cmb_perm.currentData()))
-        add_rule("Quién puede usarlo:", cmb_perm)
+        rules.add_row("Quién puede usarlo", cmb_perm)
 
-        add_rule("Largo máximo:", bind_spin("max_length", 0, 1000, " caracteres"))
-        add_rule("Cooldown por usuario:", bind_spin("cooldown", 0, 3600, " s"))
-        add_rule("Máximo en cola:", bind_spin("max_queue", 1, 200, " mensajes"))
+        rules.add_row("Largo máximo", bind_spin("max_length", 0, 1000, " caracteres"))
+        rules.add_row("Cooldown por usuario", bind_spin("cooldown", 0, 3600, " s"))
+        rules.add_row("Máximo en cola", bind_spin("max_queue", 1, 200, " mensajes"))
+        rules.add_row("Máx. por usuario", bind_spin("max_per_user", 1, 50, " mensajes"))
 
-        plat_row = QHBoxLayout()
+        plat_checks = []
         for key, name in (("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"), ("youtube", "YouTube")):
             cb = QCheckBox(name)
             cb.setChecked(cfg["platforms"].get(key, True))
             cb.toggled.connect(lambda v, k=key: (cfg["platforms"].__setitem__(k, v), self.schedule_settings_save()))
-            plat_row.addWidget(cb)
-        plat_row.addStretch()
-        plat_widget = QWidget()
-        plat_widget.setLayout(plat_row)
-        plat_row.setContentsMargins(0, 0, 0, 0)
-        add_rule("Plataformas:", plat_widget)
+            plat_checks.append(cb)
+        rules.add_row("Plataformas", ui.inline(*plat_checks, spacing=14))
 
         inp_reward = bind_line("kick_reward")
         inp_reward.setPlaceholderText("Título exacto del canje (vacío = desactivado)")
-        add_rule("Canje de Kick:", inp_reward)
+        rules.add_row("Canje de Kick", inp_reward)
 
         inp_banned = QLineEdit(", ".join(cfg["banned_words"]))
         inp_banned.setPlaceholderText("separadas por coma")
         inp_banned.editingFinished.connect(lambda: self._set_tts(
             "banned_words", [w.strip() for w in inp_banned.text().split(",") if w.strip()]))
-        add_rule("Palabras prohibidas:", inp_banned)
+        rules.add_row("Palabras prohibidas", inp_banned)
+
+        inp_blocked = QLineEdit(", ".join(cfg.get("blocked_users", [])))
+        inp_blocked.setPlaceholderText("separados por coma")
+        inp_blocked.editingFinished.connect(lambda: self._set_tts(
+            "blocked_users", [u.strip() for u in inp_blocked.text().split(",") if u.strip()]))
+        rules.add_row("Usuarios bloqueados", inp_blocked)
+
+        inp_mod_prefix = QLineEdit(cfg.get("mod_prefix", "!tts"))
+        inp_mod_prefix.setPlaceholderText("ej.: !tts")
+        inp_mod_prefix.editingFinished.connect(lambda: self._set_tts("mod_prefix", inp_mod_prefix.text().strip() or "!tts"))
+        rules.add_row("Prefijo de comandos mods", inp_mod_prefix)
 
         # Los nombres de dispositivos de audio son larguísimos: que no estiren la columna
         for combo in (self.cmb_tts_default_voice, self.cmb_tts_output, cmb_perm):
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(12)
+        rules_panel.add(rules)
 
-        col_right.addWidget(create_retro_window("Reglas", rules, "pink"))
-        col_right.addStretch()
+        alerts_panel = ui.Panel("Lectura de alertas", "通知の読み上げ")
+        cb_alerts = QCheckBox("Leer las alertas del stream en voz alta")
+        cb_alerts.setChecked(cfg.get("read_alerts", False))
+        cb_alerts.toggled.connect(lambda v: (self._set_tts("read_alerts", v), self.update_deck_grid_states()))
+        self.cb_tts_read_alerts = cb_alerts
+        alerts_panel.add(cb_alerts)
+        alerts_panel.add(ui.DocText("Plantillas por tipo de evento. Variables: `{user}`, `{amount}`, `{platform}`.",
+                                    role="muted"))
 
-        h_layout.addLayout(col_left, 1)
-        h_layout.addLayout(col_right, 1)
-        layout.addLayout(h_layout)
+        tmpl = ui.FormGrid()
 
-        # La página es más alta que la ventana: va dentro de un scroll
-        page.setObjectName("scrollPage")
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setWidget(page)
-        return scroll
+        def add_tmpl_field(event_key, label_str):
+            val = cfg.get("alert_templates", {}).get(event_key, "")
+            inp = QLineEdit(val)
+            def _save_tmpl():
+                if "alert_templates" not in cfg:
+                    cfg["alert_templates"] = {}
+                cfg["alert_templates"][event_key] = inp.text().strip()
+                self.schedule_settings_save()
+            inp.editingFinished.connect(_save_tmpl)
+            tmpl.add_row(label_str, inp)
+
+        add_tmpl_field("follow", "Follow")
+        add_tmpl_field("sub", "Sub")
+        add_tmpl_field("resub", "Resub")
+        add_tmpl_field("gift", "Regalo")
+        add_tmpl_field("bits", "Bits")
+        add_tmpl_field("raid", "Raid")
+        add_tmpl_field("other", "Otros")
+        alerts_panel.add(tmpl)
+
+        lay.addLayout(ui.columns([voices, voice_cfg, dictionary], [queue, rules_panel, alerts_panel]))
+        return body
 
     def create_tts_viewer(self):
-        page, layout = self.create_page_wrapper("📜 Logs en vivo", align_top=False)
-        self.tts_log_list = QListWidget()
-        layout.addWidget(self.tts_log_list)
-        btn_clear = QPushButton("🧹 Limpiar Logs")
-        btn_clear.setProperty("class", "primary-btn")
-        btn_clear.clicked.connect(self.tts_log_list.clear)
-        layout.addWidget(btn_clear, alignment=Qt.AlignRight)
-        return page
+        body, lay = ui.page_body(scroll=False)
+        self.tts_log_list = ui.log_list()
+        panel = ui.Panel("Registro en vivo", "ログ", grow=True, actions=[
+            ui.button("Limpiar", "ghost", "small", on_click=self.tts_log_list.clear),
+        ])
+        panel.add(self.tts_log_list, 1)
+        lay.addWidget(panel, 1)
+        return body
 
     def _set_tts(self, key, value):
         self.settings["tts"][key] = value
@@ -1327,8 +1687,8 @@ class StreamerHub(QMainWindow):
         self.sld_tts_rate.setValue(vcfg["rate"])
         for w in (self.inp_tts_voice_cmd, self.sld_tts_volume, self.sld_tts_rate):
             w.blockSignals(False)
-        self.lbl_tts_volume.setText(f"Volumen: {vcfg['volume']}")
-        self.lbl_tts_rate.setText(f"Velocidad: {vcfg['rate']}")
+        self.lbl_tts_volume.setText(str(vcfg['volume']))
+        self.lbl_tts_rate.setText(str(vcfg['rate']))
 
     def on_tts_voice_edited(self, *_):
         name = getattr(self, '_tts_editing', None)
@@ -1341,8 +1701,8 @@ class StreamerHub(QMainWindow):
         vcfg["command"] = cmd
         vcfg["volume"] = self.sld_tts_volume.value()
         vcfg["rate"] = self.sld_tts_rate.value()
-        self.lbl_tts_volume.setText(f"Volumen: {vcfg['volume']}")
-        self.lbl_tts_rate.setText(f"Velocidad: {vcfg['rate']}")
+        self.lbl_tts_volume.setText(str(vcfg['volume']))
+        self.lbl_tts_rate.setText(str(vcfg['rate']))
         item = self.tts_voice_list.currentItem()
         if item:
             self.tts_voice_list.blockSignals(True)
@@ -1357,7 +1717,7 @@ class StreamerHub(QMainWindow):
             self.tts_engine.speak_test(name, text)
 
     def on_tts_pause_toggled(self, paused):
-        self.btn_tts_pause.setText("▶️ Reanudar" if paused else "⏸️ Pausar")
+        self.btn_tts_pause.setText("Reanudar" if paused else "Pausar")
         self.tts_engine.set_paused(paused)
 
     def on_tts_queue_changed(self, items):
@@ -1366,85 +1726,375 @@ class StreamerHub(QMainWindow):
             self.tts_queue_list.addItem(f"{idx + 1}. {text}")
 
     def on_tts_now_playing(self, text):
-        self.lbl_tts_now.setText(f"🔊 {text}" if text else "🔇 En silencio")
+        self.tts_now.set_text(text)
 
     def append_tts_log(self, line):
-        self.tts_log_list.addItem(line)
-        if self.tts_log_list.count() > 500:
-            self.tts_log_list.takeItem(0)
-        self.tts_log_list.scrollToBottom()
+        ui.append_log(self.tts_log_list, line, limit=500)
 
+    # --- ALERTAS ---
+    def create_alerts_info(self):
+        body, lay = ui.page_body()
+        doc = ui.DocSheet()
+        doc.heading("Qué es", "概要")
+        doc.paragraph("Una fuente de navegador animada para OBS que muestra en pantalla los eventos en vivo "
+                      "de Twitch, TikTok, Kick y YouTube.")
+        doc.heading("Cómo se usa en OBS", "使い方")
+        doc.steps([
+            "Agregá una *Fuente de navegador* en tu escena de OBS.",
+            "Pegá el link que aparece en el **Panel** de Alertas.",
+            "Resolución recomendada: **1920×1080** (o el tamaño de tu lienzo).",
+            "Tildá *Controlar audio a través de OBS* para escuchar los efectos de sonido.",
+        ])
+        doc.heading("Características", "特長")
+        doc.bullets([
+            "**Cola:** las alertas salen de a una, sin superponerse en pantalla.",
+            "**Filtros en caliente:** activá o desactivá tipos de evento (follows, subs, resubs, regalos, "
+            "bits, raids) y plataformas.",
+            "**Mínimos:** evitá el spam con montos mínimos para regalos y bits.",
+            "**Sincronización:** los cambios de la app llegan a OBS al instante, sin recargar.",
+        ])
+        lay.addWidget(doc)
+        lay.addStretch(1)
+        return body
+
+    def create_alerts_dash(self):
+        cfg = self.settings["alerts"]
+        body, lay = ui.page_body()
+
+        def save_alert_setting(key, val):
+            cfg[key] = val
+            self.schedule_settings_save()
+            if sio.connected:
+                sio.emit('update_alerts_config', cfg)
+
+        def save_type_toggle(tkey, val):
+            cfg.setdefault("types", {})[tkey] = val
+            self.schedule_settings_save()
+            if sio.connected:
+                sio.emit('update_alerts_config', cfg)
+
+        def save_plat_toggle(pkey, val):
+            cfg.setdefault("platforms", {})[pkey] = val
+            self.schedule_settings_save()
+            if sio.connected:
+                sio.emit('update_alerts_config', cfg)
+
+        # 1. Configuración general
+        general = ui.Panel("Configuración general", "基本設定")
+        form = ui.FormGrid()
+
+        self.cb_alerts_enabled = QCheckBox("Overlay de alertas habilitado")
+        self.cb_alerts_enabled.setChecked(bool(cfg.get("enabled", True)))
+        self.cb_alerts_enabled.toggled.connect(lambda v: (
+            save_alert_setting("enabled", v),
+            self.deck_controller._notify_toggle_changed("alerts.enabled", v),
+            self.update_deck_grid_states()
+        ))
+        form.add_full(self.cb_alerts_enabled)
+        form.add_spacing(2)
+
+        sp_duration = QSpinBox()
+        sp_duration.setRange(2, 30)
+        sp_duration.setSuffix(" s")
+        sp_duration.setValue(int(cfg.get("duration", 5)))
+        sp_duration.valueChanged.connect(lambda v: save_alert_setting("duration", v))
+        form.add_row("Duración en pantalla", sp_duration)
+
+        sld_vol = QSlider(Qt.Horizontal)
+        sld_vol.setRange(0, 100)
+        sld_vol.setValue(int(cfg.get("volume", 80)))
+        lbl_vol_val = ui.label(f"{sld_vol.value()}%", "muted")
+        lbl_vol_val.setFixedWidth(38)
+        lbl_vol_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        sld_vol.valueChanged.connect(lambda v: (lbl_vol_val.setText(f"{v}%"), save_alert_setting("volume", v)))
+        form.add_row("Volumen del sonido", ui.inline(sld_vol, lbl_vol_val, stretch_end=False))
+
+        cb_sound = QCheckBox("Efectos de sonido habilitados")
+        cb_sound.setChecked(bool(cfg.get("sound_enabled", True)))
+        cb_sound.toggled.connect(lambda v: save_alert_setting("sound_enabled", v))
+        form.add_full(cb_sound)
+
+        sp_min_gifts = QSpinBox()
+        sp_min_gifts.setRange(1, 10000)
+        sp_min_gifts.setValue(int(cfg.get("min_gift_amount", 1)))
+        sp_min_gifts.valueChanged.connect(lambda v: (cfg.update({"min_amount": v}), save_alert_setting("min_gift_amount", v)))
+        form.add_row("Mínimo de regalos", sp_min_gifts)
+
+        sp_min_bits = QSpinBox()
+        sp_min_bits.setRange(1, 100000)
+        sp_min_bits.setValue(int(cfg.get("min_bits_amount", 1)))
+        sp_min_bits.valueChanged.connect(lambda v: save_alert_setting("min_bits_amount", v))
+        form.add_row("Mínimo de bits", sp_min_bits)
+        general.add(form)
+
+        # 2. Tipos de evento
+        types = ui.Panel("Tipos de evento", "対象イベント")
+        types_grid = QGridLayout()
+        types_grid.setHorizontalSpacing(18)
+        types_grid.setVerticalSpacing(8)
+        type_labels = [
+            ("follow", "Follows"),
+            ("sub", "Suscripciones"),
+            ("resub", "Resubs"),
+            ("gift", "Regalos"),
+            ("bits", "Bits"),
+            ("raid", "Raids"),
+            ("other", "Otros"),
+        ]
+        for idx, (tkey, tname) in enumerate(type_labels):
+            cb = QCheckBox(tname)
+            cb.setChecked(bool(cfg.get("types", {}).get(tkey, True)))
+            cb.toggled.connect(lambda v, k=tkey: save_type_toggle(k, v))
+            types_grid.addWidget(cb, idx // 3, idx % 3)
+        types.add(types_grid)
+
+        # 3. Plataformas
+        plats = ui.Panel("Plataformas", "配信先")
+        plat_checks = []
+        for pkey, pname in (("twitch", "Twitch"), ("tiktok", "TikTok"), ("kick", "Kick"), ("youtube", "YouTube")):
+            cb = QCheckBox(pname)
+            cb.setChecked(bool(cfg.get("platforms", {}).get(pkey, True)))
+            cb.toggled.connect(lambda v, k=pkey: save_plat_toggle(k, v))
+            plat_checks.append(cb)
+        plats.add(ui.inline(*plat_checks, spacing=18))
+
+        # 4. Link para OBS
+        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs.add(self.obs_link("alerts"))
+        obs.add(ui.note("Fuente de navegador en OBS (1920×1080)."))
+
+        # Columna derecha: probar alerta y actividad
+        test = ui.Panel("Probar alerta", "テスト送信")
+        test_form = ui.FormGrid()
+        self.cmb_test_type = QComboBox()
+        self.cmb_test_type.addItem("Suscripción", "sub")
+        self.cmb_test_type.addItem("Resub", "resub")
+        self.cmb_test_type.addItem("Follow", "follow")
+        self.cmb_test_type.addItem("Regalo", "gift")
+        self.cmb_test_type.addItem("Bits", "bits")
+        self.cmb_test_type.addItem("Raid", "raid")
+        self.cmb_test_type.addItem("Otro / canje", "other")
+        test_form.add_row("Tipo de evento", self.cmb_test_type)
+
+        self.cmb_test_plat = QComboBox()
+        self.cmb_test_plat.addItem("Twitch", "twitch")
+        self.cmb_test_plat.addItem("TikTok", "tiktok")
+        self.cmb_test_plat.addItem("Kick", "kick")
+        self.cmb_test_plat.addItem("YouTube", "youtube")
+        test_form.add_row("Plataforma", self.cmb_test_plat)
+
+        self.inp_test_user = QLineEdit("ViewerEstrella")
+        test_form.add_row("Usuario", self.inp_test_user)
+
+        self.sp_test_amount = QSpinBox()
+        self.sp_test_amount.setRange(1, 10000)
+        self.sp_test_amount.setValue(5)
+        test_form.add_row("Cantidad", self.sp_test_amount)
+        test.add(test_form)
+        test.add(ui.button_row(ui.button("Enviar alerta de prueba", "primary", on_click=self.trigger_test_alert),
+                               align="right"))
+
+        self.list_alerts_log = ui.log_list()
+        self.list_alerts_log.setMinimumHeight(220)
+        activity = ui.Panel("Actividad", "通知履歴", grow=True, actions=[
+            ui.button("Limpiar", "ghost", "small", on_click=self.list_alerts_log.clear),
+        ])
+        activity.add(self.list_alerts_log, 1)
+
+        lay.addLayout(ui.columns([general, types, plats, obs], [test, activity]))
+        lay.addWidget(self.create_alerts_custom_panel(cfg, save_alert_setting))
+        lay.addStretch(1)
+        return body
+
+    def create_alerts_custom_panel(self, cfg, save_alert_setting):
+        """Personalización del overlay: papel, posición, firma y sello + mensaje por tipo."""
+        panel = ui.Panel("Personalización", "個性")
+        panel.add(ui.label("Cada tipo de evento sale con su propio sello (hanko) y su mensaje. "
+                           "Cambialos para que las alertas tengan la voz de tu canal.", "muted", wrap=True))
+
+        form = ui.FormGrid()
+        style = ui.Segmented([("washi", "Papel (claro)"), ("urushi", "Laca (oscuro)")],
+                             current=cfg.get("style", "washi"))
+        style.changed.connect(lambda v: save_alert_setting("style", v))
+        form.add_row("Tarjeta", ui.inline(style))
+
+        cmb_pos = QComboBox()
+        for key, name in (("top", "Arriba"), ("center", "Centro"), ("bottom", "Abajo")):
+            cmb_pos.addItem(name, key)
+        cmb_pos.setCurrentIndex(max(0, cmb_pos.findData(cfg.get("position", "top"))))
+        cmb_pos.currentIndexChanged.connect(lambda _: save_alert_setting("position", cmb_pos.currentData()))
+        form.add_row("Posición en pantalla", ui.inline(cmb_pos))
+
+        inp_sig = QLineEdit(cfg.get("signature", ""))
+        inp_sig.setPlaceholderText(f"ej.: {self.settings.get('kick_profile') or 'tu canal'} (aparece al pie de cada alerta)")
+        inp_sig.editingFinished.connect(lambda: save_alert_setting("signature", inp_sig.text().strip()))
+        form.add_row("Firma del canal", inp_sig)
+        panel.add(form)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(7)
+        grid.setColumnStretch(2, 1)
+        grid.addWidget(ui.caption("Tipo"), 0, 0)
+        grid.addWidget(ui.caption("Sello"), 0, 1)
+        grid.addWidget(ui.caption("Mensaje propio"), 0, 2)
+        texts = cfg.setdefault("texts", {})
+        seals = cfg.setdefault("seals", {})
+        defaults = {"follow": "縁", "sub": "祝", "resub": "継", "gift": "贈", "bits": "銭", "raid": "援", "other": "報"}
+        examples = {
+            "follow": "¡Bienvenido a la familia, {user}!",
+            "sub": "¡Gracias {user} por suscribirte!",
+            "resub": "¡{amount} meses bancando el canal!",
+            "gift": "¡{user} regaló {amount} subs!",
+            "bits": "¡{amount} bits de {user}!",
+            "raid": "¡Llegan {amount} espectadores de {user}!",
+            "other": "¡Gracias {user}!",
+        }
+        names = [("follow", "Follow"), ("sub", "Suscripción"), ("resub", "Resub"), ("gift", "Regalo"),
+                 ("bits", "Bits"), ("raid", "Raid"), ("other", "Otros / canjes")]
+
+        def save_nested(group, key, value):
+            cfg.setdefault(group, {})[key] = value
+            save_alert_setting(group, cfg[group])
+
+        for row, (key, name) in enumerate(names, start=1):
+            grid.addWidget(ui.field_label(name), row, 0)
+            seal = QLineEdit(seals.get(key) or defaults[key])
+            seal.setMaxLength(2)
+            seal.setFixedWidth(46)
+            seal.setAlignment(Qt.AlignCenter)
+            seal.setFont(theme.font("jp", 16))
+            seal.setToolTip("Uno o dos caracteres: kanji, kana o una letra")
+            seal.editingFinished.connect(
+                lambda k=key, w=seal: save_nested("seals", k, w.text().strip() or defaults[k]))
+            grid.addWidget(seal, row, 1)
+            msg = QLineEdit(texts.get(key, ""))
+            msg.setPlaceholderText(f"vacío = el del evento · ej.: {examples[key]}")
+            msg.editingFinished.connect(lambda k=key, w=msg: save_nested("texts", k, w.text().strip()))
+            grid.addWidget(msg, row, 2)
+        panel.add(grid)
+        panel.add(ui.note("Variables del mensaje: {user}, {amount} y {platform}. Probá cada tipo con "
+                          "«Enviar alerta de prueba» y miralo en Vista previa."))
+        return panel
+
+    def trigger_test_alert(self):
+        type_code = self.cmb_test_type.currentData()
+        plat_code = self.cmb_test_plat.currentData()
+        username = self.inp_test_user.text().strip() or "ViewerEstrella"
+        amount = self.sp_test_amount.value()
+
+        titles = {
+            "sub": f"¡Se suscribió en {plat_code.capitalize()}!",
+            "resub": f"¡Resub x{amount} meses!",
+            "follow": f"¡Nuevo follow en {plat_code.capitalize()}!",
+            "gift": f"¡Envió {amount}x Rosa!",
+            "bits": f"¡Envió {amount * 100} Bits!",
+            "raid": f"¡Raid de {amount * 10} espectadores!",
+            "other": "¡Canjeó una recompensa!",
+        }
+        title = titles.get(type_code, f"¡Evento: {type_code}!")
+
+        event = {
+            "type": type_code,
+            "platform": plat_code,
+            "username": username,
+            "amount": amount,
+            "title": title,
+            "imageUrl": ""
+        }
+
+        if sio.connected:
+            sio.emit('test_stream_event', event)
+            self.append_alert_log(event, is_test=True)
+        else:
+            self.append_alert_log_text(
+                f"{time.strftime('%H:%M:%S')}  {ui.MARK_ERROR}  Sin conexión con el servidor local: "
+                "la alerta no se envió.")
+
+    def append_alert_log(self, data, is_test=False):
+        if not hasattr(self, 'list_alerts_log'):
+            return
+        tag = "TEST " if is_test else ""
+        plat = str(data.get("platform", "")).upper()
+        ev_type = str(data.get("type", "")).upper()
+        user = data.get("username", "Alguien")
+        title = data.get("title", "")
+        line = f"{time.strftime('%H:%M:%S')}  {ui.MARK_OK}  {tag}{plat:<7} {ev_type:<6}  {user}: {title}"
+        self.append_alert_log_text(line)
+
+    def append_alert_log_text(self, text):
+        if not hasattr(self, 'list_alerts_log'):
+            return
+        ui.append_log(self.list_alerts_log, text, limit=500)
+
+    def create_alerts_viewer(self):
+        body, lay = ui.page_body(scroll=False)
+        lay.addWidget(ui.label("Así se ve el overlay en OBS. Probá una alerta desde el Panel.", "muted"))
+        self.alerts_web_view = self.make_preview_view(autoplay=True)
+        if sio.connected:
+            self.alerts_web_view.setUrl(QUrl(obs_url("alerts")))
+        lay.addWidget(self.preview_frame(self.alerts_web_view), 1)
+        return body
+
+    # --- AJUSTES ---
     def create_settings_page(self):
-        page, layout = self.create_page_wrapper("⚙️ Settings Generales")
-        
-        settings_inner = QVBoxLayout()
-        settings_inner.addWidget(QLabel("Ingresa tu Kick Username:"))
-        
-        row = QHBoxLayout()
+        body, lay = ui.page_body()
+
+        profile = ui.Panel("Perfil de Kick", "プロフィール")
+        profile.add(ui.label("Tu usuario de Kick: se usa para la foto y el nombre de la barra lateral.", "muted",
+                             wrap=True))
         self.input_userid = QLineEdit()
-        self.input_userid.setPlaceholderText("Ej: uplifto")
+        self.input_userid.setPlaceholderText("ej.: uplifto")
         saved_user = self.settings.get("kick_profile", "")
         if saved_user:
             self.input_userid.setText(saved_user)
-            from PySide6.QtCore import QTimer
             QTimer.singleShot(500, self.fetch_kick_profile)
-        self.btn_search = QPushButton("Buscar")
-        self.btn_search.setProperty("class", "primary-btn")
-        self.btn_search.clicked.connect(self.fetch_kick_profile)
-        row.addWidget(self.input_userid)
-        row.addWidget(self.btn_search)
-        
-        settings_inner.addLayout(row)
-        
-        self.lbl_status = QLabel("")
-        settings_inner.addWidget(self.lbl_status)
-        
-        win_settings = create_retro_window("Kick Profile Config", settings_inner, "pink")
-        layout.addWidget(win_settings)
-        layout.addWidget(self.create_ports_window())
-        layout.addStretch()
-        return page
+        self.btn_search = ui.button("Buscar", "primary", on_click=self.fetch_kick_profile)
+        self.input_userid.returnPressed.connect(self.fetch_kick_profile)
+        profile.add(ui.inline(self.input_userid, self.btn_search, spacing=6, stretch_end=False))
+        self.lbl_status = ui.status_text()
+        profile.add(self.lbl_status)
+
+        appearance = ui.Panel("Apariencia", "外観")
+        appearance.add(ui.label("Claro: papel y tinta. Oscuro: laca negra y bermellón.", "muted", wrap=True))
+        appearance.add(ui.inline(ui.field_label("Tema"), self.theme_selector()))
+
+        lay.addLayout(ui.columns([profile, appearance], [self.create_ports_window()], stretches=[2, 3]))
+        return body
 
     def create_ports_window(self):
         """Un puerto por herramienta con fuente de navegador (las de backend/tools.json)."""
-        inner = QVBoxLayout()
-        help_lbl = QLabel("Cada herramienta usa su propio puerto local. Si cambiás uno, "
-                          "actualizá también el link de esa fuente en OBS.")
-        help_lbl.setWordWrap(True)
-        inner.addWidget(help_lbl)
+        panel = ui.Panel("Puertos locales", "ローカルポート")
+        panel.add(ui.label("Cada herramienta usa su propio puerto local. Si cambiás uno, "
+                           "actualizá también el link de esa fuente en OBS.", "muted", wrap=True))
 
         grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(8)
         grid.setColumnStretch(2, 1)
         self.port_spins = {}
         self.port_url_labels = {}
         for row, (tool_id, tool) in enumerate(TOOLS.items()):
-            grid.addWidget(QLabel(f"{tool['name']}:"), row, 0)
+            grid.addWidget(ui.field_label(tool['name']), row, 0)
             spin = QSpinBox()
             spin.setRange(1024, 65535)
             spin.setValue(PORTS[tool_id])
+            spin.setMinimumWidth(96)
             self.port_spins[tool_id] = spin
             grid.addWidget(spin, row, 1)
-            url_lbl = QLabel(obs_url(tool_id))
-            url_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            url_lbl = ui.label(obs_url(tool_id), "url", selectable=True)
             self.port_url_labels[tool_id] = url_lbl
             grid.addWidget(url_lbl, row, 2)
-        inner.addLayout(grid)
+        panel.add(grid)
 
-        btn_row = QHBoxLayout()
-        btn_save = QPushButton("Guardar y Reiniciar Servidor")
-        btn_save.setProperty("class", "primary-btn")
-        btn_save.clicked.connect(self.save_ports)
-        btn_defaults = QPushButton("Restaurar Predeterminados")
-        btn_defaults.clicked.connect(self.reset_ports)
-        btn_row.addWidget(btn_save)
-        btn_row.addWidget(btn_defaults)
-        btn_row.addStretch()
-        inner.addLayout(btn_row)
+        panel.add(ui.button_row(
+            ui.button("Guardar y reiniciar servidor", "primary", on_click=self.save_ports),
+            ui.button("Restaurar predeterminados", on_click=self.reset_ports),
+        ))
 
-        self.lbl_ports_status = QLabel("")
-        self.lbl_ports_status.setWordWrap(True)
-        inner.addWidget(self.lbl_ports_status)
-        return create_retro_window("Puertos Locales", inner, "blue")
+        self.lbl_ports_status = ui.status_text()
+        panel.add(self.lbl_ports_status)
+        return panel
 
     def reset_ports(self):
         for tool_id, spin in self.port_spins.items():
@@ -1456,20 +2106,20 @@ class StreamerHub(QMainWindow):
         seen = {}
         for tool_id, port in new_ports.items():
             if port in seen:
-                self.lbl_ports_status.setText(
-                    f"⚠️ {TOOLS[tool_id]['name']} y {TOOLS[seen[port]]['name']} no pueden usar el mismo puerto ({port}).")
+                ui.set_status_text(self.lbl_ports_status, "error",
+                    f"{TOOLS[tool_id]['name']} y {TOOLS[seen[port]]['name']} no pueden usar el mismo puerto ({port}).")
                 return
             seen[port] = tool_id
 
         if new_ports == PORTS:
-            self.lbl_ports_status.setText("Los puertos no cambiaron.")
+            ui.set_status_text(self.lbl_ports_status, "idle", "Los puertos no cambiaron.")
             return
 
         # Los puertos que ya usa nuestro servidor se liberan al reiniciarlo; el resto tiene que estar libre
         busy = [p for p in new_ports.values() if p not in PORTS.values() and not port_is_free(p)]
         if busy:
-            self.lbl_ports_status.setText(
-                f"⚠️ Otro programa está usando el puerto {', '.join(map(str, busy))}. Elegí otro.")
+            ui.set_status_text(self.lbl_ports_status, "error",
+                f"Otro programa está usando el puerto {', '.join(map(str, busy))}. Elegí otro.")
             return
 
         data = read_config()
@@ -1477,27 +2127,29 @@ class StreamerHub(QMainWindow):
         write_config(data)
         PORTS.update(new_ports)
 
-        for tool_id, field in self.obs_link_fields.items():
-            field.setText(obs_url(tool_id))
+        for tool_id, fields in self.obs_link_fields.items():
+            for field in fields:
+                field.setText(obs_url(tool_id))
         for tool_id, lbl in self.port_url_labels.items():
             lbl.setText(obs_url(tool_id))
+        self.lbl_ports_summary.setText(self.ports_summary())
 
-        self.lbl_ports_status.setText("✅ Puertos guardados. Reiniciando servidor...")
+        ui.set_status_text(self.lbl_ports_status, "ok", "Puertos guardados. Reiniciando el servidor…")
         self.server.restart()
 
     def fetch_kick_profile(self):
         username = self.input_userid.text().strip()
         if not username:
-            self.lbl_status.setText("⚠️ Ingresa un username.")
+            ui.set_status_text(self.lbl_status, "warn", "Ingresá un usuario.")
             return
-        self.lbl_status.setText(f"Buscando a '{username}' en Kick...")
+        ui.set_status_text(self.lbl_status, "idle", f"Buscando a «{username}» en Kick…")
         self.btn_search.setEnabled(False)
-        
+
         self.fetch_thread = KickFetchThread(username)
         self.fetch_thread.finished.connect(self.on_profile_fetched)
         self.fetch_thread.error.connect(self.on_profile_error)
         self.fetch_thread.start()
-        
+
     def on_profile_fetched(self, data):
         self.btn_search.setEnabled(True)
         username = data.get('username', 'Desconocido')
@@ -1505,26 +2157,381 @@ class StreamerHub(QMainWindow):
             self.settings["kick_profile"] = username
             self.schedule_settings_save()
         img_bytes = data.get('image_bytes', b'')
-        
+
         self.lbl_name.setText(username)
         self.lbl_handle.setText(f"@{username.lower()}")
-        self.lbl_status.setText(f"✅ Perfil de '{username}' vinculado con éxito.")
-        
-        if img_bytes:
-            from PySide6.QtGui import QPixmap
-            pixmap = QPixmap()
-            pixmap.loadFromData(img_bytes)
-            # Redimensionar al tamaño del label manteniendo aspecto
-            scaled_pixmap = pixmap.scaled(self.lbl_avatar.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-            self.lbl_avatar.setPixmap(scaled_pixmap)
-            # Aplicar border-radius via QSS ya está configurado en el setup_sidebar (border-radius: 20px;)
+        self.avatar.set_initial(username)
+        ui.set_status_text(self.lbl_status, "ok", f"Perfil de {username} vinculado.")
+
+        pixmap = QPixmap()
+        if img_bytes and pixmap.loadFromData(img_bytes):
+            self.avatar.set_image(pixmap)
         else:
-            self.lbl_avatar.setPixmap(QPixmap())
-            self.lbl_avatar.setText("N/A")
+            self.avatar.set_image(None)
 
     def on_profile_error(self, err):
         self.btn_search.setEnabled(True)
-        self.lbl_status.setText(f"❌ Error al buscar perfil: {err}")
+        ui.set_status_text(self.lbl_status, "error", f"No se pudo buscar el perfil: {err}")
+
+    # --- CONTROL DECK & OBS METHODS ---
+    def on_deck_sound_feedback(self, toggle_id, state):
+        if not self.settings.get("deck", {}).get("sound_feedback", False):
+            return
+        if sys.platform == "win32":
+            try:
+                import winsound
+                freq = 900 if state else 450
+                winsound.Beep(freq, 75)
+            except Exception:
+                pass
+
+    def on_deck_toggle_synced(self, toggle_id, state):
+        if toggle_id == "tts.enabled" and hasattr(self, "cb_tts_enabled"):
+            self.cb_tts_enabled.blockSignals(True)
+            self.cb_tts_enabled.setChecked(state)
+            self.cb_tts_enabled.blockSignals(False)
+        elif toggle_id == "alerts.enabled" and hasattr(self, "cb_alerts_enabled"):
+            self.cb_alerts_enabled.blockSignals(True)
+            self.cb_alerts_enabled.setChecked(state)
+            self.cb_alerts_enabled.blockSignals(False)
+        elif toggle_id == "videoshare.enabled" and hasattr(self, "cb_vs_enabled"):
+            self.cb_vs_enabled.blockSignals(True)
+            self.cb_vs_enabled.setChecked(state)
+            self.cb_vs_enabled.blockSignals(False)
+        elif toggle_id == "tts.read_alerts" and hasattr(self, "cb_tts_read_alerts"):
+            self.cb_tts_read_alerts.blockSignals(True)
+            self.cb_tts_read_alerts.setChecked(state)
+            self.cb_tts_read_alerts.blockSignals(False)
+        self.update_deck_grid_states()
+
+    def update_deck_grid_states(self):
+        self.refresh_tool_states()
+        if not hasattr(self, "deck_btn_widgets"):
+            return
+        for btn_id, widget in self.deck_btn_widgets.items():
+            state = self.deck_controller.get_button_state(btn_id)
+            widget.update_view(state)
+
+    def on_deck_button_clicked(self, button_id):
+        res = self.deck_controller.execute_button(button_id)
+        self.update_deck_grid_states()
+
+    def on_deck_button_configure(self, button_id):
+        buttons = self.settings.get("deck", {}).get("buttons", [])
+        btn_data = next((b for b in buttons if b.get("id") == button_id), None)
+        if not btn_data:
+            return
+
+        actions = self.deck_controller.registry.list_actions()
+        dlg = DeckButtonDialog(
+            button_data=btn_data,
+            actions_list=actions,
+            all_buttons=buttons,
+            known_scenes=getattr(self, "known_scenes", []),
+            known_sources_map=getattr(self, "known_sources_map", {}),
+            known_inputs=getattr(self, "known_inputs", []),
+            parent=self,
+        )
+        if dlg.exec() == QDialog.Accepted:
+            for idx, b in enumerate(buttons):
+                if b.get("id") == button_id:
+                    buttons[idx] = dlg.button_data
+                    break
+            self.schedule_settings_save()
+            warnings = self.deck_controller.reload_hotkeys()
+            if warnings:
+                for w in warnings:
+                    self.append_deck_log(w, False)
+            if button_id in self.deck_btn_widgets:
+                self.deck_btn_widgets[button_id].button_data = dlg.button_data
+                self.deck_btn_widgets[button_id].update_view(self.deck_controller.get_button_state(button_id))
+            self.append_deck_log(f"Botón #{button_id + 1} actualizado", True)
+
+    def append_deck_log(self, msg, ok=True):
+        # Puede llamarse desde hilos del Deck: la señal lo pasa al hilo de la interfaz
+        self.deck_log_requested.emit(str(msg), bool(ok))
+
+    def _append_deck_log_now(self, msg, ok):
+        if not hasattr(self, "list_deck_log"):
+            return
+        mark = ui.MARK_OK if ok else ui.MARK_ERROR
+        ui.append_log(self.list_deck_log, f"{time.strftime('%H:%M:%S')}  {mark}  {msg}",
+                      limit=100, newest_first=True)
+
+    def on_obs_connection_changed(self, ok, msg):
+        if ok:
+            self.set_status("obs", "ok", "Conectado")
+        else:
+            self.set_status("obs", "idle", "Desconectado")
+        self.append_deck_log(f"[OBS] {msg}", ok)
+
+    def on_obs_data_refreshed(self, scenes, sources_map, inputs):
+        self.known_scenes = scenes
+        self.known_sources_map = sources_map
+        self.known_inputs = inputs
+
+        if hasattr(self, "list_obs_scenes"):
+            self.list_obs_scenes.clear()
+            for s in scenes:
+                self.list_obs_scenes.addItem(s)
+
+        if hasattr(self, "list_obs_inputs"):
+            self.list_obs_inputs.clear()
+            for i in inputs:
+                self.list_obs_inputs.addItem(i)
+
+    def create_deck_dash(self):
+        body, lay = ui.page_body()
+
+        top_bar = QHBoxLayout()
+        top_bar.setSpacing(10)
+        top_bar.addWidget(ui.field_label("OBS"))
+        top_bar.addWidget(self.status_badge("obs"))
+        top_bar.addWidget(ui.button("Reconectar", size="small", on_click=self.obs_worker.connect_now))
+        top_bar.addStretch(1)
+        cb_sound = QCheckBox("Aviso sonoro al alternar con hotkey")
+        cb_sound.setChecked(bool(self.settings.get("deck", {}).get("sound_feedback", False)))
+        cb_sound.toggled.connect(lambda v: (self.settings.setdefault("deck", {}).update({"sound_feedback": v}), self.schedule_settings_save()))
+        top_bar.addWidget(cb_sound)
+        lay.addLayout(top_bar)
+
+        keys = ui.Panel("Botonera", "操作盤")
+        grid_host = QWidget()
+        grid_layout = QGridLayout(grid_host)
+        grid_layout.setContentsMargins(0, 0, 0, 0)
+        grid_layout.setSpacing(10)
+
+        buttons_cfg = self.settings.get("deck", {}).get("buttons", [])
+        self.deck_btn_widgets = {}
+
+        for idx in range(12):
+            b_data = next((b for b in buttons_cfg if b.get("id") == idx), None)
+            if not b_data:
+                b_data = {"id": idx, "label": f"Botón {idx + 1}", "action_id": "", "hotkey": "", "params": {}}
+                buttons_cfg.append(b_data)
+
+            w = DeckButtonWidget(idx, b_data)
+            w.clicked.connect(self.on_deck_button_clicked)
+            w.configure_requested.connect(self.on_deck_button_configure)
+            self.deck_btn_widgets[idx] = w
+            row = idx // 4
+            col = idx % 4
+            grid_layout.addWidget(w, row, col)
+        keys.add(grid_host)
+        keys.add(ui.note("Clic para ejecutar. Clic derecho (o el engranaje de la tecla) para elegir la acción "
+                         "y la hotkey; las hotkeys funcionan aunque la app esté en segundo plano."))
+        lay.addWidget(keys)
+
+        self.list_deck_log = ui.log_list()
+        self.list_deck_log.setMinimumHeight(130)
+        log_panel = ui.Panel("Registro de acciones", "実行履歴", grow=True, actions=[
+            ui.button("Limpiar", "ghost", "small", on_click=self.list_deck_log.clear),
+        ])
+        log_panel.add(self.list_deck_log, 1)
+        lay.addWidget(log_panel, 1)
+        self.update_deck_grid_states()
+        return body
+
+    def create_deck_obs_dash(self):
+        body, lay = ui.page_body()
+
+        conn = ui.Panel("Conexión WebSocket", "接続設定")
+        form = ui.FormGrid()
+        inp_host = QLineEdit(self.settings.get("obs_host", "localhost"))
+        form.add_row("Host", inp_host)
+
+        sp_port = QSpinBox()
+        sp_port.setRange(1, 65535)
+        sp_port.setValue(int(self.settings.get("obs_port", 4455)))
+        form.add_row("Puerto", sp_port)
+
+        inp_pwd = QLineEdit(self.settings.get("obs_password", ""))
+        inp_pwd.setEchoMode(QLineEdit.Password)
+        inp_pwd.setPlaceholderText("vacío si no tiene contraseña")
+        form.add_row("Contraseña", inp_pwd)
+
+        cb_auto = QCheckBox("Reconexión automática")
+        cb_auto.setChecked(True)
+        cb_auto.toggled.connect(lambda v: setattr(self.obs_worker, "auto_reconnect", v))
+        form.add_row("", cb_auto)
+        form.add_row("Estado", ui.inline(self.status_badge("obs")))
+        conn.add(form)
+
+        def save_and_conn():
+            self.settings["obs_host"] = inp_host.text().strip() or "localhost"
+            self.settings["obs_port"] = sp_port.value()
+            self.settings["obs_password"] = inp_pwd.text()
+            self.schedule_settings_save()
+            self.obs_worker.connect_now()
+
+        conn.add(ui.button_row(
+            ui.button("Guardar y conectar", "primary", on_click=save_and_conn),
+            ui.button("Desconectar", on_click=self.obs_worker.disconnect_now),
+            ui.button("Refrescar datos", on_click=self.obs_worker.refresh_data),
+        ))
+        conn.add(ui.note("Habilitá el WebSocket en OBS: Herramientas → Ajustes del servidor WebSocket "
+                         "(puerto predeterminado 4455, OBS 28 o posterior)."))
+
+        scenes = ui.Panel("Escenas", "シーン")
+        self.list_obs_scenes = QListWidget()
+        self.list_obs_scenes.setMinimumHeight(150)
+        for s in getattr(self, "known_scenes", []):
+            self.list_obs_scenes.addItem(s)
+        scenes.add(self.list_obs_scenes)
+
+        inputs = ui.Panel("Fuentes de audio", "音声ソース")
+        self.list_obs_inputs = QListWidget()
+        self.list_obs_inputs.setMinimumHeight(150)
+        for i in getattr(self, "known_inputs", []):
+            self.list_obs_inputs.addItem(i)
+        inputs.add(self.list_obs_inputs)
+
+        lay.addLayout(ui.columns([conn], [scenes, inputs]))
+        return body
+
+    def create_deck_rules_dash(self):
+        body, lay = ui.page_body()
+
+        top_row = QHBoxLayout()
+        top_row.addWidget(ui.label("Ejecutan una acción cuando llega un evento del stream (sub, raid, regalo…).",
+                                   "muted"))
+        top_row.addStretch(1)
+        top_row.addWidget(ui.button("Nueva regla", "primary", on_click=self.add_new_rule))
+        lay.addLayout(top_row)
+
+        self.tbl_deck_rules = QTableWidget()
+        self.tbl_deck_rules.setColumnCount(7)
+        self.tbl_deck_rules.setHorizontalHeaderLabels([
+            "Activa", "Nombre", "Evento", "Plataforma", "Mínimo", "Acción", ""
+        ])
+        self.tbl_deck_rules.verticalHeader().setVisible(False)
+        self.tbl_deck_rules.verticalHeader().setDefaultSectionSize(40)
+        self.tbl_deck_rules.setShowGrid(False)
+        self.tbl_deck_rules.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tbl_deck_rules.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl_deck_rules.horizontalHeader().setHighlightSections(False)
+        self.tbl_deck_rules.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header = self.tbl_deck_rules.horizontalHeader()
+        for col, mode in enumerate([QHeaderView.ResizeToContents, QHeaderView.Stretch, QHeaderView.ResizeToContents,
+                                    QHeaderView.ResizeToContents, QHeaderView.ResizeToContents, QHeaderView.Stretch,
+                                    QHeaderView.Fixed]):
+            header.setSectionResizeMode(col, mode)
+
+        self.lbl_rules_empty = ui.empty_state("Todavía no hay reglas. Creá una con «Nueva regla»: por ejemplo, "
+                                              "cambiar de escena cuando llega una raid.")
+        panel = ui.Panel("Reglas", "自動化ルール", grow=True)
+        panel.add(self.lbl_rules_empty)
+        panel.add(self.tbl_deck_rules, 1)
+        lay.addWidget(panel, 1)
+
+        self.refresh_rules_table()
+        return body
+
+    def refresh_rules_table(self):
+        if not hasattr(self, "tbl_deck_rules"):
+            return
+        rules = self.settings.get("deck", {}).get("rules", [])
+        self.tbl_deck_rules.setRowCount(len(rules))
+        self.tbl_deck_rules.setVisible(bool(rules))
+        self.lbl_rules_empty.setVisible(not rules)
+
+        for row, r in enumerate(rules):
+            cb_active = QCheckBox()
+            cb_active.setChecked(bool(r.get("enabled", True)))
+            cb_active.toggled.connect(lambda v, idx=row: self._toggle_rule(idx, v))
+            cb_widget = QWidget()
+            cb_layout = QHBoxLayout(cb_widget)
+            cb_layout.addWidget(cb_active)
+            cb_layout.setAlignment(Qt.AlignCenter)
+            cb_layout.setContentsMargins(0, 0, 0, 0)
+            self.tbl_deck_rules.setCellWidget(row, 0, cb_widget)
+
+            min_amount = r.get("min_amount", 1)
+            if isinstance(min_amount, (int, float)):
+                min_amount = f"{min_amount:g}"
+            self.tbl_deck_rules.setItem(row, 1, QTableWidgetItem(r.get("name", "")))
+            self.tbl_deck_rules.setItem(row, 2, QTableWidgetItem(EVENT_NAMES.get(r.get("event_type", "any"), r.get("event_type", ""))))
+            self.tbl_deck_rules.setItem(row, 3, QTableWidgetItem(PLATFORM_NAMES.get(r.get("platform", "any"), r.get("platform", ""))))
+            self.tbl_deck_rules.setItem(row, 4, QTableWidgetItem(str(min_amount)))
+
+            action_id = r.get("action_id", "")
+            action = self.deck_controller.registry.get(action_id)
+            action_desc = action.name if action else action_id
+            scene = (r.get("action_params") or {}).get("scene_name")
+            if scene:
+                action_desc += f" → {scene}"
+            if r.get("revert_delay", 0) > 0:
+                action_desc += f" (revierte a los {r.get('revert_delay'):g} s)"
+            self.tbl_deck_rules.setItem(row, 5, QTableWidgetItem(action_desc))
+
+            op_widget = QWidget()
+            op_layout = QHBoxLayout(op_widget)
+            op_layout.setContentsMargins(6, 2, 6, 2)
+            op_layout.setSpacing(4)
+            for btn in (
+                ui.button("Editar", size="small", on_click=lambda _=False, idx=row: self.edit_rule(idx)),
+                ui.button("Probar", size="small", tooltip="Probar la regla ahora",
+                          on_click=lambda _=False, idx=row: self.test_rule(idx)),
+                ui.button("Borrar", "danger", "small", on_click=lambda _=False, idx=row: self.delete_rule(idx)),
+            ):
+                op_layout.addWidget(btn)
+                btn.ensurePolished()
+            self.tbl_deck_rules.setCellWidget(row, 6, op_widget)
+            # Las columnas con widgets no se autoajustan: el ancho se fija a mano (+ relleno de la celda)
+            self.tbl_deck_rules.setColumnWidth(6, op_widget.sizeHint().width() + 14)
+
+    def _toggle_rule(self, idx, enabled):
+        rules = self.settings.get("deck", {}).get("rules", [])
+        if 0 <= idx < len(rules):
+            rules[idx]["enabled"] = enabled
+            self.schedule_settings_save()
+            self.deck_controller.rule_engine.load_from_dicts(rules)
+
+    def add_new_rule(self):
+        actions = self.deck_controller.registry.list_actions()
+        dlg = EventRuleDialog(None, actions_list=actions, known_scenes=getattr(self, "known_scenes", []), parent=self)
+        if dlg.exec() == QDialog.Accepted:
+            rules = self.settings.setdefault("deck", {}).setdefault("rules", [])
+            rules.append(dlg.rule_data)
+            self.schedule_settings_save()
+            self.deck_controller.rule_engine.load_from_dicts(rules)
+            self.refresh_rules_table()
+            self.append_deck_log(f"Regla '{dlg.rule_data.get('name')}' añadida", True)
+
+    def edit_rule(self, idx):
+        rules = self.settings.get("deck", {}).get("rules", [])
+        if 0 <= idx < len(rules):
+            actions = self.deck_controller.registry.list_actions()
+            dlg = EventRuleDialog(rules[idx], actions_list=actions, known_scenes=getattr(self, "known_scenes", []), parent=self)
+            if dlg.exec() == QDialog.Accepted:
+                rules[idx] = dlg.rule_data
+                self.schedule_settings_save()
+                self.deck_controller.rule_engine.load_from_dicts(rules)
+                self.refresh_rules_table()
+                self.append_deck_log(f"Regla '{dlg.rule_data.get('name')}' actualizada", True)
+
+    def delete_rule(self, idx):
+        rules = self.settings.get("deck", {}).get("rules", [])
+        if 0 <= idx < len(rules):
+            r_name = rules[idx].get("name", "Regla")
+            del rules[idx]
+            self.schedule_settings_save()
+            self.deck_controller.rule_engine.load_from_dicts(rules)
+            self.refresh_rules_table()
+            self.append_deck_log(f"Regla '{r_name}' eliminada", True)
+
+    def test_rule(self, idx):
+        rules = self.settings.get("deck", {}).get("rules", [])
+        if 0 <= idx < len(rules):
+            r = rules[idx]
+            test_ev = {
+                "type": r.get("event_type", "sub") if r.get("event_type") != "any" else "sub",
+                "platform": r.get("platform", "twitch") if r.get("platform") != "any" else "twitch",
+                "amount": max(1, r.get("min_amount", 1)),
+                "username": "UsuarioTest",
+            }
+            self.deck_controller.handle_stream_event(test_ev)
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

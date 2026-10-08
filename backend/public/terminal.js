@@ -419,6 +419,9 @@ function buildBadgesHTML(badges) {
     vip_twitch:        ['vip',      'VIP'],
     owner_youtube:     ['owner',    'OWN'],
     subscriber:        ['sub',      'SUB'],
+    subscriber_twitch: ['sub',      'SUB'],
+    subscriber_youtube:['sub',      'SUB'],
+    subscriber_tiktok: ['sub',      'SUB'],
   };
 
   let html = '';

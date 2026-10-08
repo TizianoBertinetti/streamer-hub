@@ -10,5 +10,35 @@
     "defaultPort": 3001,
     "publicDir": "public_videoshare",
     "obsPath": "/"
+  },
+  "alerts": {
+    "name": "Alertas",
+    "defaultPort": 3002,
+    "publicDir": "public_alerts",
+    "obsPath": "/"
+  },
+  "kickplays": {
+    "name": "Kick Plays",
+    "defaultPort": 3003,
+    "publicDir": "public_kickplays",
+    "obsPath": "/"
+  },
+  "emotes": {
+    "name": "Emotes",
+    "defaultPort": 3004,
+    "publicDir": "public_emotes",
+    "obsPath": "/"
+  },
+  "nowplaying": {
+    "name": "Ahora suena",
+    "defaultPort": 3005,
+    "publicDir": "public_nowplaying",
+    "obsPath": "/"
+  },
+  "casino": {
+    "name": "Casino",
+    "defaultPort": 3006,
+    "publicDir": "public_casino",
+    "obsPath": "/"
   }
 }

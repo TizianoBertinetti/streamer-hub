@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ahora suena de Uplifto</title>
+    <link rel="stylesheet" href="/shared/overlay.css">
+    <style>
+        html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+        body.preview { background: var(--lacquer-solid); }
+
+        #zone { position: fixed; padding: 36px; pointer-events: none; }
+        #zone.top-left     { top: 0; left: 0; }
+        #zone.top-right    { top: 0; right: 0; }
+        #zone.bottom-left  { bottom: 0; left: 0; }
+        #zone.bottom-right { bottom: 0; right: 0; }
+        #zone.top          { top: 0; left: 50%; transform: translateX(-50%); }
+        #zone.bottom       { bottom: 0; left: 50%; transform: translateX(-50%); }
+
+        /* Tira: rótulo vertical 再生中 + portada + datos del tema */
+        .np {
+            --card: var(--paper); --card-2: var(--paper-2); --card-line: var(--ink);
+            --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
+            display: none; align-items: stretch;
+            width: 460px; background: var(--card); color: var(--text);
+            border: 2px solid var(--card-line);
+            box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
+        }
+        .np.lacquer {
+            --card: var(--lacquer-solid); --card-2: #26241F; --card-line: var(--lacquer-line);
+            --text: var(--kinari); --text-2: var(--kinari-2); --text-3: #7E776C;
+        }
+        .np.show { display: flex; animation: slip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+        .np.hide { display: flex; animation: slip-out 0.45s ease forwards; }
+
+        .np .band {
+            display: flex; align-items: center; justify-content: center;
+            width: 30px; background: var(--shu); color: var(--on-shu);
+            font-family: var(--f-jp); font-size: 14px; font-weight: 700; letter-spacing: 4px;
+            writing-mode: vertical-rl;
+        }
+        .np .cover {
+            width: 96px; flex-shrink: 0; background: var(--card-2);
+            border-right: 3px double var(--card-line);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .np .cover img { width: 96px; height: 96px; object-fit: cover; display: block; }
+        .np .cover .seal { width: 52px; height: 52px; font-size: 28px; transform: rotate(-3deg); }
+        .np .cover .seal::after { inset: 4px; border-width: 1.5px; }
+        .np.no-cover .cover { display: none; }
+
+        .np .info { flex: 1; min-width: 0; padding: 9px 16px 10px 14px; }
+        .np .label { display: flex; align-items: center; gap: 8px; }
+        .np .label .tag-ink { background: var(--text); color: var(--card); }
+        .np .label .app { font-family: var(--f-ui); font-size: 12px; color: var(--text-3); }
+        .np .title {
+            margin-top: 6px; font-family: var(--f-display); font-size: 23px; line-height: 1.15;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .np .artist {
+            margin-top: 2px; font-family: var(--f-ui); font-size: 14px; color: var(--text-2);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .np .progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+        .np .bar { flex: 1; height: 4px; background: var(--card-2); border: 1px solid var(--card-line); }
+        .np .bar i { display: block; height: 100%; width: 0; background: var(--shu); }
+        .np .time { font-family: var(--f-term); font-size: 11px; color: var(--text-3); white-space: nowrap; }
+        .np.no-progress .progress, .np.no-time .progress { display: none; }
+        .np.paused .label .tag-ink::after { content: " · en pausa"; }
+
+        #hint {
+            display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
+            flex-direction: column; gap: 8px; color: var(--kinari-2); font-family: var(--f-display); font-size: 22px;
+        }
+        #hint .jp-caption { color: #7E776C; letter-spacing: 6px; }
+        body.preview.idle #hint { display: flex; }
+    </style>
+</head>
+<body class="idle">
+    <div id="hint"><span class="jp-caption">再生中</span>Ahora suena: oculto</div>
+    <div id="zone" class="bottom-left">
+        <div class="np" id="np">
+            <div class="band">再生中</div>
+            <div class="cover"><img id="cover" alt=""><span class="seal" id="cover-seal">音</span></div>
+            <div class="info">
+                <div class="label"><span class="tag-ink">Ahora suena</span><span class="app" id="app"></span></div>
+                <div class="title" id="title"></div>
+                <div class="artist" id="artist"></div>
+                <div class="progress"><div class="bar"><i id="bar"></i></div><span class="time" id="time"></span></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="nowplaying.js"></script>
+</body>
+</html>

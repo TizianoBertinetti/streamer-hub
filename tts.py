@@ -20,7 +20,10 @@ POWERSHELL_32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                              "SysWOW64", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 VENDOR_WORDS = {"microsoft", "loquendo", "ivona", "scansoft", "cereproc", "acapela", "nuance"}
-PRIVILEGED_BADGES = ("broadcaster", "moderator", "vip", "owner")
+MOD_BADGE_KEYWORDS = ("moderator", "mod", "broadcaster", "owner", "streamer")
+VIP_BADGE_KEYWORDS = ("vip",)
+SUB_BADGE_KEYWORDS = ("sub", "subscriber", "founder", "sponsor", "member")
+PRIVILEGED_BADGE_KEYWORDS = ("broadcaster", "moderator", "mod", "vip", "owner", "streamer")
 
 URL_RE = re.compile(r"(https?://\S+|www\.\S+)", re.IGNORECASE)
 KICK_EMOTE_RE = re.compile(r"\[emote:\d+:[^\]]*\]")
@@ -40,12 +43,59 @@ def short_voice_name(voice_name):
     return words[0] if words else voice_name
 
 
-def is_privileged(badges):
+def _badge_strings(badge):
+    if isinstance(badge, dict):
+        return [
+            str(badge.get("type", "")).lower(),
+            str(badge.get("badge_type", "")).lower(),
+            str(badge.get("name", "")).lower(),
+            str(badge.get("text", "")).lower(),
+        ]
+    return [str(badge).lower()]
+
+
+def is_mod(badges):
     for badge in badges or []:
-        badge_type = str(badge.get("type", "")).lower() if isinstance(badge, dict) else ""
-        if any(p in badge_type for p in PRIVILEGED_BADGES):
-            return True
+        for s in _badge_strings(badge):
+            if any(k in s for k in MOD_BADGE_KEYWORDS):
+                return True
     return False
+
+
+def is_vip(badges):
+    for badge in badges or []:
+        for s in _badge_strings(badge):
+            if any(k in s for k in VIP_BADGE_KEYWORDS):
+                return True
+    return False
+
+
+def is_sub(badges):
+    for badge in badges or []:
+        for s in _badge_strings(badge):
+            if any(k in s for k in SUB_BADGE_KEYWORDS):
+                return True
+    return False
+
+
+def is_privileged(badges):
+    """Broadcaster, owner, mod o VIP (saltean cooldown)."""
+    for badge in badges or []:
+        for s in _badge_strings(badge):
+            if any(k in s for k in PRIVILEGED_BADGE_KEYWORDS):
+                return True
+    return False
+
+
+def has_permission(permission_setting, badges):
+    perm = (permission_setting or "all").strip().lower()
+    if perm in ("all", "todos"):
+        return True
+    if perm in ("mods", "solo mods"):
+        return is_mod(badges)
+    if perm in ("subs", "subs_vips_mods", "solo subs+vips+mods", "sub_vip_mod"):
+        return is_privileged(badges) or is_sub(badges)
+    return True
 
 
 class SapiWorker(QObject):
@@ -149,6 +199,7 @@ class TtsEngine(QObject):
     queue_changed = Signal(list)     # [texto para mostrar]
     now_playing = Signal(str)        # "" cuando no habla nadie
     log = Signal(str)
+    settings_updated = Signal()
 
     def __init__(self, settings, parent=None):
         super().__init__(parent)
@@ -211,54 +262,192 @@ class TtsEngine(QObject):
     def voice_list(self):
         return [{"name": n, "arch": a} for n, a in self.voices.items()]
 
+    def is_user_blocked(self, username):
+        if not username:
+            return False
+        blocked = {u.strip().lower() for u in self.settings.get("blocked_users", []) if u.strip()}
+        return username.strip().lower() in blocked
+
     # --- Entrada desde el chat ---
     def handle_chat(self, data):
         cfg = self.settings
-        if not cfg["enabled"]:
+        if not cfg.get("enabled", True):
             return
         platform = data.get("platform", "")
         username = data.get("username", "alguien")
         message = (data.get("message") or "").strip()
+        badges = data.get("badges") or []
 
-        # Canjes de puntos de Kick con el título configurado
+        # 1. Lista negra de usuarios
+        if self.is_user_blocked(username):
+            self._log(f"🚫 Ignorado mensaje de @{username} (usuario bloqueado)")
+            return
+
+        # 2. Canjes de puntos de Kick con el título configurado
         if data.get("type") == "reward":
-            reward = cfg["kick_reward"].strip().lower()
+            reward = cfg.get("kick_reward", "").strip().lower()
             if reward and data.get("rewardTitle", "").strip().lower() == reward:
                 text = data.get("userInput") or ""
-                self._enqueue(username, platform, text, cfg["default_voice"], source="canje")
+                self._enqueue(username, platform, text, cfg.get("default_voice", ""), source="canje")
             return
 
-        if not cfg["platforms"].get(platform, True):
+        if not cfg.get("platforms", {}).get(platform, True):
             return
 
-        voice, text = self._match_command(message)
+        # 3. Comandos de moderación por chat (solo mods / streamer)
+        if self._handle_mod_command(message, username, badges):
+            return
+
+        # 4. Comando de voz personalizada (!voz)
+        if self._handle_user_voice_command(message, username, platform, badges):
+            return
+
+        # 5. Matching de comando para hablar
+        voice, text = self._match_command(message, username, platform)
         if voice is None:
             return
 
-        privileged = is_privileged(data.get("badges"))
-        if cfg["permission"] == "mods" and not privileged:
+        # 6. Permisos por rol
+        if not has_permission(cfg.get("permission", "all"), badges):
             self._log(f"🚫 @{username} no tiene permiso para usar el TTS")
             return
 
+        # 7. Cooldown (privilegiados saltean)
+        privileged = is_privileged(badges)
         key = (platform, username.lower())
         now = time.monotonic()
-        wait = cfg["cooldown"] - (now - self._last_use.get(key, -1e9))
+        cooldown_time = int(cfg.get("cooldown", 0))
+        wait = cooldown_time - (now - self._last_use.get(key, -1e9))
         if wait > 0 and not privileged:
             self._log(f"⏱️ @{username} en cooldown ({int(wait)}s restantes)")
             return
         if self._enqueue(username, platform, text, voice):
             self._last_use[key] = now
 
-    def _match_command(self, message):
+    def _handle_mod_command(self, message, username, badges):
+        prefix = (self.settings.get("mod_prefix") or "!tts").strip().lower()
+        msg_lower = message.strip().lower()
+
+        cmd_skip = f"{prefix}skip"
+        cmd_clear = f"{prefix}clear"
+        cmd_pause = f"{prefix}pause"
+        cmd_resume = f"{prefix}resume"
+
+        matched_action = None
+        if msg_lower == cmd_skip or msg_lower.startswith(f"{cmd_skip} "):
+            matched_action = "skip"
+        elif msg_lower == cmd_clear or msg_lower.startswith(f"{cmd_clear} "):
+            matched_action = "clear"
+        elif msg_lower == cmd_pause or msg_lower.startswith(f"{cmd_pause} "):
+            matched_action = "pause"
+        elif msg_lower == cmd_resume or msg_lower.startswith(f"{cmd_resume} "):
+            matched_action = "resume"
+
+        if not matched_action:
+            return False
+
+        if not is_mod(badges):
+            self._log(f"🚫 @{username} intentó usar comando de moderación sin permisos")
+            return True
+
+        if matched_action == "skip":
+            self.skip()
+            self._log(f"⏭️ @{username} omitió el mensaje actual vía chat")
+        elif matched_action == "clear":
+            self.clear()
+            self._log(f"🧹 @{username} vació la cola vía chat")
+        elif matched_action == "pause":
+            self.set_paused(True)
+            self._log(f"⏸️ @{username} pausó el TTS vía chat")
+        elif matched_action == "resume":
+            self.set_paused(False)
+            self._log(f"▶️ @{username} reanudó el TTS vía chat")
+
+        return True
+
+    def _handle_user_voice_command(self, message, username, platform, badges):
+        msg_lower = message.strip().lower()
+        if msg_lower != "!voz" and not msg_lower.startswith("!voz "):
+            return False
+
+        if not has_permission(self.settings.get("permission", "all"), badges):
+            self._log(f"🚫 @{username} no tiene permiso para usar el TTS")
+            return True
+
+        enabled_voices = [
+            name for name in self.voices
+            if self.settings.get("voices", {}).get(name, {}).get("enabled", True)
+        ]
+        enabled_voices.sort(key=lambda n: short_voice_name(n).lower())
+
+        arg = message.strip()[4:].strip()
+
+        # "!voz" sin argumentos -> listar voces con número
+        if not arg:
+            if not enabled_voices:
+                self._log(f"🗣️ @{username}: no hay voces habilitadas")
+            else:
+                lista = ", ".join(f"{i+1}. {short_voice_name(n)}" for i, n in enumerate(enabled_voices))
+                self._log(f"🗣️ @{username} voces disponibles: {lista}")
+            return True
+
+        # "!voz reset" -> restablecer preferencia
+        if arg.lower() == "reset":
+            key = f"{platform.lower()}:{username.lower()}"
+            user_voices = self.settings.setdefault("user_voices", {})
+            if key in user_voices:
+                del user_voices[key]
+                self.settings_updated.emit()
+                self._log(f"🔄 @{username} restableció su voz a la predeterminada")
+            else:
+                self._log(f"ℹ️ @{username} no tenía voz preferida configurada")
+            return True
+
+        # "!voz <n|nombre parcial>"
+        selected = None
+        if arg.isdigit():
+            idx = int(arg) - 1
+            if 0 <= idx < len(enabled_voices):
+                selected = enabled_voices[idx]
+        else:
+            arg_lower = arg.lower()
+            for v in enabled_voices:
+                if arg_lower == short_voice_name(v).lower() or arg_lower == v.lower():
+                    selected = v
+                    break
+            if not selected:
+                for v in enabled_voices:
+                    if arg_lower in short_voice_name(v).lower() or arg_lower in v.lower():
+                        selected = v
+                        break
+
+        if selected:
+            key = f"{platform.lower()}:{username.lower()}"
+            self.settings.setdefault("user_voices", {})[key] = selected
+            self.settings_updated.emit()
+            self._log(f"🎤 @{username} fijó su voz preferida a {short_voice_name(selected)}")
+        else:
+            self._log(f"⚠️ @{username}: voz '{arg}' no encontrada o deshabilitada")
+
+        return True
+
+    def _match_command(self, message, username="", platform=""):
         lower = message.lower()
-        for name, vcfg in self.settings["voices"].items():
+        for name, vcfg in self.settings.get("voices", {}).items():
             cmd = vcfg.get("command", "").strip().lower()
             if vcfg.get("enabled") and name in self.voices and cmd and \
                     (lower == cmd or lower.startswith(cmd + " ")):
                 return name, message[len(cmd):].strip()
-        cmd = self.settings["default_command"].strip().lower()
+        cmd = self.settings.get("default_command", "!tts").strip().lower()
         if cmd and (lower == cmd or lower.startswith(cmd + " ")):
-            return self.settings["default_voice"], message[len(cmd):].strip()
+            text = message[len(cmd):].strip()
+            if username and platform:
+                key = f"{platform.lower()}:{username.lower()}"
+                user_v = self.settings.get("user_voices", {}).get(key)
+                if user_v and user_v in self.voices and \
+                        self.settings.get("voices", {}).get(user_v, {}).get("enabled", True):
+                    return user_v, text
+            return self.settings.get("default_voice", ""), text
         return None, None
 
     def clean_text(self, text):
@@ -266,15 +455,24 @@ class TtsEngine(QObject):
         text = KICK_EMOTE_RE.sub(" ", text)
         text = URL_RE.sub(" link ", text)
         text = REPEAT_RE.sub(r"\1\1\1", text)
+
+        # Diccionario de pronunciación (palabra completa)
+        replacements = self.settings.get("replacements", {})
+        if isinstance(replacements, dict):
+            for orig, repl in replacements.items():
+                orig_clean = orig.strip()
+                if orig_clean:
+                    text = re.sub(rf"\b{re.escape(orig_clean)}\b", repl, text, flags=re.IGNORECASE)
+
         text = SPACES_RE.sub(" ", text).strip()
         lower = text.lower()
-        for word in self.settings["banned_words"]:
+        for word in self.settings.get("banned_words", []):
             word = word.strip().lower()
             if word and re.search(rf"\b{re.escape(word)}\b", lower):
                 return None, "palabra prohibida"
         if not text:
             return None, "mensaje vacío"
-        max_len = int(self.settings["max_length"])
+        max_len = int(self.settings.get("max_length", 200))
         if max_len > 0 and len(text) > max_len:
             text = text[:max_len].rsplit(" ", 1)[0] or text[:max_len]
         return text, None
@@ -284,17 +482,60 @@ class TtsEngine(QObject):
         if text is None:
             self._log(f"🧹 Filtrado mensaje de @{username} ({reason})")
             return False
-        if len(self.queue) >= int(self.settings["max_queue"]):
+        if len(self.queue) >= int(self.settings.get("max_queue", 20)):
             self._log(f"📛 Cola llena, descartado mensaje de @{username}")
             return False
+
+        # Límite por usuario en cola
+        max_user = int(self.settings.get("max_per_user", 2))
+        if max_user > 0 and username:
+            user_count = sum(1 for item in self.queue if (item.get("user") or "").lower() == username.lower())
+            if user_count >= max_user:
+                self._log(f"📛 Límite de mensajes en cola alcanzado para @{username} ({user_count}/{max_user})")
+                return False
+
         if voice not in self.voices:
-            voice = self.settings["default_voice"]
+            voice = self.settings.get("default_voice", "")
         self.queue.append({"user": username, "platform": platform, "text": text,
                            "voice": voice, "source": source})
         self._log(f"➕ @{username} ({source}, {short_voice_name(voice)}): {text}")
         self._emit_queue()
         self._pump()
         return True
+
+    def handle_alert(self, data):
+        cfg = self.settings
+        if not cfg.get("enabled", True) or not cfg.get("read_alerts", False):
+            return
+
+        platform = (data.get("platform") or "").lower()
+        if platform and not cfg.get("platforms", {}).get(platform, True):
+            return
+
+        username = (data.get("username") or "Alguien").strip()
+        if self.is_user_blocked(username):
+            return
+
+        event_type = (data.get("type") or "other").strip().lower()
+        amount = data.get("amount", 1)
+        title = (data.get("title") or "").strip()
+
+        templates = cfg.get("alert_templates", {})
+        tmpl = templates.get(event_type) or templates.get("other") or "{user} envió una alerta en {platform}"
+
+        plat_display = platform.capitalize() if platform else ""
+        try:
+            text = tmpl.format(
+                user=username,
+                amount=amount,
+                platform=plat_display,
+                title=title,
+            )
+        except Exception:
+            text = f"{username} envió una alerta en {plat_display}"
+
+        voice = cfg.get("default_voice", "")
+        self._enqueue(username, platform, text, voice, source="alerta")
 
     def speak_test(self, voice, text):
         """Prueba desde el dashboard: va primera en la cola y sin filtros de chat."""
@@ -333,12 +574,12 @@ class TtsEngine(QObject):
             return  # se reintenta cuando el worker avise "ready"
         self.queue.pop(0)
         self.current = item
-        vcfg = self.settings["voices"].get(item["voice"], {})
+        vcfg = self.settings.get("voices", {}).get(item["voice"], {})
         spoken = item["text"]
-        if self.settings["read_username"] and item["user"]:
+        if self.settings.get("read_username", True) and item["user"] and item.get("source") != "alerta":
             spoken = f"{item['user']} dice: {spoken}"
         worker.speak(item["voice"], spoken, vcfg.get("volume", 100), vcfg.get("rate", 0),
-                     self.settings["output"])
+                     self.settings.get("output", ""))
         self.now_playing.emit(self._describe(item))
         self._emit_queue()
 
