@@ -1,26 +1,23 @@
 @echo off
-title Instalador MultiChat de Uplifto
+title Instalador de Streamer Hub
 color 0B
 
 echo =======================================================
-echo          INSTALADOR MULTICHAT DE UPLIFTO 🦭
+echo              INSTALADOR DE STREAMER HUB
 echo =======================================================
 echo.
-echo Hola! Este instalador va a descargar las dependencias
-echo necesarias para que el chat funcione en tu computadora.
-echo.
-echo Asegurate de tener Node.js instalado antes de continuar.
-echo (Si no lo tienes, descargalo en nodejs.org)
+echo Instala lo que necesita el servidor local (Node.js).
+echo Hace falta tener Node.js instalado (nodejs.org).
 echo.
 pause
 
 echo.
-echo Instalando dependencias (esto puede tardar un minuto)...
+echo Instalando dependencias (puede tardar un minuto)...
 cmd /c "npm install"
 
 echo.
 echo =======================================================
-echo INSTALACION COMPLETADA!
-echo Ya puedes cerrar esta ventana y usar 1_Iniciar_Chat.bat
+echo Listo. Para usarlo, abri la app: streamer_hub.pyw
+echo (las dependencias de Python van con: py -m pip install -r requirements.txt)
 echo =======================================================
 pause

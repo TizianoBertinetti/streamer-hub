@@ -5,6 +5,7 @@ const { TikTokLiveConnection } = require('tiktok-live-connector');
 const tmi = require('tmi.js');
 const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
+const { createKickEvents } = require('./kick_events');
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
@@ -195,7 +196,6 @@ for (const toolApp of Object.values(toolApps)) {
 
 // Rutas de la API
 app.get('/api/config', (req, res) => res.json(config));
-app.get('/config.json', (req, res) => res.json(config));
 app.get('/api/status', (req, res) => res.json(platformStatus));
 
 app.post('/api/config', (req, res) => {
@@ -274,12 +274,34 @@ async function connectKick() {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
         });
         const chatroomId = res.data.chatroom.id;
+        const channelId = res.data.id;
 
         const pusher = new Pusher('32cbd69e4b950bf97679', { cluster: 'us2', forceTLS: true });
         activeConnections.kick = pusher;
 
         const channel = pusher.subscribe(`chatrooms.${chatroomId}.v2`);
         const rewardChannel = pusher.subscribe(`chatroom_${chatroomId}`); 
+        // Follows y KICKs llegan por el canal del canal (no del chat)
+        if (channelId) {
+            pusher.subscribe(`channel.${channelId}`);
+            pusher.subscribe(`channel_${channelId}`);
+        }
+
+        // Subs, regalos, raids, follows y KICKs -> alertas (ver kick_events.js)
+        const kickEvents = createKickEvents();
+        const unknownLogged = new Set();
+        pusher.bind_global((eventName, data) => {
+            if (activeConnections.kick !== pusher) return;
+            try {
+                kickEvents.toAlerts(eventName, data).forEach(({ ev, chat }) => emitAlert(ev, { chat }));
+            } catch (e) {
+                console.error(`[Kick] No se pudo leer el evento ${eventName}:`, e.message);
+            }
+            if (kickEvents.unknown(eventName) && !unknownLogged.has(eventName)) {
+                unknownLogged.add(eventName);
+                console.log(`[Kick] Evento sin manejar: ${eventName} ${JSON.stringify(data).slice(0, 300)}`);
+            }
+        });
         
         channel.bind('pusher:subscription_succeeded', () => {
             platformStatus.kick = true;
@@ -624,19 +646,8 @@ function onSocketConnection(socket) {
     if (casinoState) socket.emit('casino_state', casinoState);
     if (chaosState) socket.emit('chaos_state', chaosState);
 
-    // Ping/pong para medir latencia real desde el terminal v2.0
-    socket.on('ping_req', () => {
-        socket.emit('pong_ack');
-    });
-
-    // Alertas: consulta y actualización en caliente de ajustes
-    socket.on('get_alerts_config', () => {
-        socket.emit('alerts_config', getAlertsConfig());
-    });
+    // Alertas: la app manda los ajustes nuevos y el overlay los aplica en caliente
     socket.on('update_alerts_config', (newConfig) => {
-        io.emit('alerts_config', newConfig || getAlertsConfig());
-    });
-    socket.on('alerts_config_update', (newConfig) => {
         io.emit('alerts_config', newConfig || getAlertsConfig());
     });
 
@@ -766,15 +777,16 @@ for (const [toolId, tool] of Object.entries(TOOLS)) {
 
     server.on('error', (err) => {
         if (err.code === 'EADDRINUSE') {
-            console.error(`[Sistema] El puerto ${port} (${tool.name}) ya está en uso. ¿Hay otro MultiChat abierto (por ejemplo 1_Iniciar_Chat.bat) u otro programa usando ese puerto? Podés cambiarlo en Settings.`);
+            console.error(`[Sistema] El puerto ${port} (${tool.name}) ya está en uso. ¿Hay otra copia de la app abierta u otro programa usando ese puerto? Podés cambiarlo en Settings.`);
         } else {
             console.error(`[Sistema] Error del servidor de ${tool.name}:`, err.message);
         }
         process.exit(1);
     });
 
-    server.listen(port, () => {
-        console.log(`[Sistema] ${tool.name} en http://localhost:${port}`);
+    // Solo la PC del streamer: nadie más de la red puede abrir el panel ni mandar eventos
+    server.listen(port, '127.0.0.1', () => {
+        console.log(`[Sistema] ${tool.name} en http://127.0.0.1:${port}`);
         listening++;
         if (listening === Object.keys(TOOLS).length) {
             // La app de escritorio espera esta línea para marcar el servidor como activo

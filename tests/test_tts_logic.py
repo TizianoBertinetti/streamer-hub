@@ -1,14 +1,14 @@
 import os
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PySide6.QtCore import QCoreApplication
 app = QCoreApplication.instance() or QCoreApplication([])
 
-from hub_settings import DEFAULTS, load_settings
-from tts import TtsEngine, is_mod, is_vip, is_sub, is_privileged, has_permission
+from hub_settings import DEFAULTS
+from tts import TtsEngine, has_permission
 
 
 class TestTtsLogic(unittest.TestCase):

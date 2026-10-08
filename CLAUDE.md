@@ -22,7 +22,7 @@ configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
    Para el estilo, cargar `/shared/overlay.css` (`backend/public_shared/`, servido en todos los
    puertos): colores, fuentes, sello (`.seal`) y animaciones, iguales a los de la app.
 3. **Links en la app:** usar `obs_url("<id>")` / `tool_url("<id>", "/ruta")`, nunca
-   `localhost:3000` fijo. Para mostrar su link para OBS, `self.obs_link("<id>")`: devuelve
+   `localhost:3000` fijo (las URLs usan `127.0.0.1`: el servidor escucha solo ahí). Para mostrar su link para OBS, `self.obs_link("<id>")`: devuelve
    un campo con botón Copiar que se actualiza solo al cambiar el puerto (también aparece
    en *Inicio → Fuentes para OBS*, que recorre `tools.json`).
 4. **Eventos de Socket.IO:** registrarlos en `onSocketConnection` de server.js y

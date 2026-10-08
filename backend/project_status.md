@@ -6,7 +6,9 @@
 - `streamer_hub.pyw` — app de escritorio (PySide6). Panel de control: lanza y vigila el
   servidor Node, se conecta por Socket.IO y maneja VideoShare y TTS.
 - `backend/server.js` — servidor Node: une los chats de Kick, TikTok, Twitch y YouTube y
-  los emite por Socket.IO. Sirve las fuentes de navegador para OBS en `backend/public/`.
+  los emite por Socket.IO. Sirve las fuentes de navegador para OBS (`backend/public*/`). Escucha
+  solo en `127.0.0.1` (nadie de la red puede usarlo). Los eventos de Kick que no son chat
+  (subs, regalos, raids, follows, KICKs) los traduce `backend/kick_events.js`.
 - `tts.py` + `tts_worker.ps1` — TTS con voces SAPI de Windows (64 y 32 bits).
 - `videoshare.py` — cola de videos pedidos por chat (datos del video, límites por tipo, votos para saltar); se reproducen en `public_videoshare/`.
 - `backend/tools.json` — herramientas con fuente de navegador; cada una tiene su puerto
@@ -36,18 +38,20 @@
   paletas clara/oscura, fuentes, hoja de estilos y componentes. Reglas en `CLAUDE.md`.
 
 ## Fuentes para OBS (puertos por defecto)
-- `http://localhost:3000/` — MultiChat (chat unificado).
-- `http://localhost:3001/` — reproductor de VideoShare.
-- `http://localhost:3002/` — overlay de Alertas (cola de eventos en pantalla).
-- `http://localhost:3003/` — Kick Plays (comandos ejecutados y votación de la democracia).
-- `http://localhost:3004/` — Emotes (combos y lluvia de emotes; pantalla completa).
-- `http://localhost:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
-- `http://localhost:3006/` — Casino (mesa chica en una esquina; pantalla completa).
-- `http://localhost:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
+Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` porque en Windows
+`localhost` prueba primero IPv6 y tarda unos 2 s en caer a IPv4.
+- `http://127.0.0.1:3000/` — MultiChat (chat unificado).
+- `http://127.0.0.1:3001/` — reproductor de VideoShare.
+- `http://127.0.0.1:3002/` — overlay de Alertas (cola de eventos en pantalla).
+- `http://127.0.0.1:3003/` — Kick Plays (comandos ejecutados y votación de la democracia).
+- `http://127.0.0.1:3004/` — Emotes (combos y lluvia de emotes; pantalla completa).
+- `http://127.0.0.1:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
+- `http://127.0.0.1:3006/` — Casino (mesa chica en una esquina; pantalla completa).
+- `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
-- El servidor arranca con la app, logs visibles en el dashboard, limpieza de servidores huérfanos.
+- El servidor arranca con la app, logs visibles en MultiChat → Panel (consola del servidor), limpieza de servidores huérfanos.
 - TTS: comandos por voz, canjes de Kick, roles (todos / subs+vips+mods / mods), lista negra de usuarios, voz personal por usuario (!voz), comandos de moderación por chat (!ttsskip, !ttsclear, !ttspause, !ttsresume), lectura de alertas (stream_event), diccionario de pronunciación (replacements), límite por usuario en cola, cooldown, filtros, cola con omitir/pausa.
 - VideoShare: YouTube/Shorts/TikTok (incluye links cortos), anti-spam, auto-avance en OBS.
 - Un puerto local por herramienta, configurable desde Settings.
@@ -61,6 +65,7 @@
 - Sección Juegos (8/10/2026): Chaos Mod de GTA SA integrado (rondas de votación, votos de las 4 plataformas o del mod, fuego rápido por canje, lista de efectos con búsqueda y lanzamiento manual, revisión del .toml del mod) y Kick Plays (anarquía/democracia, presets GTA SA / mGBA / WASD, protección por ventana activa, overlay). Acciones nuevas en el Control Deck: Kick Plays on/off, Chaos iniciar/detener y fuego rápido.
 - Chaos Mod, reglas (8/10/2026): duración según la gravedad del efecto (suave 60 s, normal 45, fuerte 30, extremo 20), frecuencia común/raro/muy raro, efectos que no se repiten por 4 rondas, ganador por mayoría o proporcional, metaefectos (votos ocultos, gana el menos votado, doble caos, votación relámpago, triple caos) y subs/donaciones/raids que lanzan efectos o el fuego rápido. Pestaña nueva *Reglas*; *Efectos* pasa a tabla con gravedad, duración y frecuencia editables.
 - Chaos Mod, pantalla (8/10/2026): overlay de OBS propio (puerto 3007, barra centrada como el mod original: opciones numeradas con sello de gravedad 軽中重極 / 変 para metaefectos, votos, tiempo, reglas de la ronda y aviso de cada efecto lanzado); interruptor para dibujar o no la votación en el juego (sin descripción el mod no la dibuja; con votos ocultos manda -1 y el mod muestra «?%»); opciones numeradas «1. Efecto» en el juego y gravedad en el subtexto. Pestaña *Pantalla* con el archivo del mod: ChatroomId (con el del canal que encontró el MultiChat, `platform_status.kickChatroomId`) y opciones de dibujo del .toml (barra de arriba, votación arriba, arcoíris).
+- Limpieza (8/10/2026): se quitaron el panel y la terminal del navegador (`dashboard.html`, `terminal.html`, que repetían la app), los .bat viejos del MultiChat suelto, scripts de prueba de Kick, HANDOFF.md y lo que quedó de empaquetar con pkg (a `_archive/limpieza_20261008/`). OBS ahora se reconecta solo (el reintento se agenda en el hilo de la interfaz) y nota si OBS se cierra en medio del stream; el servidor escucha solo en 127.0.0.1.
 
 - VideoShare (8/10/2026): antes de encolar busca título y duración (YouTube desde la página del video, sin API key; TikTok por oEmbed) y clasifica en cortos / música / videos; cada tipo se reproduce entero o recortado (el corte lo hace el reproductor, con bajada de volumen). Duración máxima, rechazo de directos y de videos no embebibles, `?t=` respetado, quién puede pedir, cooldown, pausa entre videos, `!skip` por votos (mods al instante, el que pidió el suyo), usuarios y palabras bloqueadas, rótulo con título (siempre / al empezar / nunca), volumen, pausa, ordenar y vaciar la cola, agregar a mano. Pestaña nueva VideoShare → Configuración; acción del Deck "Pausar / Reanudar".
 
@@ -86,8 +91,4 @@
 ## 🐛 Pendiente / ideas
 - Kick y YouTube (eventos):
   - YouTube emite Super Chat/Stickers y Membresías mediante `youtube-chat`; follows/subscriptores comunes y raids no son expuestos por el live chat.
-  - Kick no expone eventos de follow/sub/raid en su canal público de Pusher (`chatrooms.<id>.v2`) sin autenticación privada/OAuth del streamer.
-- OBS no se reconecta solo tras un intento fallido: `OBSWorker` (`deck_ui.py`) agenda el
-  reintento con `QTimer.singleShot` desde un hilo de Python sin event loop, y nunca se dispara.
-- Decidir si se mantienen `dashboard.html` y `terminal.html` (duplican la app).
-- El servidor escucha en todas las interfaces; evaluar limitarlo a 127.0.0.1.
+  - Kick (8/10/2026): subs, resubs, subs regaladas, raids/hosts, follows y KICKs se leen del Pusher público (`chatrooms.<id>.v2`, `channel.<id>`, `channel_<id>`) en `backend/kick_events.js`. Kick no los documenta: nombres y campos salen de librerías de la comunidad y falta confirmarlos en un stream real. Los eventos que no se reconocen se anotan en el registro del servidor como «[Kick] Evento sin manejar»; `backend/tools/kick-spy.js` muestra todo lo que llega.

@@ -22,7 +22,7 @@ from PySide6.QtWebEngineCore import QWebEngineSettings
 from hub_settings import load_settings, save_settings
 from tts import TtsEngine, short_voice_name
 from videoshare import VideoShareManager
-from deck import DeckController, OBSController, GlobalHotKeyManager, EventRule, DeckAction, ActionResult
+from deck import DeckController, OBSController, GlobalHotKeyManager, DeckAction, ActionResult
 from deck_ui import WinHotKeyFilter, OBSWorker, DeckButtonWidget, DeckButtonDialog, EventRuleDialog
 from ui_theme import JP, theme
 from chaos import ChaosEngine
@@ -74,18 +74,23 @@ def read_ports():
 PORTS = read_ports()
 
 def tool_url(tool_id, path=""):
-    return f"http://localhost:{PORTS[tool_id]}{path}"
+    # 127.0.0.1 y no "localhost": el servidor solo escucha en IPv4 local, y en Windows
+    # "localhost" prueba primero ::1 (rechazado) y tarda en caer a IPv4
+    return f"http://127.0.0.1:{PORTS[tool_id]}{path}"
 
 def obs_url(tool_id):
     return tool_url(tool_id, TOOLS[tool_id]["obsPath"])
 
 def port_is_free(port):
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind(("", port))
-            return True
-        except OSError:
-            return False
+    # En Windows otro programa puede ocupar el puerto en todas las interfaces o solo en la
+    # local: hay que probar las dos
+    for host in ("127.0.0.1", ""):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((host, port))
+            except OSError:
+                return False
+    return True
 
 PLATFORMS = [
     ("kick", "Kick", "assets/kick.ico"),
@@ -2111,7 +2116,7 @@ class StreamerHub(QMainWindow):
             widget.update_view(state)
 
     def on_deck_button_clicked(self, button_id):
-        res = self.deck_controller.execute_button(button_id)
+        self.deck_controller.execute_button(button_id)
         self.update_deck_grid_states()
 
     def on_deck_button_configure(self, button_id):

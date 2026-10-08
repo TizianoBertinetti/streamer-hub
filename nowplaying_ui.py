@@ -21,12 +21,10 @@ from PySide6.QtWidgets import (
     QListWidget,
     QSpinBox,
     QVBoxLayout,
-    QWidget,
 )
 
 import ui_kit as ui
 from media import app_name, pick_session
-from ui_theme import theme
 
 POSITIONS = (("bottom-left", "Abajo a la izquierda"), ("bottom-right", "Abajo a la derecha"),
              ("top-left", "Arriba a la izquierda"), ("top-right", "Arriba a la derecha"),

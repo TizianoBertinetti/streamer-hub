@@ -21,7 +21,9 @@ pusher.connection.bind('connected', () => {
 const channelsToSpy = [
     `chatrooms.${chatroomId}.v2`,
     `chatrooms.${chatroomId}`,
+    `chatroom_${chatroomId}`,
     `channel.${channelId}`,
+    `channel_${channelId}`,
     `channel.${userId}`,
     `user.${userId}`
 ];

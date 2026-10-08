@@ -416,6 +416,18 @@ class OBSController:
             self._client = None
             self.is_connected = False
 
+    def ping(self) -> bool:
+        """True si OBS sigue respondiendo (para notar que se cerró en medio del stream)."""
+        with self._lock:
+            if not self.is_connected or not self._client:
+                return False
+            try:
+                self._client.get_version()
+                return True
+            except Exception as e:
+                self.last_error = str(e)
+                return False
+
     def get_scenes(self) -> List[str]:
         with self._lock:
             if not self.is_connected or not self._client:
