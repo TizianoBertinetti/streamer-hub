@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QStackedWidget, QFrame, QButtonGroup,
     QGridLayout, QCheckBox, QListWidget, QListWidgetItem, QSlider,
     QPlainTextEdit, QComboBox, QSpinBox, QStatusBar,
-    QTableWidget, QTableWidgetItem, QHeaderView, QDialog, QAbstractItemView
+    QTableWidget, QTableWidgetItem, QHeaderView, QDialog, QAbstractItemView,
+    QFileDialog, QMessageBox
 )
 from PySide6.QtCore import Qt, QTimer, QProcess, Signal, QObject, QThread, QUrl
 from PySide6.QtGui import QColor, QPixmap
@@ -35,6 +36,7 @@ from nowplaying_ui import NowPlayingUI
 from casino import CasinoEngine
 from casino_ui import CasinoUI
 from alerts_ui import AlertsUI, sample_event
+from backup import export_backup, import_backup, read_backup
 import ui_kit as ui
 
 # --- RUTAS AL PROYECTO BACKEND ---
@@ -497,7 +499,9 @@ class StreamerHub(QMainWindow):
         self._settings_save_timer.start()
 
     def closeEvent(self, event):
-        save_settings(self.settings)
+        # Tras importar una copia no se guardan los ajustes en memoria: pisarían los importados
+        if not getattr(self, "_settings_imported", False):
+            save_settings(self.settings)
         if hasattr(self, 'deck_controller'):
             self.deck_controller.shutdown()
         if hasattr(self, 'native_hotkey_filter'):
@@ -743,7 +747,7 @@ class StreamerHub(QMainWindow):
              [("Panel", self.nowplaying_ui.create_page), ("Vista previa", self.nowplaying_ui.create_preview_page),
               ("Información", self.nowplaying_ui.create_info_page)], None),
             ("settings", "09", "Ajustes", "Ajustes",
-             "Perfil de Kick, puertos locales y apariencia.",
+             "Perfil de Kick, apariencia, copia de seguridad y puertos locales.",
              None, self.create_settings_page),
         ]
         self.tool_numbers = {key: (number, title, nav_text) for key, number, title, nav_text, *_ in tools}
@@ -925,7 +929,7 @@ class StreamerHub(QMainWindow):
             ("games", "Chaos Mod de GTA SA, Kick Plays y casino: el chat juega.", "chaos.game"),
             ("emotes", "Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
             ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
-            ("settings", "Perfil de Kick, puertos locales y apariencia.", None),
+            ("settings", "Perfil de Kick, apariencia, copia de seguridad y puertos locales.", None),
         ]
         for i, (key, desc, badge_key) in enumerate(entries):
             number, title, _nav = self.tool_numbers[key]
@@ -1962,8 +1966,62 @@ class StreamerHub(QMainWindow):
         appearance.add(ui.label("Claro: papel y tinta. Oscuro: laca negra y bermellón.", "muted", wrap=True))
         appearance.add(ui.inline(ui.field_label("Tema"), self.theme_selector()))
 
-        lay.addLayout(ui.columns([profile, appearance], [self.create_ports_window()], stretches=[2, 3]))
+        backup = ui.Panel("Copia de seguridad", "バックアップ")
+        backup.add(ui.label("Guarda en un .zip tus ajustes de todas las herramientas, los usuarios de cada "
+                            "plataforma, los emotes de 7TV y los sonidos e imágenes propios de las alertas. "
+                            "Sirve para no perderlos o para pasarlos a otra PC.", "muted", wrap=True))
+        backup.add(ui.button_row(
+            ui.button("Exportar…", "primary", on_click=self.export_settings_backup),
+            ui.button("Importar…", on_click=self.import_settings_backup),
+        ))
+        self.lbl_backup_status = ui.status_text()
+        backup.add(self.lbl_backup_status)
+        backup.add(ui.note("La copia incluye la contraseña de OBS si la cargaste: guardala en un lugar "
+                           "privado. Al importar, lo que había antes queda en _archive."))
+
+        lay.addLayout(ui.columns([profile, appearance, backup], [self.create_ports_window()], stretches=[2, 3]))
         return body
+
+    def export_settings_backup(self):
+        name = f"streamer-hub-ajustes-{time.strftime('%Y%m%d')}.zip"
+        path, _ = QFileDialog.getSaveFileName(self, "Exportar ajustes", os.path.join(os.path.expanduser("~"), name),
+                                              "Copia de Streamer Hub (*.zip)")
+        if not path:
+            return
+        try:
+            files = export_backup(path, BASE_DIR, settings=self.settings)
+        except OSError as e:
+            ui.set_status_text(self.lbl_backup_status, "error", f"× No se pudo guardar la copia: {e}")
+            return
+        ui.set_status_text(self.lbl_backup_status, "ok",
+                           f"○ Copia guardada ({len(files)} archivos): {os.path.basename(path)}")
+
+    def import_settings_backup(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Importar ajustes", os.path.expanduser("~"),
+                                              "Copia de Streamer Hub (*.zip)")
+        if not path:
+            return
+        try:
+            manifest = read_backup(path)
+        except ValueError as e:
+            ui.set_status_text(self.lbl_backup_status, "error", f"× {e}")
+            return
+        answer = QMessageBox.question(
+            self, "Importar ajustes",
+            f"Se van a reemplazar tus ajustes por los de la copia del {manifest.get('created', '?')} "
+            f"({len(manifest['files'])} archivos).\n\nLo que tenés ahora queda guardado en la carpeta "
+            "_archive. La app se va a cerrar para aplicarlos: después abrila de nuevo.")
+        if answer != QMessageBox.Yes:
+            return
+        self._settings_save_timer.stop()
+        try:
+            import_backup(path, BASE_DIR)
+        except (OSError, ValueError) as e:
+            ui.set_status_text(self.lbl_backup_status, "error", f"× No se pudo importar: {e}")
+            return
+        self._settings_imported = True
+        QMessageBox.information(self, "Ajustes importados", "Listo. Abrí la app de nuevo para usarlos.")
+        self.close()
 
     def create_ports_window(self):
         """Un puerto por herramienta con fuente de navegador (las de backend/tools.json)."""

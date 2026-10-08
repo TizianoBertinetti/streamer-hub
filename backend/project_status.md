@@ -14,7 +14,10 @@
 - `backend/tools.json` — herramientas con fuente de navegador; cada una tiene su puerto
   (editable en Ajustes → Puertos locales, guardado en `config.json` → `ports`).
   Checklist para sumar herramientas nuevas: `CLAUDE.md`.
-- `hub_settings.py` — ajustes de la app en `hub_settings.json` (no versionado).
+- `hub_settings.py` — ajustes de la app en `hub_settings.json` (no versionado). `backup.py` los
+  exporta e importa en un .zip junto con `config.json`, `emotes_cache.json` y los archivos propios de
+  las alertas (Ajustes → Copia de seguridad).
+- Repo privado: https://github.com/TizianoBertinetti/streamer-hub (rama `master`).
 - `deck.py` + `deck_ui.py` — Control Deck estilo Stream Deck: hotkeys globales de Windows (ctypes + RegisterHotKey), cliente obs-websocket v5 (`obsws-python`), pánico/silenciar todo con memoria, automatizaciones por eventos de stream; las teclas se dibujan como las de un equipo.
 - `chaos.py` — Chaos Mod de GTA SA: servidor WebSocket (QtWebSockets, `127.0.0.1:42069`) al que
   se conecta el mod `TrilogyChaosMod.SA.asi` (proyecto en `E:\Nuevos Proyectos\Grand Theft Auto San
