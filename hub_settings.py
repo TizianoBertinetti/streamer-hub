@@ -34,6 +34,7 @@ DEFAULTS = {
             "resub": "{user} renovó su suscripción por {amount} meses en {platform}",
             "gift": "{user} regaló {amount} suscripciones en {platform}",
             "bits": "{user} envió {amount} bits en {platform}",
+            "donation": "{user} donó {amount} en {platform}. {message}",
             "raid": "{user} hizo una raid con {amount} espectadores",
             "other": "{user} envió una alerta en {platform}",
         },
@@ -90,6 +91,7 @@ DEFAULTS = {
             "resub": True,
             "gift": True,
             "bits": True,
+            "donation": True,
             "raid": True,
             "other": True,
         },
@@ -103,12 +105,21 @@ DEFAULTS = {
         "style": "washi",       # "washi" (papel) | "urushi" (laca negra)
         "position": "top",      # "top" | "center" | "bottom"
         "signature": "",        # firma del canal en el pie de cada alerta
-        "texts": {              # mensaje propio por tipo ({user} {amount} {platform}); vacío = el del evento
-            "follow": "", "sub": "", "resub": "", "gift": "", "bits": "", "raid": "", "other": "",
+        "scale": 100,           # tamaño de la tarjeta (%)
+        "animation": "stamp",   # "stamp" (se sella) | "fade" (aparece) | "slide" (entra de costado)
+        "show_message": True,   # mostrar lo que escribió el usuario (resub, bits, Super Chat)
+        "show_footer": True,    # pie con la firma y la hora
+        # Por tipo de evento. Tipos: follow, sub, resub, gift, bits, donation, raid, other
+        "texts": {},            # mensaje propio ({user} {amount} {platform} {message}); vacío = el del evento
+        "seals": {              # carácter del sello (hanko)
+            "follow": "縁", "sub": "祝", "resub": "継", "gift": "贈", "bits": "銭", "donation": "投",
+            "raid": "援", "other": "報",
         },
-        "seals": {              # carácter del sello (hanko) de cada tipo
-            "follow": "縁", "sub": "祝", "resub": "継", "gift": "贈", "bits": "銭", "raid": "援", "other": "報",
-        },
+        "colors": {},           # color de la franja y el sello (shu, beni, ai, tokiwa, kin, murasaki, sumi)
+        "sounds": {},           # "" = el general, "none" = sin sonido, "custom/archivo" = propio
+        "images": {},           # imagen o GIF en lugar del sello ("custom/archivo" o https://…)
+        "durations": {},        # segundos en pantalla (0 = la duración general)
+        "mins": {},             # monto mínimo para gift, bits y donation
     },
     "obs_host": "localhost",
     "obs_port": 4455,
@@ -134,7 +145,7 @@ DEFAULTS = {
     "emotes": {
         "enabled": True,             # combos y lluvia en el overlay de Emotes
         # Links de 7TV: "set" (emote-sets/ID), "user" (users/ID) o "emote" (emotes/ID)
-        "sources": [{"kind": "set", "id": "01M3APXMJ6CTP8PF1A21RH1JW5", "label": "", "enabled": True}],
+        "sources": [],
         "include_global": False,     # emotes globales de 7TV
         "native": True,              # contar también los emotes de Kick, Twitch y YouTube
         "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
@@ -172,8 +183,30 @@ DEFAULTS = {
             "interval": 30,            # segundos de votación (o de espera, en dos fases)
             "vote_window": 15,         # segundos de votación en modo dos fases
             "two_phase": False,
-            "effect_duration": 30,     # segundos que dura cada efecto
+            # Duración según la gravedad del efecto (chaos_levels.py); lo leve dura más
+            "severity_seconds": {"suave": 60, "normal": 45, "fuerte": 30, "extremo": 20},
+            "effect_overrides": {},    # id -> {"severity", "rarity"} cambiados por el streamer
+            "no_repeat_rounds": 4,     # un efecto no vuelve a la votación hasta pasadas N rondas
+            "vote_mode": "most",       # "most" (gana el más votado) | "proportional" (sorteo por votos)
+            "meta_chance": 15,         # % de rondas con un metaefecto entre las opciones
+            "meta_disabled": [],
+            # Eventos del stream que lanzan caos (solo con el Chaos iniciado)
+            "events": {
+                "enabled": True,
+                "gap": 8,              # segundos entre efectos de eventos (si llegan varios juntos)
+                "types": {
+                    "follow": {"action": "none", "min": 0},
+                    "sub": {"action": "random", "min": 0},
+                    "resub": {"action": "random", "min": 0},
+                    "gift": {"action": "heavy", "min": 5},
+                    "bits": {"action": "random", "min": 100},
+                    "donation": {"action": "random", "min": 0},
+                    "raid": {"action": "rapid_fire", "min": 5},
+                },
+            },
             "vote_source": "app",      # "app" (todas las plataformas) | "mod" (solo Kick, lo cuenta el mod)
+            "game_voting": True,       # dibujar la votación también en el juego (el overlay de OBS va aparte)
+            "overlay": {"style": "lacquer", "position": "bottom", "show_effects": True},
             "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
             "rapid_fire_reward": "Rapid Fire",
             "rapid_fire_seconds": 15,

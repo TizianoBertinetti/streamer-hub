@@ -97,9 +97,20 @@ function play(video) {
                 onReady: (e) => {
                     if (isPreview) e.target.mute(); else e.target.setVolume(volume);
                     e.target.playVideo();
+                    let lastTime = 0;
                     watchTimer = setInterval(() => {
                         if (!ytPlayer || typeof ytPlayer.getCurrentTime !== 'function') return;
-                        const elapsed = ytPlayer.getCurrentTime() - (video.start || 0);
+                        const now = ytPlayer.getCurrentTime();
+                        const duration = ytPlayer.getDuration ? ytPlayer.getDuration() : 0;
+                        // Los Shorts se repiten solos y el reproductor no avisa ENDED: si llegó
+                        // al final (o volvió al principio desde cerca del final), terminó.
+                        if (duration > 0 && (now >= duration - 0.3 ||
+                                (lastTime >= duration - 1.5 && now < lastTime - 1))) {
+                            reportEnded(video.playId);
+                            return;
+                        }
+                        lastTime = now;
+                        const elapsed = now - (video.start || 0);
                         checkLimit(video, elapsed, isPreview ? null : (v) => ytPlayer.setVolume(v));
                     }, 250);
                 },

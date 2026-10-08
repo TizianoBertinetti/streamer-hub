@@ -722,7 +722,7 @@ class EventRule:
     id: str
     name: str
     enabled: bool = True
-    event_type: str = "any"  # any, sub, resub, gift, bits, raid, follow, other
+    event_type: str = "any"  # any, sub, resub, gift, bits, donation, raid, follow, other
     platform: str = "any"  # any, twitch, kick, tiktok, youtube
     min_amount: float = 0.0
     action_id: str = ""

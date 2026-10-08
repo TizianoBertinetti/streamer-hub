@@ -19,10 +19,12 @@ let config;
 try {
   config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 } catch (e) {
-  config = { kickUsername: '', tiktokUsername: '', twitchUsername: '', youtubeId: '', sevenTvSetId: '01M3APXMJ6CTP8PF1A21RH1JW5', mentionKeyword: 'julkarr' };
+  config = { kickUsername: '', tiktokUsername: '', twitchUsername: '', youtubeId: '', mentionKeyword: '' };
 }
-if (!config.sevenTvSetId) config.sevenTvSetId = '01M3APXMJ6CTP8PF1A21RH1JW5';
-if (!config.mentionKeyword) config.mentionKeyword = 'julkarr';
+// Las menciones se configuran en la app (vacío = los nombres de las cuentas).
+// sevenTvSetId quedó sin uso: los emotes de 7TV los carga la app (sección Emotes).
+if (!config.mentionKeyword) config.mentionKeyword = '';
+delete config.sevenTvSetId;
 
 // Herramientas con fuente de navegador: cada una tiene su propio puerto (ver tools.json).
 // Los puertos elegidos por el usuario van en config.ports; si falta uno se usa defaultPort.
@@ -180,6 +182,7 @@ function getEmoteMap() {
 let nowPlayingState = null;
 // Último estado de la mesa del casino (ídem)
 let casinoState = null;
+let chaosState = null;
 
 const safeUrl = (u) => (typeof u === 'string' && /^(https:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/.test(u)) ? u : '';
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
@@ -219,6 +222,38 @@ const stringToColor = (str) => {
     return color;
 };
 
+// --- Alertas ---
+// Un solo lugar arma cada evento: va al overlay de Alertas (stream_event) y, como aviso, al
+// chat (chat_alert). Los dos llevan el tipo, así cada uno usa su sello.
+const ALERT_TYPES = ['follow', 'sub', 'resub', 'gift', 'bits', 'donation', 'raid', 'other'];
+function emitAlert(ev, { chat = true } = {}) {
+    const event = {
+        type: ALERT_TYPES.includes(ev.type) ? ev.type : 'other',
+        platform: String(ev.platform || ''),
+        username: String(ev.username || 'Alguien').slice(0, 60),
+        amount: Math.max(0, Number(ev.amount) || 1),
+        amountText: String(ev.amountText || '').slice(0, 30),   // monto con moneda (Super Chat)
+        title: String(ev.title || '').slice(0, 200),
+        message: String(ev.message || '').trim().slice(0, 300),  // lo que escribió el usuario
+        imageUrl: typeof ev.imageUrl === 'string' && /^https:\/\//.test(ev.imageUrl) ? ev.imageUrl : ''
+    };
+    io.emit('stream_event', event);
+    if (chat) io.emit('chat_alert', event);
+}
+
+// "ARS 1.000,50" / "$5.00" / "€ 5,00" -> número (para los mínimos y el orden)
+function parseMoney(text) {
+    const t = String(text || '').replace(/[^0-9.,]/g, '');
+    const dec = Math.max(t.lastIndexOf('.'), t.lastIndexOf(','));
+    const decimals = dec >= 0 ? t.length - dec - 1 : 0;
+    // Uno o dos dígitos después del último separador: son decimales; tres: miles
+    if (decimals > 0 && decimals <= 2) return parseFloat(t.slice(0, dec).replace(/[.,]/g, '') + '.' + t.slice(dec + 1)) || 0;
+    return parseFloat(t.replace(/[.,]/g, '')) || 0;
+}
+
+// Twitch manda una alerta por cada sub de un regalo masivo: se muestra solo la del total
+const pendingGiftBombs = {};
+
 // --- Manejo de Conexiones ---
 function emitStatus() {
     io.emit('platform_status', platformStatus);
@@ -249,6 +284,7 @@ async function connectKick() {
         channel.bind('pusher:subscription_succeeded', () => {
             platformStatus.kick = true;
             platformStatus.kickUserId = res.data.user_id;
+            platformStatus.kickChatroomId = chatroomId;
             emitStatus();
         });
 
@@ -266,14 +302,10 @@ async function connectKick() {
                 rewardTitle: data.reward_title || '',
                 userInput: data.user_input || ''
             });
-            io.emit('stream_event', {
-                type: 'other',
-                platform: 'kick',
-                username: data.username,
-                amount: 1,
-                title: `¡Canjeó ${data.reward_title}!`,
-                imageUrl: ''
-            });
+            emitAlert({
+                type: 'other', platform: 'kick', username: data.username,
+                title: `¡Canjeó ${data.reward_title}!`, message: data.user_input || ''
+            }, { chat: false });
         });
 
         channel.bind('App\\Events\\ChatMessageEvent', (data) => {
@@ -356,54 +388,24 @@ function connectTikTok() {
         const title = `¡Envió ${data.repeatCount}x ${data.giftName}!`;
         const imageUrl = data.giftPictureUrl || '';
 
-        io.emit('chat_alert', {
-            platform: 'tiktok',
-            username: username,
-            title: title,
-            imageUrl: imageUrl,
-            color: '#00f2fe'
-        });
-        io.emit('stream_event', {
-            type: 'gift',
-            platform: 'tiktok',
-            username: username,
-            amount: Number(data.repeatCount) || 1,
-            title: title,
-            imageUrl: imageUrl
+        emitAlert({
+            type: 'gift', platform: 'tiktok', username, amount: Number(data.repeatCount) || 1, title, imageUrl
         });
     });
 
     tiktokLiveConnection.on('follow', data => {
         const username = data.user ? data.user.displayId : 'Alguien';
-        io.emit('stream_event', {
-            type: 'follow',
-            platform: 'tiktok',
-            username: username,
-            amount: 1,
-            title: '¡Comenzó a seguir en TikTok!',
+        emitAlert({
+            type: 'follow', platform: 'tiktok', username, title: '¡Comenzó a seguir en TikTok!',
             imageUrl: (data.user && data.user.profilePictureUrl) || ''
-        });
+        }, { chat: false });
     });
 
     tiktokLiveConnection.on('subscribe', data => {
         const username = data.user ? data.user.displayId : 'Alguien';
         const title = '¡Se suscribió en TikTok!';
         const imageUrl = (data.user && data.user.profilePictureUrl) || '';
-        io.emit('chat_alert', {
-            platform: 'tiktok',
-            username: username,
-            title: title,
-            imageUrl: imageUrl,
-            color: '#00f2fe'
-        });
-        io.emit('stream_event', {
-            type: 'sub',
-            platform: 'tiktok',
-            username: username,
-            amount: 1,
-            title: title,
-            imageUrl: imageUrl
-        });
+        emitAlert({ type: 'sub', platform: 'tiktok', username, title, imageUrl });
     });
 
     tiktokLiveConnection.on('streamEnd', () => {
@@ -474,61 +476,40 @@ function connectTwitch() {
     
     // Alertas de Twitch
     client.on("subscription", (channel, username, method, message, userstate) => {
-        io.emit('chat_alert', { platform: 'twitch', username: username, title: `¡Se suscribió a Twitch!`, color: '#9146FF' });
-        io.emit('stream_event', {
-            type: 'sub',
-            platform: 'twitch',
-            username: username,
-            amount: 1,
-            title: `¡Se suscribió a Twitch!`,
-            imageUrl: ''
-        });
+        emitAlert({ type: 'sub', platform: 'twitch', username, title: '¡Se suscribió en Twitch!', message: message || '' });
     });
     client.on("resub", (channel, username, months, message, userstate, methods) => {
-        io.emit('chat_alert', { platform: 'twitch', username: username, title: `¡Resub x${months} meses!`, color: '#9146FF' });
-        io.emit('stream_event', {
-            type: 'resub',
-            platform: 'twitch',
-            username: username,
-            amount: Number(months) || 1,
-            title: `¡Resub x${months} meses!`,
-            imageUrl: ''
+        const total = Number(userstate && userstate['msg-param-cumulative-months']) || Number(months) || 1;
+        emitAlert({
+            type: 'resub', platform: 'twitch', username, amount: total,
+            title: `¡${total} meses de suscripción!`, message: message || ''
         });
     });
     client.on("cheer", (channel, userstate, message) => {
-        io.emit('chat_alert', { platform: 'twitch', username: userstate.username, title: `¡Envió ${userstate.bits} Bits!`, color: '#9146FF' });
-        io.emit('stream_event', {
-            type: 'bits',
-            platform: 'twitch',
-            username: userstate.username,
-            amount: Number(userstate.bits) || 0,
-            title: `¡Envió ${userstate.bits} Bits!`,
-            imageUrl: ''
+        const bits = Number(userstate.bits) || 0;
+        // El mensaje trae los "Cheer100" que forman los bits: se sacan para dejar solo el texto
+        const text = String(message || '').replace(/\b[a-z]+\d+\b/gi, '').replace(/\s+/g, ' ').trim();
+        emitAlert({
+            type: 'bits', platform: 'twitch', username: userstate['display-name'] || userstate.username,
+            amount: bits, title: `¡Envió ${bits} bits!`, message: text
         });
+    });
+    client.on("submysterygift", (channel, username, numbOfSubs, methods, userstate) => {
+        const n = Number(numbOfSubs) || 1;
+        pendingGiftBombs[String(username).toLowerCase()] = (pendingGiftBombs[String(username).toLowerCase()] || 0) + n;
+        emitAlert({ type: 'gift', platform: 'twitch', username, amount: n, title: `¡Regaló ${n} suscripciones a la comunidad!` });
     });
     client.on("subgift", (channel, username, streakMonths, recipient, methods, userstate) => {
-        const title = `¡Regaló una sub a ${recipient}!`;
-        io.emit('chat_alert', { platform: 'twitch', username: username, title: title, color: '#9146FF' });
-        io.emit('stream_event', {
-            type: 'gift',
-            platform: 'twitch',
-            username: username,
-            amount: 1,
-            title: title,
-            imageUrl: ''
-        });
+        const key = String(username).toLowerCase();
+        if (pendingGiftBombs[key] > 0) {   // parte de un regalo masivo ya anunciado
+            pendingGiftBombs[key] -= 1;
+            return;
+        }
+        emitAlert({ type: 'gift', platform: 'twitch', username, amount: 1, title: `¡Regaló una suscripción a ${recipient}!` });
     });
     client.on("raided", (channel, username, viewers) => {
-        const title = `¡Raid de ${viewers} espectadores!`;
-        io.emit('chat_alert', { platform: 'twitch', username: username, title: title, color: '#9146FF' });
-        io.emit('stream_event', {
-            type: 'raid',
-            platform: 'twitch',
-            username: username,
-            amount: Number(viewers) || 0,
-            title: title,
-            imageUrl: ''
-        });
+        const n = Number(viewers) || 0;
+        emitAlert({ type: 'raid', platform: 'twitch', username, amount: n, title: `¡Raid de ${n} espectadores!` });
     });
 }
 
@@ -606,42 +587,16 @@ function connectYouTube() {
 
         // Eventos de Super Chat, Super Stickers y Membresías en YouTube
         if (chatItem.superchat) {
-            const amountStr = chatItem.superchat.amount || '';
-            const amountNum = parseFloat(amountStr.replace(/[^0-9.]/g, '')) || 1;
-            const stickerUrl = (chatItem.superchat.sticker && chatItem.superchat.sticker.url) || '';
-            const title = `¡Super Chat: ${amountStr}!`;
-            io.emit('chat_alert', {
-                platform: 'youtube',
-                username: chatItem.author.name,
-                title: title,
-                imageUrl: stickerUrl,
-                color: chatItem.superchat.color || '#ff0000'
-            });
-            io.emit('stream_event', {
-                type: 'gift',
-                platform: 'youtube',
-                username: chatItem.author.name,
-                amount: amountNum,
-                title: title,
-                imageUrl: stickerUrl
+            const amountStr = String(chatItem.superchat.amount || '').trim();
+            const sticker = chatItem.superchat.sticker && chatItem.superchat.sticker.url;
+            emitAlert({
+                type: 'donation', platform: 'youtube', username: chatItem.author.name,
+                amount: parseMoney(amountStr) || 1, amountText: amountStr,
+                title: sticker ? '¡Envió un Super Sticker!' : '¡Envió un Super Chat!',
+                message: text.trim(), imageUrl: sticker ? (sticker.startsWith('//') ? 'https:' + sticker : sticker) : ''
             });
         } else if (chatItem.isMembership) {
-            const title = '¡Nueva membresía de YouTube!';
-            io.emit('chat_alert', {
-                platform: 'youtube',
-                username: chatItem.author.name,
-                title: title,
-                imageUrl: '',
-                color: '#107516'
-            });
-            io.emit('stream_event', {
-                type: 'sub',
-                platform: 'youtube',
-                username: chatItem.author.name,
-                amount: 1,
-                title: title,
-                imageUrl: ''
-            });
+            emitAlert({ type: 'sub', platform: 'youtube', username: chatItem.author.name, title: '¡Se hizo miembro del canal!' });
         }
     });
 
@@ -667,6 +622,7 @@ function onSocketConnection(socket) {
     socket.emit('alerts_config', getAlertsConfig());
     if (nowPlayingState) socket.emit('nowplaying_state', nowPlayingState);
     if (casinoState) socket.emit('casino_state', casinoState);
+    if (chaosState) socket.emit('chaos_state', chaosState);
 
     // Ping/pong para medir latencia real desde el terminal v2.0
     socket.on('ping_req', () => {
@@ -686,24 +642,11 @@ function onSocketConnection(socket) {
 
     // Alerta de prueba enviada desde la app de escritorio
     socket.on('test_stream_event', (eventData) => {
-        const type = (eventData && eventData.type) || 'sub';
-        const platform = (eventData && eventData.platform) || 'twitch';
-        const username = (eventData && eventData.username) || 'UsuarioDePrueba';
-        const amount = Number((eventData && eventData.amount) || 1);
-        const title = (eventData && eventData.title) || `¡Evento de prueba: ${type}!`;
-        const imageUrl = (eventData && eventData.imageUrl) || '';
-
-        const event = { type, platform, username, amount, title, imageUrl };
-        io.emit('stream_event', event);
-
-        // Opcional: también emitir chat_alert para que el chat lo registre si corresponde
-        const colors = { twitch: '#9146FF', tiktok: '#00f2fe', kick: '#53fc18', youtube: '#ff3333' };
-        io.emit('chat_alert', {
-            platform: platform,
-            username: username,
-            title: title,
-            imageUrl: imageUrl,
-            color: colors[platform] || '#fca311'
+        const ev = eventData && typeof eventData === 'object' ? eventData : {};
+        emitAlert({
+            type: ev.type || 'sub', platform: ev.platform || 'twitch', username: ev.username || 'UsuarioDePrueba',
+            amount: ev.amount, amountText: ev.amountText, title: ev.title || `¡Evento de prueba: ${ev.type}!`,
+            message: ev.message, imageUrl: ev.imageUrl
         });
     });
 
@@ -762,6 +705,17 @@ function onSocketConnection(socket) {
             amount: Math.min(150, Math.max(1, Math.floor(Number(data.amount) || 30))),
             style: data.style === 'rise' ? 'rise' : 'fall'
         });
+    });
+
+    // Chaos Mod: la app lleva las rondas; el overlay dibuja la votación y avisa cada efecto
+    socket.on('chaos_state', (data) => {
+        if (!data || typeof data !== 'object' || JSON.stringify(data).length > 20000) return;
+        chaosState = data;
+        io.emit('chaos_state', data);
+    });
+    socket.on('chaos_effect', (data) => {
+        if (!data || typeof data !== 'object' || JSON.stringify(data).length > 2000) return;
+        io.emit('chaos_effect', data);
     });
 
     // Casino: la app lleva la mesa y manda el estado completo; el overlay solo lo dibuja

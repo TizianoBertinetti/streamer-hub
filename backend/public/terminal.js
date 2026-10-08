@@ -42,7 +42,7 @@ const CONFIG = {
   OBS_MAX_NODES:     50,       // Nodos máximos en modo OBS
   PING_INTERVAL_MS:  3_000,    // Cada cuánto calcular ping
   MPS_WINDOW_MS:     1_000,    // Ventana de 1s para M/s
-  MENTION_KEYWORD:   /uplifto|julkar/i, // Regex de mención
+  MENTION_KEYWORD:   null,     // Regex de mención: se arma con /api/config (loadMentionConfig)
 };
 
 // ============================================================
@@ -281,7 +281,7 @@ const PLATFORM_LABELS = {
 function buildMessageRow(data) {
   const row = document.createElement('div');
   row.className = 'msg-row';
-  if (CONFIG.MENTION_KEYWORD.test(data.message)) {
+  if (CONFIG.MENTION_KEYWORD && CONFIG.MENTION_KEYWORD.test(data.message)) {
     row.classList.add('is-mention');
   }
 
@@ -555,17 +555,28 @@ function updatePlatformDots() {
 // ============================================================
 //  7TV EMOTES
 // ============================================================
+// Los carga la app (sección Emotes) y el servidor los publica en /api/emotes
 async function load7TVEmotes() {
   try {
-    const res = await fetch('https://7tv.io/v3/emote-sets/01M3APXMJ6CTP8PF1A21RH1JW5');
-    const data = await res.json();
-    if (data?.emotes) {
-      data.emotes.forEach(e => {
-        state.emotes[e.name] = `https://cdn.7tv.app/emote/${e.id}/2x.webp`;
-      });
-    }
+    const res = await fetch('/api/emotes');
+    if (res.ok) Object.assign(state.emotes, await res.json());
   } catch (e) {
     // Fallo silencioso — el chat funciona sin emotes
+  }
+  loadMentionConfig();
+}
+
+// "Resaltar menciones de" de la app; si está vacío, los nombres de las cuentas
+async function loadMentionConfig() {
+  try {
+    const cfg = await (await fetch('/api/config')).json();
+    const raw = String(cfg.mentionKeyword || '').trim()
+      || [cfg.kickUsername, cfg.twitchUsername, cfg.tiktokUsername].filter(Boolean).join(',');
+    const words = raw.split(',').map(w => w.trim().replace(/^@/, '')).filter(Boolean)
+      .map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    CONFIG.MENTION_KEYWORD = words.length ? new RegExp(`(^|\\s)@?(${words.join('|')})([^\\w]|$)`, 'i') : null;
+  } catch (e) {
+    CONFIG.MENTION_KEYWORD = null;
   }
 }
 

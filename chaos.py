@@ -15,6 +15,10 @@ Votos:
 - "app" (recomendado): la app cuenta los votos 1/2/3 de todas las plataformas y manda el ganador.
   En TrilogyChaosMod.SA.toml conviene `Kick.ChatroomId = 0` para que el mod no sume los suyos.
 - "mod": como la GUI original; el mod cuenta solo los votos de Kick y elige el ganador.
+
+Cada efecto tiene una gravedad (define cuánto dura) y una frecuencia (peso en el sorteo), ver
+chaos_levels.py. Los metaefectos (votos ocultos, doble caos...) los maneja la app: cambian la
+ronda siguiente y en el juego se muestran con el efecto vacío del mod (effect__generic_empty).
 """
 
 from __future__ import annotations
@@ -23,7 +27,12 @@ import json
 import os
 import random
 import re
+from collections import deque
 from dataclasses import dataclass
+
+from chaos_levels import (
+    DEFAULT_SEVERITY_SECONDS, RARITY_WEIGHTS, SEVERITY_NAMES, default_rarity, default_severity, is_instant,
+)
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtNetwork import QHostAddress
@@ -52,6 +61,36 @@ class ChaosEffect:
     name: str
     category: str
     enabled: bool = True
+
+    @property
+    def is_meta(self) -> bool:
+        return self.id.startswith("meta_")
+
+
+# Metaefectos: (id, nombre en la votación, qué hace). Salvo el triple, afectan la ronda siguiente.
+META_EFFECTS = (
+    ("meta_hidden", "Votos ocultos", "La próxima votación no muestra los votos hasta que termina"),
+    ("meta_inverse", "Gana el menos votado", "En la próxima votación gana la opción con menos votos"),
+    ("meta_double", "Doble caos", "En la próxima votación ganan las dos opciones más votadas"),
+    ("meta_lightning", "Votación relámpago", "La próxima votación dura 10 segundos"),
+    ("meta_triple", "Triple caos", "Salen tres efectos al azar en el momento"),
+)
+META_BY_ID = {mid: ChaosEffect(mid, name, "Meta") for mid, name, _ in META_EFFECTS}
+META_MODIFIER = {"meta_hidden": "hidden", "meta_inverse": "inverse", "meta_double": "double",
+                 "meta_lightning": "lightning"}
+MODIFIER_NAMES = {"hidden": "votos ocultos", "inverse": "gana el menos votado", "double": "doble caos",
+                  "lightning": "votación relámpago"}
+LIGHTNING_SECONDS = 10
+EMPTY_EFFECT_ID = "effect__generic_empty"
+
+# Eventos del stream que pueden lanzar caos: (tipo, nombre). Mismos tipos que las alertas.
+EVENT_TYPES = (("follow", "Follow"), ("sub", "Sub"), ("resub", "Resub"), ("gift", "Subs regaladas"),
+               ("bits", "Bits"), ("donation", "Donación"), ("raid", "Raid"))
+EVENT_NAMES = dict(EVENT_TYPES)
+# Qué hace cada evento: (clave, nombre)
+EVENT_ACTIONS = (("none", "Nada"), ("suave", "Efecto suave"), ("random", "Efecto al azar"),
+                 ("heavy", "Efecto heavy"), ("rapid_fire", "Fuego rápido"))
+EVENT_QUEUE_MAX = 10
 
 
 # Salud va antes que Armas: "armadura" contiene "arma"
@@ -105,9 +144,17 @@ def parse_vote(message: str) -> int | None:
     return int(m.group(1)) - 1 if m else None
 
 
+# Opciones de dibujo del .toml del mod que se pueden cambiar desde la app: (clave, texto)
+MOD_DRAWING_KEYS = (
+    ("DrawRemainingTimeBar", "Barra de tiempo arriba de todo"),
+    ("DrawVotesOnTop", "Votación arriba (abajo se pisa con los subtítulos)"),
+    ("RainbowColors", "Colores arcoíris"),
+)
+
+
 def read_mod_config(path: str) -> dict:
-    """Lee los valores que importan de TrilogyChaosMod.SA.toml (puerto y ChatroomId)."""
-    result = {"port": None, "chatroom_id": None}
+    """Lee los valores que importan de TrilogyChaosMod.SA.toml (puerto, ChatroomId y dibujo)."""
+    result = {"port": None, "chatroom_id": None, "drawing": {}}
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()
@@ -119,22 +166,36 @@ def read_mod_config(path: str) -> dict:
     m = re.search(r"^\s*ChatroomId\s*=\s*(\d+)", text, re.MULTILINE)
     if m:
         result["chatroom_id"] = int(m.group(1))
+    for key, _ in MOD_DRAWING_KEYS:
+        m = re.search(rf"^\s*{key}\s*=\s*(true|false)", text, re.MULTILINE | re.IGNORECASE)
+        if m:
+            result["drawing"][key] = m.group(1).lower() == "true"
     return result
 
 
-def disable_mod_kick_votes(path: str) -> bool:
-    """Pone Kick.ChatroomId = 0 en el .toml del mod (así no cuenta votos por su cuenta)."""
+def write_mod_values(path: str, values: dict) -> bool:
+    """Cambia valores del .toml del mod sin tocar el resto (comentarios incluidos).
+
+    Las claves usadas (ChatroomId, DrawVotesOnTop...) aparecen una sola vez en el archivo.
+    """
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()
     except OSError:
         return False
-    new_text, n = re.subn(r"^(\s*ChatroomId\s*=\s*)\d+", r"\g<1>0", text, flags=re.MULTILINE)
-    if not n:
-        return False
+    for key, value in values.items():
+        shown = ("true" if value else "false") if isinstance(value, bool) else str(int(value))
+        text, n = re.subn(rf"^(\s*{key}\s*=\s*)\S+", lambda m: m.group(1) + shown, text, flags=re.MULTILINE)
+        if not n:
+            return False
     with open(path, "w", encoding="utf-8") as f:
-        f.write(new_text)
+        f.write(text)
     return True
+
+
+def disable_mod_kick_votes(path: str) -> bool:
+    """Pone Kick.ChatroomId = 0 en el .toml del mod (así no cuenta votos por su cuenta)."""
+    return write_mod_values(path, {"ChatroomId": 0})
 
 
 class ChaosServer(QObject):
@@ -201,6 +262,7 @@ class ChaosEngine(QObject):
     """Rondas de votación del Chaos Mod: elige 3 efectos, cuenta votos y lanza el ganador."""
 
     state_changed = Signal()        # fase, tiempo, opciones o votos cambiaron
+    effect_fired = Signal(dict)     # para el overlay: nombre, subtexto, gravedad, segundos
     log = Signal(str, bool)         # mensaje, ok
     connection_changed = Signal(bool)
 
@@ -224,6 +286,12 @@ class ChaosEngine(QObject):
         self.votes = [0, 0, 0]
         self.voters: set[str] = set()
         self.last_effect = ""
+        self.modifiers: set[str] = set()       # reglas de la ronda actual (metaefectos)
+        self.next_modifiers: set[str] = set()  # las que ganaron y valen desde la próxima ronda
+        self.picked: list[int] = []            # ganadores de la votación que acaba de cerrar
+        self._recent: deque[set[str]] = deque()
+        self._events: deque[dict] = deque()
+        self._event_wait = 0                   # segundos hasta poder lanzar el próximo evento
         self._ticks = 0
         self._votes_dirty = False
 
@@ -244,16 +312,75 @@ class ChaosEngine(QObject):
             disabled.add(effect_id)
         self.settings["disabled_effects"] = sorted(disabled)
 
-    def _pick(self, count: int, exclude=None) -> list[ChaosEffect]:
+    def level_override(self, effect_id: str) -> dict:
+        return (self.settings.get("effect_overrides") or {}).get(effect_id) or {}
+
+    def severity_of(self, effect_id: str) -> str:
+        value = self.level_override(effect_id).get("severity")
+        return value if value in SEVERITY_NAMES else default_severity(effect_id)
+
+    def rarity_of(self, effect_id: str) -> str:
+        value = self.level_override(effect_id).get("rarity")
+        return value if value in RARITY_WEIGHTS else default_rarity(effect_id)
+
+    def set_effect_level(self, effect_id: str, severity: str | None = None, rarity: str | None = None):
+        """Cambia gravedad o frecuencia de un efecto; solo se guarda lo que difiere del valor por defecto."""
+        overrides = self.settings.setdefault("effect_overrides", {})
+        entry = dict(overrides.get(effect_id) or {})
+        if severity is not None:
+            entry["severity"] = severity
+            if severity == default_severity(effect_id):
+                entry.pop("severity")
+        if rarity is not None:
+            entry["rarity"] = rarity
+            if rarity == default_rarity(effect_id):
+                entry.pop("rarity")
+        if entry:
+            overrides[effect_id] = entry
+        else:
+            overrides.pop(effect_id, None)
+
+    def severity_seconds(self, severity: str) -> int:
+        seconds = (self.settings.get("severity_seconds") or {}).get(severity)
+        return int(seconds or DEFAULT_SEVERITY_SECONDS.get(severity, 30))
+
+    def duration_ms(self, effect: ChaosEffect) -> int:
+        return self.severity_seconds(self.severity_of(effect.id)) * 1000
+
+    def _pick(self, count: int, exclude=None, fresh: bool = True) -> list[ChaosEffect]:
+        """Sorteo pesado por frecuencia, sin repetir. Con fresh, evita lo que salió en las últimas rondas."""
         pool = self.enabled_effects()
         if exclude:
             pool = [e for e in pool if not exclude(e)]
-        return random.sample(pool, min(count, len(pool)))
+        if fresh and self._recent:
+            seen = set().union(*self._recent)
+            unseen = [e for e in pool if e.id not in seen]
+            if len(unseen) >= count:
+                pool = unseen
+        picked = []
+        while pool and len(picked) < count:
+            weights = [RARITY_WEIGHTS[self.rarity_of(e.id)] for e in pool]
+            picked.append(pool.pop(random.choices(range(len(pool)), weights=weights)[0]))
+        return picked
+
+    def _remember(self, ids):
+        keep = max(0, int(self.settings.get("no_repeat_rounds", 4)))
+        self._recent.append(set(ids))
+        while len(self._recent) > keep:
+            self._recent.popleft()
+
+    def enabled_meta(self) -> list[ChaosEffect]:
+        disabled = set(self.settings.get("meta_disabled") or [])
+        return [m for mid, m in META_BY_ID.items() if mid not in disabled]
 
     # --- Ciclo ---
     @property
     def running(self) -> bool:
         return self.phase != "idle"
+
+    @property
+    def votes_hidden(self) -> bool:
+        return "hidden" in self.modifiers and self.phase == "voting"
 
     def start(self) -> bool:
         if self.running:
@@ -277,6 +404,9 @@ class ChaosEngine(QObject):
         self.time_left = 0
         self.options = []
         self.votes = [0, 0, 0]
+        self.modifiers = set()
+        self.next_modifiers = set()
+        self._events.clear()
         self.state_changed.emit()
         self.log.emit("Chaos detenido.", True)
 
@@ -288,15 +418,29 @@ class ChaosEngine(QObject):
         self.state_changed.emit()
 
     def _start_round(self):
-        self.options = self._pick(3)
+        self.modifiers, self.next_modifiers = self.next_modifiers, set()
+        app_votes = self.settings.get("vote_source", "app") == "app"
+        metas = self.enabled_meta() if app_votes and not self.modifiers else []
+        chance = float(self.settings.get("meta_chance", 15))
+        if metas and random.random() * 100 < chance:
+            self.options = self._pick(2) + [random.choice(metas)]
+            random.shuffle(self.options)
+        else:
+            self.options = self._pick(3)
+        self._remember(e.id for e in self.options if not e.is_meta)
         self.votes = [0, 0, 0]
         self.voters = set()
+        self.picked = []
         two_phase = bool(self.settings.get("two_phase", False))
         seconds = int(self.settings.get("vote_window" if two_phase else "interval", 30))
+        if "lightning" in self.modifiers:
+            seconds = LIGHTNING_SECONDS
         self._set_phase("voting", max(5, seconds))
         self._send_votes(VOTE_UNDETERMINED)
         self._send_time()
-        self.log.emit("Nueva votación: " + " · ".join(f"{i + 1}) {e.name}" for i, e in enumerate(self.options)), True)
+        rules = f" [{', '.join(MODIFIER_NAMES[m] for m in sorted(self.modifiers))}]" if self.modifiers else ""
+        self.log.emit("Nueva votación" + rules + ": " +
+                      " · ".join(f"{i + 1}) {e.name}" for i, e in enumerate(self.options)), True)
 
     def _mode_label(self) -> str:
         return {"voting": "Votación", "cooldown": "Próxima votación", "rapid_fire": "Fuego rápido"}.get(self.phase, "")
@@ -305,31 +449,103 @@ class ChaosEngine(QObject):
         self.server.send({"type": "time", "data": {
             "remaining": max(0, self.time_left), "cooldown": max(1, self.phase_total), "mode": self._mode_label()}})
 
+    @property
+    def game_voting(self) -> bool:
+        return bool(self.settings.get("game_voting", True))
+
+    def set_game_voting(self, show: bool):
+        """Muestra u oculta la votación dibujada en el juego (el overlay de OBS sigue igual)."""
+        self.settings["game_voting"] = bool(show)
+        if self.phase == "voting":
+            self._send_votes(VOTE_UNDETERMINED)
+
     def _send_votes(self, picked: int):
+        if self.settings.get("vote_source", "app") != "app":
+            votes = [0, 0, 0]
+        elif picked == VOTE_UNDETERMINED and "hidden" in self.modifiers:
+            votes = [-1, -1, -1]   # el mod dibuja "?%"
+        else:
+            votes = list(self.votes)
+        # Sin descripción el mod no dibuja la opción: así se apaga la votación en el juego
+        names = [f"{i + 1}. {e.name}" if self.game_voting else "" for i, e in enumerate(self.options)]
         self.server.send({"type": "votes", "data": {
-            "effects": [e.name for e in self.options],
+            "effects": names,
             "effectIDs": [e.id for e in self.options],
-            "votes": list(self.votes) if self.settings.get("vote_source", "app") == "app" else [0, 0, 0],
+            "votes": votes,
             "pickedChoice": picked,
         }})
 
-    def _duration_ms(self) -> int:
-        return int(self.settings.get("effect_duration", 30)) * 1000
-
     def fire_effect(self, effect: ChaosEffect, subtext: str, duration_ms: int | None = None):
+        severity = self.severity_of(effect.id)
+        duration = self.duration_ms(effect) if duration_ms is None else duration_ms
+        shown = subtext
+        if duration_ms is None and not is_instant(effect.id):
+            shown = f"{SEVERITY_NAMES[severity]} · {subtext}"
         self.server.send({"type": "effect", "data": {
-            "effectID": effect.id, "displayName": effect.name,
-            "duration": self._duration_ms() if duration_ms is None else duration_ms, "subtext": subtext}})
+            "effectID": effect.id, "displayName": effect.name, "duration": duration, "subtext": shown}})
         self.last_effect = effect.name
+        self.effect_fired.emit({"name": effect.name, "subtext": subtext, "severity": severity,
+                                "seconds": 0 if is_instant(effect.id) else duration // 1000, "meta": False})
         self.state_changed.emit()
+
+    def _show_meta(self, meta: ChaosEffect, subtext: str):
+        """En el juego, el metaefecto aparece en la lista de efectos con el efecto vacío del mod."""
+        self.server.send({"type": "effect", "data": {
+            "effectID": EMPTY_EFFECT_ID, "displayName": meta.name, "duration": 10000, "subtext": subtext}})
+        self.last_effect = meta.name
+        self.effect_fired.emit({"name": meta.name, "subtext": subtext, "severity": "", "seconds": 0,
+                                "meta": True})
+        self.state_changed.emit()
+
+    def overlay_state(self) -> dict:
+        """Todo lo que dibuja el overlay de OBS (votación, tiempo y reglas de la ronda)."""
+        hidden = self.votes_hidden
+        overlay = self.settings.get("overlay") or {}
+        options = [{
+            "name": e.name,
+            "severity": "" if e.is_meta else self.severity_of(e.id),
+            "meta": e.is_meta,
+            "votes": None if hidden else self.votes[i],
+        } for i, e in enumerate(self.options)] if self.phase in ("voting", "cooldown") else []
+        return {
+            "running": self.running,
+            "phase": self.phase,
+            "mode": self._mode_label(),
+            "timeLeft": max(0, self.time_left),
+            "total": max(1, self.phase_total),
+            "options": options,
+            "hidden": hidden,
+            "totalVotes": None if hidden else sum(self.votes),
+            "picked": list(self.picked),
+            "rules": [MODIFIER_NAMES[m] for m in sorted(self.modifiers)],
+            "next": [MODIFIER_NAMES[m] for m in sorted(self.next_modifiers)],
+            "pending": len(self._events),
+            "appVotes": self.settings.get("vote_source", "app") == "app",
+            "style": overlay.get("style", "lacquer"),
+            "position": "top" if str(overlay.get("position", "bottom")).startswith("top") else "bottom",
+            "showEffects": bool(overlay.get("show_effects", True)),
+        }
+
+    def apply_meta(self, meta: ChaosEffect, subtext: str):
+        if meta.id == "meta_triple":
+            self._show_meta(meta, subtext)
+            for effect in self._pick(3):
+                self.fire_effect(effect, "Triple caos")
+                self.log.emit(f"{effect.name} (triple caos)", True)
+            return
+        self.next_modifiers.add(META_MODIFIER[meta.id])
+        self._show_meta(meta, "Próxima votación")
+        self.log.emit(f"Próxima votación: {MODIFIER_NAMES[META_MODIFIER[meta.id]]}", True)
 
     def _tick(self):
         self._ticks += 1
         second = self._ticks % 4 == 0
+        if second:
+            self._run_events()
 
         if self.phase == "rapid_fire":
             if self._ticks % 2 == 0:
-                for effect in self._pick(1, lambda e: any(k in e.id for k in RAPID_FIRE_EXCLUDED)):
+                for effect in self._pick(1, lambda e: any(k in e.id for k in RAPID_FIRE_EXCLUDED), fresh=False):
                     self.fire_effect(effect, "Fuego rápido", 5000)
                     self.log.emit(f"{effect.name} (fuego rápido)", True)
             if second:
@@ -343,7 +559,8 @@ class ChaosEngine(QObject):
 
         if self._votes_dirty and self.phase == "voting":
             self._votes_dirty = False
-            self._send_votes(VOTE_UNDETERMINED)
+            if not self.votes_hidden:
+                self._send_votes(VOTE_UNDETERMINED)
 
         if not second:
             return
@@ -363,22 +580,43 @@ class ChaosEngine(QObject):
         elif self.phase == "cooldown":
             self._start_round()
 
+    def _winners(self) -> list[int]:
+        """Índices ganadores según el modo de votación y las reglas de la ronda."""
+        count = 2 if "double" in self.modifiers else 1
+        idxs = list(range(len(self.options)))
+        random.shuffle(idxs)  # desempate al azar
+        if not sum(self.votes):
+            return idxs[:count]
+        if "inverse" in self.modifiers:
+            return sorted(idxs, key=lambda i: self.votes[i])[:count]
+        if self.settings.get("vote_mode", "most") == "proportional":
+            picked = []
+            while len(picked) < count:
+                left = [i for i in idxs if i not in picked]
+                weights = [self.votes[i] for i in left]
+                picked.append(random.choices(left, weights=weights)[0] if sum(weights) else left[0])
+            return picked
+        return sorted(idxs, key=lambda i: -self.votes[i])[:count]
+
     def _finish_vote(self):
         if not self.options:
             return
         if self.settings.get("vote_source", "app") == "mod":
-            self.server.send({"type": "pick_winner", "data": {"duration": self._duration_ms()}})
+            self.server.send({"type": "pick_winner", "data": {"duration": self.severity_seconds("normal") * 1000}})
             self.log.emit("Votación cerrada: el mod elige el ganador con los votos de Kick.", True)
             return
-        best = max(self.votes)
-        winners = [i for i, v in enumerate(self.votes) if v == best]
-        idx = random.choice(winners)
-        effect = self.options[idx]
-        self._send_votes(1 << idx)
+        winners = self._winners()
+        self.picked = winners
+        self._send_votes(sum(1 << i for i in winners))
         total = sum(self.votes)
-        subtext = f"Chat · {self.votes[idx]} de {total} votos" if total else "Elegido al azar"
-        self.fire_effect(effect, subtext)
-        self.log.emit(f"Ganó {effect.name} ({self.votes[idx]} de {total} votos)", True)
+        for idx in winners:
+            effect = self.options[idx]
+            subtext = f"Chat · {self.votes[idx]} de {total} votos" if total else "Elegido al azar"
+            if effect.is_meta:
+                self.apply_meta(effect, subtext)
+            else:
+                self.fire_effect(effect, subtext)
+            self.log.emit(f"Ganó {effect.name} ({self.votes[idx]} de {total} votos)", True)
 
     # --- Entradas ---
     def handle_chat(self, data: dict):
@@ -403,6 +641,62 @@ class ChaosEngine(QObject):
         self.voters.add(voter)
         self.votes[idx] += 1
         self._votes_dirty = True
+        self.state_changed.emit()
+
+    def handle_stream_event(self, data: dict):
+        """Subs, donaciones, raids...: según la configuración, encolan un efecto o el fuego rápido."""
+        if not self.running or not isinstance(data, dict):
+            return
+        cfg = self.settings.get("events") or {}
+        if not cfg.get("enabled", True):
+            return
+        ev_type = str(data.get("type") or "")
+        rule = (cfg.get("types") or {}).get(ev_type) or {}
+        action = rule.get("action", "none")
+        if action == "none":
+            return
+        platform = str(data.get("platform", ""))
+        if platform and not (self.settings.get("platforms") or {}).get(platform, True):
+            return
+        try:
+            amount = float(data.get("amount") or 1)
+        except (TypeError, ValueError):
+            amount = 1
+        if amount < float(rule.get("min", 0) or 0):
+            return
+        if len(self._events) >= EVENT_QUEUE_MAX:
+            self.log.emit(f"Cola de eventos llena: se descartó el {EVENT_NAMES.get(ev_type, ev_type)}.", False)
+            return
+        user = str(data.get("username") or "alguien")
+        self._events.append({"action": action, "subtext": f"{EVENT_NAMES.get(ev_type, ev_type)} de @{user}"})
+        self.state_changed.emit()
+
+    @property
+    def pending_events(self) -> int:
+        return len(self._events)
+
+    def _run_events(self):
+        """Lanza los efectos de eventos de a uno, separados por settings["events"]["gap"] segundos."""
+        if self._event_wait > 0:
+            self._event_wait -= 1
+            return
+        if not self._events or self.phase == "rapid_fire":
+            return
+        ev = self._events[0]
+        if ev["action"] == "rapid_fire":
+            if self.phase != "voting":
+                return  # espera a la próxima votación
+            self._events.popleft()
+            self.trigger_rapid_fire()
+        else:
+            self._events.popleft()
+            levels = {"suave": ("suave",), "heavy": ("fuerte", "extremo")}.get(ev["action"])
+            exclude = (lambda e: self.severity_of(e.id) not in levels) if levels else None
+            picked = self._pick(1, exclude, fresh=False) or self._pick(1, fresh=False)
+            for effect in picked:
+                self.fire_effect(effect, ev["subtext"])
+                self.log.emit(f"{effect.name} ({ev['subtext']})", True)
+        self._event_wait = max(0, int((self.settings.get("events") or {}).get("gap", 8)))
         self.state_changed.emit()
 
     def handle_reward(self, title: str):

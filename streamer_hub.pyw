@@ -34,6 +34,7 @@ from media import MediaWatcher, NowPlaying
 from nowplaying_ui import NowPlayingUI
 from casino import CasinoEngine
 from casino_ui import CasinoUI
+from alerts_ui import AlertsUI, sample_event
 import ui_kit as ui
 
 # --- RUTAS AL PROYECTO BACKEND ---
@@ -95,7 +96,7 @@ PLATFORMS = [
 
 EVENT_NAMES = {
     "any": "Cualquiera", "sub": "Suscripción", "resub": "Resub", "gift": "Regalo",
-    "bits": "Bits", "raid": "Raid", "follow": "Follow", "other": "Otro",
+    "bits": "Bits", "donation": "Donación", "raid": "Raid", "follow": "Follow", "other": "Otro",
 }
 PLATFORM_NAMES = {"any": "Todas", "twitch": "Twitch", "kick": "Kick", "tiktok": "TikTok", "youtube": "YouTube"}
 
@@ -389,6 +390,9 @@ class StreamerHub(QMainWindow):
         self.chaos = ChaosEngine(self.settings["games"]["chaos"], self)
         self.kickplays = KickPlaysEngine(self.settings["games"]["kickplays"], parent=self)
         sio_signals.chat_received.connect(self.chaos.handle_chat)
+        sio_signals.alert_received.connect(self.chaos.handle_stream_event)
+        self.chaos.state_changed.connect(lambda: self.emit_socket("chaos_state", self.chaos.overlay_state()))
+        self.chaos.effect_fired.connect(lambda ev: self.emit_socket("chaos_effect", ev))
         sio_signals.chat_received.connect(self.kickplays.handle_chat)
 
         # --- Emotes (7TV, combos y lluvia) y Ahora suena ---
@@ -690,6 +694,7 @@ class StreamerHub(QMainWindow):
         self.emotes_ui = EmotesUI(self)
         self.nowplaying_ui = NowPlayingUI(self)
         self.casino_ui = CasinoUI(self)
+        self.alerts_ui = AlertsUI(self)
 
         tools = [
             ("home", "00", "Inicio", "Inicio",
@@ -709,8 +714,9 @@ class StreamerHub(QMainWindow):
              [("Panel", self.create_tts_dash), ("Registro", self.create_tts_viewer),
               ("Información", self.create_tts_info)], None),
             ("alerts", "04", "Alertas", "Alertas",
-             "Overlay animado de follows, subs, regalos, bits y raids para OBS.",
-             [("Panel", self.create_alerts_dash), ("Vista previa", self.create_alerts_viewer),
+             "Overlay animado de follows, subs, regalos, bits, donaciones y raids, con estilo propio por tipo.",
+             [("Panel", self.create_alerts_dash), ("Personalización", self.alerts_ui.create_custom_page),
+              ("Vista previa", self.create_alerts_viewer),
               ("Información", self.create_alerts_info)], None),
             ("deck", "05", "Control Deck", "Control Deck",
              "Botonera estilo Stream Deck con hotkeys globales, control de OBS y automatizaciones.",
@@ -718,7 +724,8 @@ class StreamerHub(QMainWindow):
               ("Reglas por evento", self.create_deck_rules_dash)], None),
             ("games", "06", "Juegos", "Juegos",
              "Chaos Mod de GTA San Andreas, Kick Plays y el casino del chat.",
-             [("Chaos Mod", self.games_ui.create_chaos_page), ("Efectos", self.games_ui.create_effects_page),
+             [("Chaos Mod", self.games_ui.create_chaos_page), ("Reglas", self.games_ui.create_rules_page),
+              ("Efectos", self.games_ui.create_effects_page), ("Pantalla", self.games_ui.create_display_page),
               ("Kick Plays", self.games_ui.create_kickplays_page), ("Casino", self.casino_ui.create_page),
               ("Información", self.games_ui.create_info_page)], None),
             ("emotes", "07", "Emotes", "Emotes",
@@ -934,6 +941,7 @@ class StreamerHub(QMainWindow):
         self.mc_inputs['tiktok'].setText(data.get("tiktokUsername", ""))
         self.mc_inputs['twitch'].setText(data.get("twitchUsername", ""))
         self.mc_inputs['youtube'].setText(data.get("youtubeId", ""))
+        self.mc_mention.setText(data.get("mentionKeyword", ""))
 
     def save_and_connect_multichat(self):
         data = read_config()
@@ -941,6 +949,7 @@ class StreamerHub(QMainWindow):
         data["tiktokUsername"] = self.mc_inputs['tiktok'].text().strip()
         data["twitchUsername"] = self.mc_inputs['twitch'].text().strip()
         data["youtubeId"] = self.mc_inputs['youtube'].text().strip()
+        data["mentionKeyword"] = self.mc_mention.text().strip()
 
         write_config(data)
 
@@ -978,11 +987,14 @@ class StreamerHub(QMainWindow):
             # El servidor arrancó de cero: no tiene el último estado de "Ahora suena"
             self.nowplaying.resend()
             self.emit_socket("casino_state", self.casino.state())
+            self.emit_socket("chaos_state", self.chaos.overlay_state())
         else:
             self.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 
     def update_multichat_status(self, platform_status):
         # platform_status -> {"kick": true, "tiktok": false, ...}
+        if platform_status.get("kickChatroomId"):
+            self.kick_chatroom_id = platform_status["kickChatroomId"]
         for plat, connected in platform_status.items():
             if plat in ("kick", "tiktok", "twitch", "youtube"):
                 if connected:
@@ -1027,7 +1039,13 @@ class StreamerHub(QMainWindow):
             inp.setPlaceholderText(placeholders[key])
             self.mc_inputs[key] = inp
             form.add_row(ui.icon_label(name, platform_icon(icon)), inp)
+        form.add_spacing(4)
+        self.mc_mention = QLineEdit()
+        self.mc_mention.setPlaceholderText("vacío = tus nombres de cuenta · separadas por coma")
+        form.add_row("Resaltar menciones de", self.mc_mention)
         accounts.add(form)
+        accounts.add(ui.note("Los mensajes que nombran estas palabras se resaltan en el chat de la app "
+                             "(no en OBS)."))
         accounts.add(ui.button_row(
             ui.button("Guardar y conectar", "primary", on_click=self.save_and_connect_multichat), align="right"))
 
@@ -1611,6 +1629,7 @@ class StreamerHub(QMainWindow):
         add_tmpl_field("resub", "Resub")
         add_tmpl_field("gift", "Regalo")
         add_tmpl_field("bits", "Bits")
+        add_tmpl_field("donation", "Donación")
         add_tmpl_field("raid", "Raid")
         add_tmpl_field("other", "Otros")
         alerts_panel.add(tmpl)
@@ -1748,11 +1767,18 @@ class StreamerHub(QMainWindow):
         doc.heading("Características", "特長")
         doc.bullets([
             "**Cola:** las alertas salen de a una, sin superponerse en pantalla.",
-            "**Filtros en caliente:** activá o desactivá tipos de evento (follows, subs, resubs, regalos, "
-            "bits, raids) y plataformas.",
-            "**Mínimos:** evitá el spam con montos mínimos para regalos y bits.",
+            "**Por tipo** (follow, sub, resub, regalo, bits, donación, raid y otros): mostrar u ocultar, "
+            "sello, color, mensaje propio, sonido, imagen o GIF en lugar del sello, duración y mínimo.",
+            "**Tarjeta:** papel o laca, animación, posición, tamaño, firma del canal y pie.",
+            "**Mensaje del usuario:** lo que escribe en un resub, en los bits o en un Super Chat.",
+            "**Regalos masivos de Twitch:** sale una sola alerta con el total, no una por sub.",
             "**Sincronización:** los cambios de la app llegan a OBS al instante, sin recargar.",
         ])
+        doc.heading("Mensajes propios", "メッセージ")
+        doc.paragraph("En **Personalización** podés escribir el mensaje de cada tipo con variables: "
+                      "`{user}` (quién), `{amount}` (cantidad o monto), `{platform}` y `{message}` "
+                      "(lo que escribió). Los sonidos e imágenes que elijas se copian a la carpeta del "
+                      "overlay, así OBS los encuentra.")
         lay.addWidget(doc)
         lay.addStretch(1)
         return body
@@ -1763,12 +1789,6 @@ class StreamerHub(QMainWindow):
 
         def save_alert_setting(key, val):
             cfg[key] = val
-            self.schedule_settings_save()
-            if sio.connected:
-                sio.emit('update_alerts_config', cfg)
-
-        def save_type_toggle(tkey, val):
-            cfg.setdefault("types", {})[tkey] = val
             self.schedule_settings_save()
             if sio.connected:
                 sio.emit('update_alerts_config', cfg)
@@ -1814,39 +1834,8 @@ class StreamerHub(QMainWindow):
         cb_sound.toggled.connect(lambda v: save_alert_setting("sound_enabled", v))
         form.add_full(cb_sound)
 
-        sp_min_gifts = QSpinBox()
-        sp_min_gifts.setRange(1, 10000)
-        sp_min_gifts.setValue(int(cfg.get("min_gift_amount", 1)))
-        sp_min_gifts.valueChanged.connect(lambda v: (cfg.update({"min_amount": v}), save_alert_setting("min_gift_amount", v)))
-        form.add_row("Mínimo de regalos", sp_min_gifts)
-
-        sp_min_bits = QSpinBox()
-        sp_min_bits.setRange(1, 100000)
-        sp_min_bits.setValue(int(cfg.get("min_bits_amount", 1)))
-        sp_min_bits.valueChanged.connect(lambda v: save_alert_setting("min_bits_amount", v))
-        form.add_row("Mínimo de bits", sp_min_bits)
         general.add(form)
-
-        # 2. Tipos de evento
-        types = ui.Panel("Tipos de evento", "対象イベント")
-        types_grid = QGridLayout()
-        types_grid.setHorizontalSpacing(18)
-        types_grid.setVerticalSpacing(8)
-        type_labels = [
-            ("follow", "Follows"),
-            ("sub", "Suscripciones"),
-            ("resub", "Resubs"),
-            ("gift", "Regalos"),
-            ("bits", "Bits"),
-            ("raid", "Raids"),
-            ("other", "Otros"),
-        ]
-        for idx, (tkey, tname) in enumerate(type_labels):
-            cb = QCheckBox(tname)
-            cb.setChecked(bool(cfg.get("types", {}).get(tkey, True)))
-            cb.toggled.connect(lambda v, k=tkey: save_type_toggle(k, v))
-            types_grid.addWidget(cb, idx // 3, idx % 3)
-        types.add(types_grid)
+        general.add(ui.note("Qué tipos se muestran, sus mínimos, sonidos e imágenes: pestaña Personalización."))
 
         # 3. Plataformas
         plats = ui.Panel("Plataformas", "配信先")
@@ -1872,6 +1861,7 @@ class StreamerHub(QMainWindow):
         self.cmb_test_type.addItem("Follow", "follow")
         self.cmb_test_type.addItem("Regalo", "gift")
         self.cmb_test_type.addItem("Bits", "bits")
+        self.cmb_test_type.addItem("Donación (Super Chat)", "donation")
         self.cmb_test_type.addItem("Raid", "raid")
         self.cmb_test_type.addItem("Otro / canje", "other")
         test_form.add_row("Tipo de evento", self.cmb_test_type)
@@ -1890,6 +1880,10 @@ class StreamerHub(QMainWindow):
         self.sp_test_amount.setRange(1, 10000)
         self.sp_test_amount.setValue(5)
         test_form.add_row("Cantidad", self.sp_test_amount)
+
+        self.inp_test_msg = QLineEdit()
+        self.inp_test_msg.setPlaceholderText("opcional: lo que escribió el usuario")
+        test_form.add_row("Mensaje", self.inp_test_msg)
         test.add(test_form)
         test.add(ui.button_row(ui.button("Enviar alerta de prueba", "primary", on_click=self.trigger_test_alert),
                                align="right"))
@@ -1901,112 +1895,16 @@ class StreamerHub(QMainWindow):
         ])
         activity.add(self.list_alerts_log, 1)
 
-        lay.addLayout(ui.columns([general, types, plats, obs], [test, activity]))
-        lay.addWidget(self.create_alerts_custom_panel(cfg, save_alert_setting))
+        lay.addLayout(ui.columns([general, plats, obs], [test, activity]))
         lay.addStretch(1)
         return body
 
-    def create_alerts_custom_panel(self, cfg, save_alert_setting):
-        """Personalización del overlay: papel, posición, firma y sello + mensaje por tipo."""
-        panel = ui.Panel("Personalización", "個性")
-        panel.add(ui.label("Cada tipo de evento sale con su propio sello (hanko) y su mensaje. "
-                           "Cambialos para que las alertas tengan la voz de tu canal.", "muted", wrap=True))
-
-        form = ui.FormGrid()
-        style = ui.Segmented([("washi", "Papel (claro)"), ("urushi", "Laca (oscuro)")],
-                             current=cfg.get("style", "washi"))
-        style.changed.connect(lambda v: save_alert_setting("style", v))
-        form.add_row("Tarjeta", ui.inline(style))
-
-        cmb_pos = QComboBox()
-        for key, name in (("top", "Arriba"), ("center", "Centro"), ("bottom", "Abajo")):
-            cmb_pos.addItem(name, key)
-        cmb_pos.setCurrentIndex(max(0, cmb_pos.findData(cfg.get("position", "top"))))
-        cmb_pos.currentIndexChanged.connect(lambda _: save_alert_setting("position", cmb_pos.currentData()))
-        form.add_row("Posición en pantalla", ui.inline(cmb_pos))
-
-        inp_sig = QLineEdit(cfg.get("signature", ""))
-        inp_sig.setPlaceholderText(f"ej.: {self.settings.get('kick_profile') or 'tu canal'} (aparece al pie de cada alerta)")
-        inp_sig.editingFinished.connect(lambda: save_alert_setting("signature", inp_sig.text().strip()))
-        form.add_row("Firma del canal", inp_sig)
-        panel.add(form)
-
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(7)
-        grid.setColumnStretch(2, 1)
-        grid.addWidget(ui.caption("Tipo"), 0, 0)
-        grid.addWidget(ui.caption("Sello"), 0, 1)
-        grid.addWidget(ui.caption("Mensaje propio"), 0, 2)
-        texts = cfg.setdefault("texts", {})
-        seals = cfg.setdefault("seals", {})
-        defaults = {"follow": "縁", "sub": "祝", "resub": "継", "gift": "贈", "bits": "銭", "raid": "援", "other": "報"}
-        examples = {
-            "follow": "¡Bienvenido a la familia, {user}!",
-            "sub": "¡Gracias {user} por suscribirte!",
-            "resub": "¡{amount} meses bancando el canal!",
-            "gift": "¡{user} regaló {amount} subs!",
-            "bits": "¡{amount} bits de {user}!",
-            "raid": "¡Llegan {amount} espectadores de {user}!",
-            "other": "¡Gracias {user}!",
-        }
-        names = [("follow", "Follow"), ("sub", "Suscripción"), ("resub", "Resub"), ("gift", "Regalo"),
-                 ("bits", "Bits"), ("raid", "Raid"), ("other", "Otros / canjes")]
-
-        def save_nested(group, key, value):
-            cfg.setdefault(group, {})[key] = value
-            save_alert_setting(group, cfg[group])
-
-        for row, (key, name) in enumerate(names, start=1):
-            grid.addWidget(ui.field_label(name), row, 0)
-            seal = QLineEdit(seals.get(key) or defaults[key])
-            seal.setMaxLength(2)
-            seal.setFixedWidth(46)
-            seal.setAlignment(Qt.AlignCenter)
-            seal.setFont(theme.font("jp", 16))
-            seal.setToolTip("Uno o dos caracteres: kanji, kana o una letra")
-            seal.editingFinished.connect(
-                lambda k=key, w=seal: save_nested("seals", k, w.text().strip() or defaults[k]))
-            grid.addWidget(seal, row, 1)
-            msg = QLineEdit(texts.get(key, ""))
-            msg.setPlaceholderText(f"vacío = el del evento · ej.: {examples[key]}")
-            msg.editingFinished.connect(lambda k=key, w=msg: save_nested("texts", k, w.text().strip()))
-            grid.addWidget(msg, row, 2)
-        panel.add(grid)
-        panel.add(ui.note("Variables del mensaje: {user}, {amount} y {platform}. Probá cada tipo con "
-                          "«Enviar alerta de prueba» y miralo en Vista previa."))
-        return panel
-
     def trigger_test_alert(self):
-        type_code = self.cmb_test_type.currentData()
-        plat_code = self.cmb_test_plat.currentData()
-        username = self.inp_test_user.text().strip() or "ViewerEstrella"
-        amount = self.sp_test_amount.value()
-
-        titles = {
-            "sub": f"¡Se suscribió en {plat_code.capitalize()}!",
-            "resub": f"¡Resub x{amount} meses!",
-            "follow": f"¡Nuevo follow en {plat_code.capitalize()}!",
-            "gift": f"¡Envió {amount}x Rosa!",
-            "bits": f"¡Envió {amount * 100} Bits!",
-            "raid": f"¡Raid de {amount * 10} espectadores!",
-            "other": "¡Canjeó una recompensa!",
-        }
-        title = titles.get(type_code, f"¡Evento: {type_code}!")
-
-        event = {
-            "type": type_code,
-            "platform": plat_code,
-            "username": username,
-            "amount": amount,
-            "title": title,
-            "imageUrl": ""
-        }
-
-        if sio.connected:
-            sio.emit('test_stream_event', event)
-            self.append_alert_log(event, is_test=True)
-        else:
+        event = sample_event(
+            self.cmb_test_type.currentData(), self.cmb_test_plat.currentData(),
+            self.inp_test_user.text().strip() or "ViewerEstrella", self.sp_test_amount.value(),
+            self.inp_test_msg.text().strip())
+        if not self.alerts_ui.send_test(event):
             self.append_alert_log_text(
                 f"{time.strftime('%H:%M:%S')}  {ui.MARK_ERROR}  Sin conexión con el servidor local: "
                 "la alerta no se envió.")

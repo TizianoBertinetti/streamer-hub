@@ -1,10 +1,13 @@
 const Pusher = require('pusher-js');
 
-// Configuración
+// Uso: node kick-spy.js <chatroom_id> <channel_id> <user_id>
+// (los tres salen de https://kick.com/api/v2/channels/<canal>)
 const pusherKey = '32cbd69e4b950bf97679';
-const chatroomId = '49009997'; // Julkarr's chatroom
-const channelId = '49298342';  // Julkarr's channel_id
-const userId = '50414432';     // Julkarr's user_id
+const [chatroomId, channelId, userId] = process.argv.slice(2);
+if (!chatroomId || !channelId || !userId) {
+    console.log('Uso: node kick-spy.js <chatroom_id> <channel_id> <user_id>');
+    process.exit(1);
+}
 
 const pusher = new Pusher(pusherKey, {
     cluster: 'us2',

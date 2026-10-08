@@ -103,7 +103,7 @@ body.pos-bottom { align-items: flex-end; }
 .style-urushi.platform-tiktok { --plat: #ECE6DA; }
 
 /* La raid es el evento más grande: franja entera en bermellón */
-.alert.type-raid .alert-band { background: var(--shu); border-bottom-color: var(--card-line); }
+.alert.type-raid .alert-band { background: var(--band); border-bottom-color: var(--card-line); }
 .alert.type-raid .alert-band .kind { background: var(--ink); color: var(--paper); }
 .alert.type-raid .alert-band .jp,
 .alert.type-raid .alert-band .platform { color: var(--on-shu); }
@@ -124,6 +124,22 @@ body.pos-bottom { align-items: flex-end; }
   transform: rotate(-3deg);
 }
 .alert.type-raid .alert-body .seal { width: 88px; height: 88px; font-size: 52px; }
+/* El sello toma el color del tipo (personalizable desde la app) */
+.alert-body .seal { background: var(--band); }
+
+/* Imagen o GIF propio del tipo, en lugar del sello */
+.alert-own {
+  flex-shrink: 0;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+}
+.alert-own img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.alert.in .alert-own { animation: fade-in 0.4s ease-out 0.35s forwards; }
+.alert.out .alert-own { opacity: 1; }
 
 .alert-text { flex: 1; min-width: 0; }
 .alert-user {
@@ -144,6 +160,21 @@ body.pos-bottom { align-items: flex-end; }
   word-break: break-word;
 }
 
+/* Lo que escribió el usuario (resub, bits, Super Chat) */
+.alert-quote {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--band);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
 .alert-amount {
   flex-shrink: 0;
   text-align: right;
@@ -158,6 +189,7 @@ body.pos-bottom { align-items: flex-end; }
   color: var(--band);
 }
 .style-urushi .alert-amount .num { color: var(--kinari); }
+.alert-amount.money .num { font-size: 30px; white-space: nowrap; }
 .alert-amount .unit {
   display: block;
   margin-top: 4px;
@@ -195,7 +227,26 @@ body.pos-bottom { align-items: flex-end; }
 .alert-foot .thanks { font-family: var(--f-jp); letter-spacing: 3px; }
 
 /* ---------- Animación ---------- */
+/* stamp: baja y se sella (la de siempre) · fade: aparece en el lugar · slide: entra de costado */
 .alert.in { animation: slip-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
 .alert.in .seal { animation: stamp 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) 0.4s forwards; }
 .alert.out { animation: slip-out 0.4s ease-in forwards; }
 .alert.out .seal { opacity: 1; }
+
+.alert.anim-fade.in { animation: fade-zoom-in 0.5s ease-out forwards; }
+.alert.anim-fade.out { animation: fade-out 0.4s ease-in forwards; }
+.alert.anim-fade.in .seal { animation: fade-in 0.4s ease-out 0.2s forwards; }
+
+.alert.anim-slide.in { animation: slide-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.alert.anim-slide.out { animation: slide-out 0.4s ease-in forwards; }
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-zoom-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(-60px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes slide-out {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(60px); }
+}

@@ -548,6 +548,7 @@ class EventRuleDialog(QDialog):
             ("resub", "Resuscripción (resub)"),
             ("gift", "Regalo (gift)"),
             ("bits", "Bits"),
+            ("donation", "Donación (Super Chat)"),
             ("raid", "Raid"),
             ("follow", "Follow"),
             ("other", "Otro"),

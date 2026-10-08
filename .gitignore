@@ -26,3 +26,6 @@ hub_settings.json.tmp
 # Emotes de 7TV descargados por la app (se regeneran solos)
 emotes_cache.json
 emotes_cache.json.tmp
+
+# Sonidos e imágenes propios de las alertas (los copia la app)
+backend/public_alerts/custom/

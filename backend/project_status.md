@@ -18,6 +18,9 @@
   se conecta el mod `TrilogyChaosMod.SA.asi` (proyecto en `E:\Nuevos Proyectos\Grand Theft Auto San
   Andreas chaos mod kick integration`); reemplaza a su KickChaosGUI en C# con el mismo protocolo y
   cuenta votos de todas las plataformas. Efectos en `assets/chaos_effects.json`.
+  Gravedad (duración) y frecuencia por efecto en `chaos_levels.py`, con cambios del streamer en
+  `effect_overrides`; metaefectos de la app (se muestran en el juego con `effect__generic_empty`),
+  sin repetidos por N rondas, modo proporcional y eventos del stream que encolan efectos.
 - `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
   ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
 - `games_ui.py` — pestañas de la sección Juegos.
@@ -40,6 +43,7 @@
 - `http://localhost:3004/` — Emotes (combos y lluvia de emotes; pantalla completa).
 - `http://localhost:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
 - `http://localhost:3006/` — Casino (mesa chica en una esquina; pantalla completa).
+- `http://localhost:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -55,6 +59,8 @@
 - Rediseño de la interfaz (7/10/2026): estilo japonés de los 90 sobrio (papel washi, tinta sumi, sello bermellón; tema oscuro de laca negra), índice lateral numerado, encabezado por herramienta con pestañas, página de Inicio con estado general y fuentes para OBS, barra de estado con el estado del servidor, las plataformas y OBS. Se corrigieron de paso: la botonera del Deck no mostraba los nombres de los toggles, la luz ON/OFF se borraba al soltar el clic, el registro del Deck fallaba (faltaba `import time`) y podía tocarse desde otro hilo.
 - Overlays de OBS con el mismo estilo (estilo compartido en `public_shared/overlay.css`, en `/shared/` de cada puerto): chat en tiras de laca con el filo del color de cada plataforma; VideoShare con rótulo "pedido por" sellado; alertas como tarjetas con sello propio por tipo (縁 follow, 祝 sub, 継 resub, 贈 regalo, 銭 bits, 援 raid, 報 otros), cifra destacada y animación de sellado. Se personalizan desde Alertas → Personalización (papel o laca, posición, firma del canal, sello y mensaje por tipo; se guarda en `hub_settings.json` → `alerts`).
 - Sección Juegos (8/10/2026): Chaos Mod de GTA SA integrado (rondas de votación, votos de las 4 plataformas o del mod, fuego rápido por canje, lista de efectos con búsqueda y lanzamiento manual, revisión del .toml del mod) y Kick Plays (anarquía/democracia, presets GTA SA / mGBA / WASD, protección por ventana activa, overlay). Acciones nuevas en el Control Deck: Kick Plays on/off, Chaos iniciar/detener y fuego rápido.
+- Chaos Mod, reglas (8/10/2026): duración según la gravedad del efecto (suave 60 s, normal 45, fuerte 30, extremo 20), frecuencia común/raro/muy raro, efectos que no se repiten por 4 rondas, ganador por mayoría o proporcional, metaefectos (votos ocultos, gana el menos votado, doble caos, votación relámpago, triple caos) y subs/donaciones/raids que lanzan efectos o el fuego rápido. Pestaña nueva *Reglas*; *Efectos* pasa a tabla con gravedad, duración y frecuencia editables.
+- Chaos Mod, pantalla (8/10/2026): overlay de OBS propio (puerto 3007, barra centrada como el mod original: opciones numeradas con sello de gravedad 軽中重極 / 変 para metaefectos, votos, tiempo, reglas de la ronda y aviso de cada efecto lanzado); interruptor para dibujar o no la votación en el juego (sin descripción el mod no la dibuja; con votos ocultos manda -1 y el mod muestra «?%»); opciones numeradas «1. Efecto» en el juego y gravedad en el subtexto. Pestaña *Pantalla* con el archivo del mod: ChatroomId (con el del canal que encontró el MultiChat, `platform_status.kickChatroomId`) y opciones de dibujo del .toml (barra de arriba, votación arriba, arcoíris).
 
 - VideoShare (8/10/2026): antes de encolar busca título y duración (YouTube desde la página del video, sin API key; TikTok por oEmbed) y clasifica en cortos / música / videos; cada tipo se reproduce entero o recortado (el corte lo hace el reproductor, con bajada de volumen). Duración máxima, rechazo de directos y de videos no embebibles, `?t=` respetado, quién puede pedir, cooldown, pausa entre videos, `!skip` por votos (mods al instante, el que pidió el suyo), usuarios y palabras bloqueadas, rótulo con título (siempre / al empezar / nunca), volumen, pausa, ordenar y vaciar la cola, agregar a mano. Pestaña nueva VideoShare → Configuración; acción del Deck "Pausar / Reanudar".
 
@@ -67,14 +73,21 @@
   para todos), `!bj` + `!pedir`/`!plantarse` contra la banca. Sin puntos: solo se muestra quién gana
   (ranking de la sesión en la app). Símbolos del tragamonedas en kanji o con los emotes del canal.
 
+- Alertas personalizables (9/10/2026): pestaña Personalización (`alerts_ui.py`) con tarjeta
+  (papel/laca, animación, posición, tamaño, firma, pie) y editor por tipo (mostrar, sello, color,
+  mensaje con {user} {amount} {platform} {message}, sonido e imagen/GIF propios copiados a
+  `public_alerts/custom/`, duración, mínimo) con vista previa en vivo. Tipo nuevo "donation"
+  (Super Chat/Sticker con su moneda). El servidor arma todas las alertas en `emitAlert` (overlay +
+  aviso en el chat con su tipo), suma el mensaje del usuario (resub, cheer, Super Chat) y junta
+  los regalos masivos de Twitch en una sola alerta.
+- Sin nombres de canal fijos en el código: menciones del MultiChat y de la terminal desde
+  "Resaltar menciones de" (vacío = nombres de las cuentas); emotes de la terminal desde /api/emotes.
+
 ## 🐛 Pendiente / ideas
 - Kick y YouTube (eventos):
   - YouTube emite Super Chat/Stickers y Membresías mediante `youtube-chat`; follows/subscriptores comunes y raids no son expuestos por el live chat.
   - Kick no expone eventos de follow/sub/raid en su canal público de Pusher (`chatrooms.<id>.v2`) sin autenticación privada/OAuth del streamer.
-- Texto fijo en `public/script.js` (mención a "julkarr") → pasar a config. El set de 7TV ya se
-  maneja desde Emotes (`sevenTvSetId` de config.json quedó sin uso).
 - OBS no se reconecta solo tras un intento fallido: `OBSWorker` (`deck_ui.py`) agenda el
   reintento con `QTimer.singleShot` desde un hilo de Python sin event loop, y nunca se dispara.
 - Decidir si se mantienen `dashboard.html` y `terminal.html` (duplican la app).
-- Alertas en el chat (`chat_alert`): el payload no trae el tipo, así que todas usan el sello 祝.
 - El servidor escucha en todas las interfaces; evaluar limitarlo a 127.0.0.1.

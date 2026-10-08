@@ -103,6 +103,7 @@ def test_library_add_source_validates(tmp_path):
     lib = EmoteLibrary(cfg, cache_path=str(tmp_path / "cache.json"))
     lib.refresh = lambda: None
     assert lib.add_source("hola") != ""
+    assert lib.add_source(f"https://7tv.app/emote-sets/{SET_ID}") == ""
     assert lib.add_source(f"https://7tv.app/emote-sets/{SET_ID}") == "Ese link ya está cargado."
     assert lib.add_source("https://7tv.app/users/01M1J6RNT1HC4SHK4RGVXCJSD3") == ""
     assert cfg["sources"][-1]["kind"] == "user"
@@ -110,7 +111,8 @@ def test_library_add_source_validates(tmp_path):
 
 def test_library_merges_sources_in_order(tmp_path):
     cfg = copy.deepcopy(DEFAULTS["emotes"])
-    cfg["sources"].append({"kind": "emote", "id": "X" * 26, "label": "", "enabled": True})
+    cfg["sources"] = [{"kind": "set", "id": SET_ID, "label": "", "enabled": True},
+                      {"kind": "emote", "id": "X" * 26, "label": "", "enabled": True}]
     lib = EmoteLibrary(cfg, cache_path=str(tmp_path / "cache.json"))
     gen = lib._generation
     lib._pending = 2
@@ -127,7 +129,7 @@ def test_library_merges_sources_in_order(tmp_path):
 
 SPOTIFY = {"app": "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "title": "Ghost Town", "artist": "Kanye West",
            "status": "Playing", "position": 60, "duration": 271, "current": False, "key": "sp|Ghost Town"}
-KICK_TAB = {"app": "Chrome", "title": "Julkarr Stream - Watch Live on Kick", "artist": "", "status": "Playing",
+KICK_TAB = {"app": "Chrome", "title": "Canal Stream - Watch Live on Kick", "artist": "", "status": "Playing",
             "position": 1800, "duration": 0, "current": True, "key": "chrome|kick"}
 YT_TAB = {"app": "Chrome", "title": "Video", "artist": "Canal", "status": "Playing", "position": 5,
           "duration": 200, "current": True, "key": "chrome|yt"}

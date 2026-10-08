@@ -517,8 +517,9 @@ class TtsEngine(QObject):
             return
 
         event_type = (data.get("type") or "other").strip().lower()
-        amount = data.get("amount", 1)
+        amount = data.get("amountText") or data.get("amount", 1)
         title = (data.get("title") or "").strip()
+        message = (data.get("message") or "").strip()
 
         templates = cfg.get("alert_templates", {})
         tmpl = templates.get(event_type) or templates.get("other") or "{user} envió una alerta en {platform}"
@@ -530,7 +531,8 @@ class TtsEngine(QObject):
                 amount=amount,
                 platform=plat_display,
                 title=title,
-            )
+                message=message,
+            ).strip()
         except Exception:
             text = f"{username} envió una alerta en {plat_display}"
 

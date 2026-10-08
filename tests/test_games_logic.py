@@ -10,8 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 
 from chaos import (  # noqa: E402
-    ChaosEngine, disable_mod_kick_votes, guess_category, load_effects, parse_vote, read_mod_config,
+    META_BY_ID, ChaosEngine, disable_mod_kick_votes, write_mod_values, guess_category, load_effects, parse_vote, read_mod_config,
 )
+from chaos_levels import default_rarity, default_severity  # noqa: E402
 from hub_settings import DEFAULTS  # noqa: E402
 from kickplays import KickPlaysEngine, parse_keys  # noqa: E402
 
@@ -40,10 +41,17 @@ def test_effects_load_and_categories():
 
 def test_mod_config_read_and_fix(tmp_path):
     toml = tmp_path / "TrilogyChaosMod.SA.toml"
-    toml.write_text("[Chaos]\nGUIWebsocketPort = 42069\n[Kick]\nChatroomId = 10648352\n", encoding="utf-8")
-    assert read_mod_config(str(toml)) == {"port": 42069, "chatroom_id": 10648352}
+    toml.write_text("[Chaos]\nGUIWebsocketPort = 42069\n[Drawing]\n# Default: true\nRainbowColors = true\n"
+                    "DrawVotesOnTop = false\n[Kick]\nChatroomId = 10648352\n", encoding="utf-8")
+    assert read_mod_config(str(toml)) == {"port": 42069, "chatroom_id": 10648352,
+                                          "drawing": {"RainbowColors": True, "DrawVotesOnTop": False}}
     assert disable_mod_kick_votes(str(toml))
     assert read_mod_config(str(toml))["chatroom_id"] == 0
+    assert write_mod_values(str(toml), {"ChatroomId": 555, "RainbowColors": False, "DrawVotesOnTop": True})
+    cfg = read_mod_config(str(toml))
+    assert cfg["chatroom_id"] == 555 and cfg["drawing"] == {"RainbowColors": False, "DrawVotesOnTop": True}
+    assert "# Default: true" in toml.read_text(encoding="utf-8")
+    assert not write_mod_values(str(toml), {"NoExiste": 1})
 
 
 class FakeServer:
@@ -65,6 +73,7 @@ class FakeServer:
 
 def make_chaos(**overrides):
     settings = copy.deepcopy(DEFAULTS["games"]["chaos"])
+    settings["meta_chance"] = 0  # los metaefectos tienen sus propios tests
     settings.update(overrides)
     engine = ChaosEngine(settings)
     engine.server = FakeServer()
@@ -144,6 +153,186 @@ def test_chaos_needs_three_enabled_effects():
     engine.settings["disabled_effects"] = [e.id for e in engine.effects][:-2]
     assert not engine.start()
     assert engine.phase == "idle"
+
+
+def effects_sent(engine):
+    return [m["data"] for m in engine.server.sent if m["type"] == "effect"]
+
+
+def test_severity_sets_duration():
+    assert default_severity("effect_rotating_peds") == "suave"
+    assert default_severity("effect_riot_mode") == "fuerte"
+    assert default_severity("effect_one_hit_ko") == "extremo"
+    assert default_severity("effect_vehicle_size_tiny") == "suave"
+    assert default_severity("effect_algo_nuevo_del_mod") == "normal"
+    assert default_rarity("effect_death") == "muy_raro"
+    engine = make_chaos()
+    by_id = {e.id: e for e in engine.effects}
+    engine.fire_effect(by_id["effect_rotating_peds"], "x")
+    engine.fire_effect(by_id["effect_riot_mode"], "x")
+    assert [d["duration"] for d in effects_sent(engine)] == [60000, 30000]
+    engine.settings["severity_seconds"]["fuerte"] = 25
+    engine.fire_effect(by_id["effect_riot_mode"], "x")
+    assert effects_sent(engine)[-1]["duration"] == 25000
+
+
+def test_effect_level_overrides_only_store_changes():
+    engine = make_chaos()
+    engine.set_effect_level("effect_riot_mode", severity="extremo", rarity="raro")
+    assert engine.severity_of("effect_riot_mode") == "extremo" and engine.rarity_of("effect_riot_mode") == "raro"
+    engine.set_effect_level("effect_riot_mode", severity="fuerte")
+    assert engine.settings["effect_overrides"] == {"effect_riot_mode": {"rarity": "raro"}}
+    engine.set_effect_level("effect_riot_mode", rarity="comun")
+    assert engine.settings["effect_overrides"] == {}
+
+
+def test_rarity_weights_the_draw(monkeypatch):
+    import random
+    random.seed(7)
+    engine = make_chaos()
+    ids = ["effect_death", "effect_rotating_peds"]   # muy raro (1) contra común (10)
+    engine.settings["disabled_effects"] = [e.id for e in engine.effects if e.id not in ids]
+    wins = {i: 0 for i in ids}
+    for _ in range(2000):
+        wins[engine._pick(1, fresh=False)[0].id] += 1
+    assert 120 < wins["effect_death"] < 260   # ~1/11 de 2000
+
+
+def test_options_do_not_repeat_for_some_rounds():
+    engine = make_chaos(no_repeat_rounds=4)
+    engine.start()
+    seen = []
+    for _ in range(5):
+        seen.append({e.id for e in engine.options})
+        finish_phase(engine)
+    for i in range(1, 5):
+        assert not seen[i] & set().union(*seen[max(0, i - 4):i])
+
+
+def test_proportional_and_inverse_votes():
+    engine = make_chaos(vote_mode="proportional")
+    engine.start()
+    engine.votes = [0, 5, 0]
+    assert engine._winners() == [1]
+    engine.modifiers = {"inverse"}
+    engine.votes = [3, 5, 1]
+    assert engine._winners() == [2]
+    engine.modifiers = {"double"}
+    engine.settings["vote_mode"] = "most"
+    assert sorted(engine._winners()) == [0, 1]
+
+
+def win_meta(engine, meta_id):
+    engine.options[0] = META_BY_ID[meta_id]
+    engine.votes = [5, 0, 0]
+    finish_phase(engine)
+
+
+def test_meta_effects_change_next_round():
+    engine = make_chaos(meta_chance=100)
+    engine.start()
+    assert sum(e.is_meta for e in engine.options) == 1
+    win_meta(engine, "meta_hidden")
+    assert engine.modifiers == {"hidden"} and not any(e.is_meta for e in engine.options)
+    assert effects_sent(engine)[-1]["effectID"] == "effect__generic_empty"
+    engine.handle_chat(chat("kick", "ana", "2"))
+    engine._tick()
+    last_votes = [m for m in engine.server.sent if m["type"] == "votes"][-1]["data"]
+    assert last_votes["votes"] == [-1, -1, -1] and engine.votes_hidden
+    state = engine.overlay_state()
+    assert state["hidden"] and all(o["votes"] is None for o in state["options"]) and state["totalVotes"] is None
+    finish_phase(engine)   # al cerrar se muestran los votos reales
+    closing = [m["data"] for m in engine.server.sent if m["type"] == "votes" and m["data"]["pickedChoice"] > 0][-1]
+    assert closing["votes"] == [0, 1, 0]
+
+    win_meta(engine, "meta_double")
+    engine.votes = [2, 1, 0]
+    before = len(effects_sent(engine))
+    finish_phase(engine)
+    assert len(effects_sent(engine)) - before == 2
+
+    engine.options[0] = META_BY_ID["meta_lightning"]
+    engine.votes = [5, 0, 0]
+    finish_phase(engine)
+    assert engine.phase_total == 10
+
+    engine.options[0] = META_BY_ID["meta_triple"]
+    engine.votes = [5, 0, 0]
+    before = len(effects_sent(engine))
+    finish_phase(engine)
+    assert len(effects_sent(engine)) - before == 4   # el cartel del meta + 3 efectos
+
+
+def test_no_meta_when_the_mod_counts_votes():
+    engine = make_chaos(meta_chance=100, vote_source="mod")
+    engine.start()
+    assert not any(e.is_meta for e in engine.options)
+
+
+def test_stream_events_fire_effects_spaced():
+    engine = make_chaos()
+    engine.settings["events"]["gap"] = 3
+    engine.handle_stream_event({"type": "sub", "platform": "kick", "username": "ana"})
+    assert engine.pending_events == 0        # con el Chaos detenido no hace nada
+    engine.start()
+    engine.handle_stream_event({"type": "sub", "platform": "kick", "username": "ana"})
+    engine.handle_stream_event({"type": "bits", "platform": "twitch", "username": "beto", "amount": 50})
+    engine.handle_stream_event({"type": "gift", "platform": "twitch", "username": "caro", "amount": 10})
+    engine.handle_stream_event({"type": "follow", "platform": "kick", "username": "dani"})
+    assert engine.pending_events == 2        # bits bajo el mínimo y follow sin acción
+    for _ in range(4):
+        engine._tick()
+    sent = effects_sent(engine)
+    assert sent[-1]["subtext"].endswith("Sub de @ana")
+    for _ in range(4 * 3):
+        engine._tick()
+    assert engine.pending_events == 1        # todavía esperando la separación
+    for _ in range(4):
+        engine._tick()
+    gift = effects_sent(engine)[-1]
+    assert gift["subtext"].endswith("Subs regaladas de @caro")
+    assert engine.severity_of(gift["effectID"]) in ("fuerte", "extremo")
+
+
+def test_raid_event_waits_for_voting_to_start_rapid_fire():
+    engine = make_chaos(two_phase=True)
+    engine.start()
+    finish_phase(engine)
+    assert engine.phase == "cooldown"
+    engine.handle_stream_event({"type": "raid", "platform": "twitch", "username": "amigo", "amount": 20})
+    for _ in range(8):
+        engine._tick()
+    assert engine.pending_events == 1 and engine.phase == "cooldown"
+    finish_phase(engine)
+    assert engine.phase == "voting"
+    for _ in range(4):
+        engine._tick()
+    assert engine.phase == "rapid_fire" and engine.pending_events == 0
+
+
+def test_game_voting_toggle_and_numbered_options():
+    engine = make_chaos()
+    engine.start()
+    votes = [m["data"] for m in engine.server.sent if m["type"] == "votes"][-1]
+    assert votes["effects"] == [f"{i + 1}. {e.name}" for i, e in enumerate(engine.options)]
+    engine.set_game_voting(False)
+    votes = [m["data"] for m in engine.server.sent if m["type"] == "votes"][-1]
+    assert votes["effects"] == ["", "", ""] and len(votes["effectIDs"]) == 3
+    assert engine.overlay_state()["options"][0]["name"] == engine.options[0].name   # el overlay sigue
+
+
+def test_fired_effects_reach_the_overlay():
+    engine = make_chaos()
+    fired = []
+    engine.effect_fired.connect(fired.append)
+    by_id = {e.id: e for e in engine.effects}
+    engine.fire_effect(by_id["effect_riot_mode"], "Chat · 3 de 4 votos")
+    engine.fire_effect(by_id["effect_death"], "Chat · 1 de 1 votos")
+    assert fired[0] == {"name": by_id["effect_riot_mode"].name, "subtext": "Chat · 3 de 4 votos",
+                        "severity": "fuerte", "seconds": 30, "meta": False}
+    assert fired[1]["seconds"] == 0     # instantáneo
+    sent = effects_sent(engine)
+    assert sent[0]["subtext"] == "Fuerte · Chat · 3 de 4 votos" and sent[1]["subtext"] == "Chat · 1 de 1 votos"
 
 
 # ---------------------------------------------------------------- Kick Plays

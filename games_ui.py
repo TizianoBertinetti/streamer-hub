@@ -9,6 +9,7 @@ import os
 import time
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -19,8 +20,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QProgressBar,
     QSpinBox,
@@ -30,7 +29,11 @@ from PySide6.QtWidgets import (
 )
 
 import ui_kit as ui
-from chaos import PHASE_NAMES, disable_mod_kick_votes, read_mod_config
+from chaos import (
+    EVENT_ACTIONS, EVENT_TYPES, META_EFFECTS, MOD_DRAWING_KEYS, MODIFIER_NAMES, PHASE_NAMES,
+    disable_mod_kick_votes, read_mod_config, write_mod_values,
+)
+from chaos_levels import RARITIES, RARITY_NAMES, SEVERITIES, SEVERITY_NAMES, is_instant
 from kickplays import PRESETS, parse_keys
 
 PLATFORMS = (("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"), ("youtube", "YouTube"))
@@ -127,7 +130,11 @@ class GamesUI:
         rnd.add(grid)
         self.chaos_now = ui.NowPlaying("Último efecto", "Último efecto", "Todavía no salió ningún efecto")
         rnd.add(self.chaos_now)
-        rnd.add(ui.note("El chat vota escribiendo 1, 2 o 3 (un voto por persona y ronda)."))
+        self.lbl_round_rules = ui.status_text("idle", "")
+        self.lbl_round_rules.setVisible(False)
+        rnd.add(self.lbl_round_rules)
+        rnd.add(ui.note("El chat vota escribiendo 1, 2 o 3 (un voto por persona y ronda). Gravedad, "
+                        "metaefectos y eventos del stream se configuran en la pestaña Reglas."))
 
         # Historial
         self.list_chaos_log = ui.log_list()
@@ -160,7 +167,6 @@ class GamesUI:
         cb_two.toggled.connect(lambda v: (cfg.__setitem__("two_phase", v), sp_window.setEnabled(v), self._save()))
         form.add_full(cb_two)
         form.add_row("Ventana de votación", sp_window)
-        form.add_row("Duración de efectos", self._spin(cfg, "effect_duration", 5, 600, " s"))
         cmb_src = QComboBox()
         cmb_src.addItem("La app (todas las plataformas)", "app")
         cmb_src.addItem("El mod (solo Kick, como la GUI original)", "mod")
@@ -176,23 +182,10 @@ class GamesUI:
         form.add_row("Canje de fuego rápido", inp_reward)
         form.add_row("Fuego rápido dura", self._spin(cfg, "rapid_fire_seconds", 5, 120, " s"))
         conf.add(form)
-        conf.add(ui.note("Los cambios de tiempos se aplican desde la próxima ronda."))
+        conf.add(ui.note("Los cambios de tiempos se aplican desde la próxima ronda. El overlay de OBS, la "
+                         "votación en el juego y el archivo del mod están en la pestaña Pantalla."))
 
-        # Archivo de config del mod
-        modcfg = ui.Panel("Archivo del mod", "設定ファイル")
-        self.inp_mod_path = QLineEdit(cfg.get("mod_config_path", ""))
-        self.inp_mod_path.setPlaceholderText("TrilogyChaosMod.SA.toml (carpeta del GTA SA)")
-        self.inp_mod_path.setReadOnly(True)
-        modcfg.add(ui.inline(self.inp_mod_path, ui.button("Buscar…", on_click=self._pick_mod_config),
-                             spacing=6, stretch_end=False))
-        self.lbl_mod_status = ui.status_text("idle", "Opcional: sirve para revisar que el mod no cuente votos "
-                                                     "por su cuenta.")
-        modcfg.add(self.lbl_mod_status)
-        self.btn_mod_fix = ui.button("Que el mod no cuente votos (ChatroomId = 0)", on_click=self._fix_mod_config)
-        self.btn_mod_fix.setVisible(False)
-        modcfg.add(ui.button_row(self.btn_mod_fix))
-
-        lay.addLayout(ui.columns([rnd, hist], [conn, conf, modcfg], stretches=[3, 2]))
+        lay.addLayout(ui.columns([rnd, hist], [conn, conf], stretches=[3, 2]))
         self._check_mod_config()
         self.refresh_chaos()
         return body
@@ -220,16 +213,27 @@ class GamesUI:
                 self.lbl_time.setText("--:--")
                 self.bar_time.setValue(0)
             total = sum(c.votes) or 1
+            hidden = c.votes_hidden
             for i, (name, bar, count) in enumerate(self.vote_rows):
                 if i < len(c.options) and c.phase in ("voting", "cooldown"):
-                    name.setText(c.options[i].name)
-                    bar.setValue(int(100 * c.votes[i] / total))
-                    count.setText(f"{c.votes[i]} voto{'s' if c.votes[i] != 1 else ''}")
+                    effect = c.options[i]
+                    name.setText(f"{effect.name}  ·  meta" if effect.is_meta else effect.name)
+                    bar.setValue(0 if hidden else int(100 * c.votes[i] / total))
+                    count.setText("? votos" if hidden else f"{c.votes[i]} voto{'s' if c.votes[i] != 1 else ''}")
                 else:
                     name.setText("—")
                     bar.setValue(0)
                     count.setText("")
             self.chaos_now.set_text(c.last_effect)
+            notes = []
+            if running and c.modifiers:
+                notes.append("Esta ronda: " + ", ".join(MODIFIER_NAMES[m] for m in sorted(c.modifiers)))
+            if running and c.next_modifiers:
+                notes.append("Próxima: " + ", ".join(MODIFIER_NAMES[m] for m in sorted(c.next_modifiers)))
+            if running and c.pending_events:
+                notes.append(f"{c.pending_events} evento{'s' if c.pending_events != 1 else ''} en cola")
+            ui.set_status_text(self.lbl_round_rules, "warn", "△ " + " · ".join(notes) if notes else "")
+            self.lbl_round_rules.setVisible(bool(notes))
         if not running:
             self.hub.set_status("chaos.game", "idle", "Apagado")
         elif c.server.is_connected():
@@ -257,12 +261,19 @@ class GamesUI:
             return
         path = self.chaos.settings.get("mod_config_path", "")
         self.btn_mod_fix.setVisible(False)
+        info = read_mod_config(path) if path and os.path.isfile(path) else None
+        self.inp_chatroom.setEnabled(info is not None)
+        self.btn_mod_save.setEnabled(info is not None)
+        for key, cb in self.mod_draw_checks.items():
+            cb.setEnabled(info is not None and key in info["drawing"])
+            cb.setChecked(bool(info and info["drawing"].get(key, False)))
+        if info is not None:
+            self.inp_chatroom.setText(str(info["chatroom_id"] or 0))
         if not path:
             return
-        if not os.path.isfile(path):
+        if info is None:
             ui.set_status_text(self.lbl_mod_status, "error", "No se encontró el archivo.")
             return
-        info = read_mod_config(path)
         port = int(self.chaos.settings.get("port", 42069))
         problems = []
         if info["port"] is not None and info["port"] != port:
@@ -275,7 +286,8 @@ class GamesUI:
         if not counts_itself and self.chaos.settings.get("vote_source") == "mod":
             problems.append("el mod no tiene ChatroomId: en modo «El mod» no va a contar votos")
         if problems:
-            ui.set_status_text(self.lbl_mod_status, "warn", "△ " + "; ".join(problems).capitalize() + ".")
+            text = "; ".join(problems)
+            ui.set_status_text(self.lbl_mod_status, "warn", "△ " + text[0].upper() + text[1:] + ".")
         else:
             ui.set_status_text(self.lbl_mod_status, "ok", "○ La configuración del mod coincide con la app.")
 
@@ -290,8 +302,259 @@ class GamesUI:
         self._check_mod_config()
 
     # ------------------------------------------------------------------
+    # Pantalla: overlay de OBS y lo que dibuja el juego
+    # ------------------------------------------------------------------
+    def create_display_page(self):
+        cfg = self.chaos.settings
+        ov = cfg.setdefault("overlay", {})
+        body, lay = ui.page_body()
+
+        look = ui.Panel("Overlay para OBS", "表示")
+        look.add(self.hub.obs_link("chaos"))
+        form = ui.FormGrid()
+        seg_style = ui.Segmented([("lacquer", "Laca"), ("paper", "Papel")], ov.get("style", "lacquer"))
+        seg_style.changed.connect(lambda v: (ov.__setitem__("style", v), self._save_overlay()))
+        form.add_row("Estilo", seg_style)
+        cmb_pos = QComboBox()
+        cmb_pos.addItem("Abajo, al centro", "bottom")
+        cmb_pos.addItem("Arriba, al centro", "top")
+        cmb_pos.setCurrentIndex(1 if str(ov.get("position", "bottom")).startswith("top") else 0)
+        cmb_pos.currentIndexChanged.connect(
+            lambda _: (ov.__setitem__("position", cmb_pos.currentData()), self._save_overlay()))
+        form.add_row("Barra", cmb_pos)
+        cb_fx = QCheckBox("Avisar cada efecto que sale (con su gravedad y quién lo pidió)")
+        cb_fx.setChecked(bool(ov.get("show_effects", True)))
+        cb_fx.toggled.connect(lambda v: (ov.__setitem__("show_effects", v), self._save_overlay()))
+        form.add_full(cb_fx)
+        look.add(form)
+        look.add(ui.note("Fuente de navegador de pantalla completa (1920×1080). Como en el Chaos Mod "
+                         "original: una barra centrada con las tres opciones, su número, gravedad y votos, y el "
+                         "tiempo. Con votos ocultos no muestra los votos hasta el final. Si la votación también "
+                         "se ve en el juego, la captura del juego la muestra en el stream: ponelas en lugares "
+                         "distintos (el overlay abajo y la del juego arriba, por ejemplo)."))
+        self.chaos_view = self.hub.make_preview_view()
+        self.chaos_view.setMinimumHeight(260)
+        self.hub.register_preview(self.chaos_view, "chaos")
+        look.add(self.hub.preview_frame(self.chaos_view))
+        look.add(ui.button_row(ui.button("Probar con una ronda de ejemplo", on_click=self._overlay_demo,
+                                         tooltip="Manda una votación y un efecto de mentira al overlay")))
+
+        game = ui.Panel("En el juego", "ゲーム画面")
+        cb_game = QCheckBox("Mostrar la votación en el juego")
+        cb_game.setChecked(self.chaos.game_voting)
+        cb_game.toggled.connect(lambda v: (self.chaos.set_game_voting(v), self._save()))
+        game.add(cb_game)
+        game.add(ui.note("Para verla mientras jugás. Se aplica al momento. Si la ronda tiene votos ocultos, en "
+                         "el juego aparece «?%» hasta que cierra la votación. La lista de efectos activos "
+                         "la dibuja siempre el mod."))
+
+        modcfg = ui.Panel("Archivo del mod", "設定ファイル")
+        self.inp_mod_path = QLineEdit(cfg.get("mod_config_path", ""))
+        self.inp_mod_path.setPlaceholderText("TrilogyChaosMod.SA.toml (carpeta del GTA SA)")
+        self.inp_mod_path.setReadOnly(True)
+        modcfg.add(ui.inline(self.inp_mod_path, ui.button("Buscar…", on_click=self._pick_mod_config),
+                             spacing=6, stretch_end=False))
+        self.lbl_mod_status = ui.status_text("idle", "Elegí el archivo para revisarlo y cambiarlo desde acá.")
+        modcfg.add(self.lbl_mod_status)
+        self.btn_mod_fix = ui.button("Que el mod no cuente votos (ChatroomId = 0)", on_click=self._fix_mod_config)
+        self.btn_mod_fix.setVisible(False)
+        modcfg.add(ui.button_row(self.btn_mod_fix))
+
+        form = ui.FormGrid()
+        self.inp_chatroom = QLineEdit()
+        self.inp_chatroom.setValidator(QIntValidator(0, 2_000_000_000, self.inp_chatroom))
+        self.inp_chatroom.setPlaceholderText("0 = el mod no se conecta a Kick")
+        self.inp_chatroom.setToolTip("Número del chat de Kick (Kick.ChatroomId del .toml)")
+        form.add_row("ChatroomId", ui.inline(
+            self.inp_chatroom, ui.button("Usar el mío", on_click=self._use_my_chatroom,
+                                         tooltip="El que encontró el MultiChat al conectarse a Kick"),
+            spacing=6, stretch_end=False),
+            hint="Solo hace falta si «Cuenta los votos» es «El mod». Con «La app», los votos de Kick llegan "
+                 "por el MultiChat, igual que los de las otras plataformas, y acá va 0.")
+        self.mod_draw_checks = {}
+        for key, text in MOD_DRAWING_KEYS:
+            cb = QCheckBox(text)
+            self.mod_draw_checks[key] = cb
+            form.add_full(cb)
+        modcfg.add(form)
+        self.btn_mod_save = ui.button("Guardar en el archivo", "primary", on_click=self._save_mod_values)
+        modcfg.add(ui.button_row(self.btn_mod_save, align="right"))
+        modcfg.add(ui.note("El juego lee el archivo al arrancar: reinicialo para ver los cambios. Si usás el "
+                           "overlay, conviene apagar la barra de arriba: el overlay ya muestra el tiempo."))
+
+        lay.addLayout(ui.columns([look], [game, modcfg], stretches=[1, 1]))
+        self._check_mod_config()
+        return body
+
+    def _save_overlay(self):
+        self._save()
+        self.hub.emit_socket("chaos_state", self.chaos.overlay_state())
+
+    def _overlay_demo(self):
+        """Ronda de mentira para ver el overlay sin el juego (no toca el estado del Chaos)."""
+        if self.chaos.running:
+            self._chaos_log("El Chaos está andando: el overlay ya muestra la ronda real.", False)
+            return
+        picks = self.chaos._pick(2, fresh=False)
+        state = self.chaos.overlay_state()
+        options = [{"name": e.name, "severity": self.chaos.severity_of(e.id), "meta": False, "votes": v}
+                   for e, v in zip(picks, (7, 3))]
+        options.insert(1, {"name": "Doble caos", "severity": "", "meta": True, "votes": 5})
+        state.update(running=True, phase="voting", mode="Votación", timeLeft=18, total=30, options=options,
+                     totalVotes=15, rules=["votación relámpago"], pending=1)
+        self.hub.emit_socket("chaos_state", state)
+        self.hub.emit_socket("chaos_effect", {"name": picks[0].name, "subtext": "Sub de @uplifto",
+                                              "severity": self.chaos.severity_of(picks[0].id),
+                                              "seconds": self.chaos.duration_ms(picks[0]) // 1000, "meta": False})
+        QTimer.singleShot(9000, lambda: None if self.chaos.running else
+                          self.hub.emit_socket("chaos_state", self.chaos.overlay_state()))
+
+    def _use_my_chatroom(self):
+        chatroom = getattr(self.hub, "kick_chatroom_id", None)
+        if not chatroom:
+            ui.set_status_text(self.lbl_mod_status, "warn", "△ Conectá Kick en el MultiChat y probá de nuevo.")
+            return
+        self.inp_chatroom.setText(str(chatroom))
+
+    def _save_mod_values(self):
+        path = self.chaos.settings.get("mod_config_path", "")
+        values = {key: cb.isChecked() for key, cb in self.mod_draw_checks.items()}
+        values["ChatroomId"] = int(self.inp_chatroom.text() or 0)
+        if write_mod_values(path, values):
+            self._chaos_log("Archivo del mod guardado. Reiniciá el juego para que lo tome.", True)
+            self._check_mod_config()
+            ui.set_status_text(self.lbl_mod_status, "ok", "○ Guardado. Reiniciá el juego para que lo tome.")
+        else:
+            ui.set_status_text(self.lbl_mod_status, "error", "× No se pudo guardar el archivo.")
+
+    # ------------------------------------------------------------------
+    # Reglas: duración por gravedad, votación, metaefectos y eventos
+    # ------------------------------------------------------------------
+    def create_rules_page(self):
+        cfg = self.chaos.settings
+        body, lay = ui.page_body()
+
+        dur = ui.Panel("Duración por gravedad", "重さ")
+        form = ui.FormGrid()
+        secs = cfg.setdefault("severity_seconds", {})
+        hints = {"suave": "Visuales y graciosos: peatones girando, autos chiquitos, letras raras.",
+                 "normal": "Cambian la forma de jugar sin ser un castigo.",
+                 "fuerte": "Todos contra CJ, controles invertidos, cámara imposible.",
+                 "extremo": "Lo más probable es que CJ muera: agua de lava, morir de un golpe."}
+        for key, name, default in SEVERITIES:
+            secs.setdefault(key, default)
+            sp = self._spin(secs, key, 5, 600, " s")
+            sp.valueChanged.connect(lambda _: self._refresh_fx_rows())
+            form.add_row(name, sp, hint=hints[key])
+        dur.add(form)
+        dur.add(ui.note("La gravedad de cada efecto se cambia en la pestaña Efectos. Los efectos "
+                        "instantáneos (muerte, teletransportes, dinero) no usan la duración."))
+
+        vote = ui.Panel("Votación", "投票")
+        form = ui.FormGrid()
+        cmb_mode = QComboBox()
+        cmb_mode.addItem("Gana el más votado", "most")
+        cmb_mode.addItem("Sorteo según los votos", "proportional")
+        cmb_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        cmb_mode.setMinimumContentsLength(12)
+        cmb_mode.setCurrentIndex(max(0, cmb_mode.findData(cfg.get("vote_mode", "most"))))
+        cmb_mode.currentIndexChanged.connect(
+            lambda _: (cfg.__setitem__("vote_mode", cmb_mode.currentData()), self._save()))
+        form.add_row("Ganador", cmb_mode,
+                     hint="Proporcional: una opción con 30 % de los votos tiene 30 % de chances de ganar.")
+        form.add_row("No repetir durante", self._spin(cfg, "no_repeat_rounds", 0, 20, " rondas"),
+                     hint="Un efecto que estuvo en la votación no vuelve hasta pasadas esas rondas.")
+        vote.add(form)
+        vote.add(ui.note("La frecuencia de cada efecto (común, raro, muy raro) también se cambia en Efectos: "
+                         "un efecto común sale unas 10 veces más que uno muy raro."))
+
+        meta = ui.Panel("Metaefectos", "メタ")
+        form = ui.FormGrid()
+        form.add_row("Aparecen en", self._spin(cfg, "meta_chance", 0, 100, " % de las rondas"))
+        meta.add(form)
+        disabled = cfg.setdefault("meta_disabled", [])
+        for mid, name, desc in META_EFFECTS:
+            cb = QCheckBox(name)
+            cb.setChecked(mid not in disabled)
+            cb.setToolTip(desc)
+            cb.toggled.connect(lambda v, m=mid: self._toggle_meta(m, v))
+            meta.add(ui.column(cb, ui.note(desc), spacing=0, stretch_end=False))
+        meta.add(ui.note("Un metaefecto ocupa una de las tres opciones. Si gana, cambia las reglas de la "
+                         "votación siguiente. Solo funcionan cuando la app cuenta los votos."))
+
+        ev_cfg = cfg.setdefault("events", {})
+        events = ui.Panel("Eventos del stream", "イベント")
+        cb_on = QCheckBox("Subs, donaciones y raids lanzan caos")
+        cb_on.setChecked(bool(ev_cfg.get("enabled", True)))
+        events.add(cb_on)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(1, 1)
+        grid.addWidget(ui.caption("Evento"), 0, 0)
+        grid.addWidget(ui.caption("Qué pasa"), 0, 1)
+        grid.addWidget(ui.caption("Mínimo"), 0, 2)
+        types = ev_cfg.setdefault("types", {})
+        mins_hint = {"gift": " subs", "bits": " bits", "raid": " personas", "resub": " meses"}
+        rows = []
+        for r, (key, name) in enumerate(EVENT_TYPES, start=1):
+            rule = types.setdefault(key, {"action": "none", "min": 0})
+            cmb = QComboBox()
+            for akey, aname in EVENT_ACTIONS:
+                cmb.addItem(aname, akey)
+            cmb.setCurrentIndex(max(0, cmb.findData(rule.get("action", "none"))))
+            cmb.currentIndexChanged.connect(
+                lambda _, c=cmb, rl=rule: (rl.__setitem__("action", c.currentData()), self._save()))
+            sp = QSpinBox()
+            sp.setRange(0, 100000)
+            sp.setSuffix(mins_hint.get(key, ""))
+            sp.setValue(int(rule.get("min", 0) or 0))
+            sp.setFixedWidth(118)
+            cmb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cmb.setMinimumContentsLength(12)
+            sp.valueChanged.connect(lambda v, rl=rule: (rl.__setitem__("min", v), self._save()))
+            if key in ("follow", "sub"):
+                sp.setVisible(False)
+            grid.addWidget(ui.field_label(name), r, 0)
+            grid.addWidget(cmb, r, 1)
+            grid.addWidget(sp, r, 2)
+            rows += [cmb, sp]
+        events.add(grid)
+        form = ui.FormGrid()
+        sp_gap = self._spin(ev_cfg, "gap", 0, 120, " s")
+        form.add_row("Separación", sp_gap, hint="Si llegan varios eventos juntos, se lanzan de a uno con "
+                                                "esta pausa (como mucho 10 en cola).")
+        events.add(form)
+
+        def set_enabled(v):
+            ev_cfg["enabled"] = v
+            for w in rows + [sp_gap]:
+                w.setEnabled(v)
+            self._save()
+        cb_on.toggled.connect(set_enabled)
+        for w in rows + [sp_gap]:
+            w.setEnabled(cb_on.isChecked())
+        events.add(ui.note("Solo funcionan con el Chaos iniciado. «Efecto heavy» elige entre los fuertes y "
+                           "extremos; el fuego rápido espera a la próxima votación. El mínimo de donación es "
+                           "en la moneda en que llega. Las alertas de prueba también cuentan."))
+
+        lay.addLayout(ui.columns([dur, vote, meta], [events], stretches=[5, 4]))
+        return body
+
+    def _toggle_meta(self, meta_id: str, enabled: bool):
+        disabled = set(self.chaos.settings.get("meta_disabled") or [])
+        if enabled:
+            disabled.discard(meta_id)
+        else:
+            disabled.add(meta_id)
+        self.chaos.settings["meta_disabled"] = sorted(disabled)
+        self._save()
+
+    # ------------------------------------------------------------------
     # Efectos
     # ------------------------------------------------------------------
+    FX_COLS = ("Efecto", "Categoría", "Gravedad", "Duración", "Frecuencia")
+
     def create_effects_page(self):
         body, lay = ui.page_body(scroll=False)
         bar = QHBoxLayout()
@@ -304,58 +567,159 @@ class GamesUI:
         for cat in sorted({e.category for e in self.chaos.effects}):
             self.cmb_fx_cat.addItem(cat, cat)
         self.cmb_fx_cat.currentIndexChanged.connect(self._filter_effects)
+        self.cmb_fx_sev = QComboBox()
+        self.cmb_fx_sev.addItem("Toda gravedad", "")
+        for key, name, _ in SEVERITIES:
+            self.cmb_fx_sev.addItem(name, key)
+        self.cmb_fx_sev.currentIndexChanged.connect(self._filter_effects)
         bar.addWidget(self.inp_fx_search, 2)
         bar.addWidget(self.cmb_fx_cat, 1)
+        bar.addWidget(self.cmb_fx_sev, 1)
         bar.addWidget(ui.button("Habilitar visibles", on_click=lambda: self._set_visible_effects(True)))
         bar.addWidget(ui.button("Deshabilitar visibles", on_click=lambda: self._set_visible_effects(False)))
         lay.addLayout(bar)
 
-        self.list_fx = QListWidget()
-        self.list_fx.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tbl_fx = QTableWidget(len(self.chaos.effects), len(self.FX_COLS))
+        self.tbl_fx.setHorizontalHeaderLabels(self.FX_COLS)
+        self.tbl_fx.verticalHeader().setVisible(False)
+        self.tbl_fx.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tbl_fx.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.tbl_fx.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        head = self.tbl_fx.horizontalHeader()
+        head.setSectionResizeMode(0, QHeaderView.Stretch)
+        for col in range(1, len(self.FX_COLS)):
+            head.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         disabled = set(self.chaos.settings.get("disabled_effects") or [])
-        for e in self.chaos.effects:
-            item = QListWidgetItem(f"{e.name}  ·  {e.category}")
+        self.tbl_fx.blockSignals(True)
+        for row, e in enumerate(self.chaos.effects):
+            item = QTableWidgetItem(e.name)
             item.setData(Qt.UserRole, e.id)
             item.setToolTip(e.id)
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Unchecked if e.id in disabled else Qt.Checked)
-            self.list_fx.addItem(item)
-        self.list_fx.itemChanged.connect(self._effect_toggled)
+            self.tbl_fx.setItem(row, 0, item)
+            self.tbl_fx.setItem(row, 1, QTableWidgetItem(e.category))
+            for col in (2, 3, 4):
+                self.tbl_fx.setItem(row, col, QTableWidgetItem(""))
+        self.tbl_fx.blockSignals(False)
+        self._refresh_fx_rows()
+        self.tbl_fx.itemChanged.connect(self._effect_toggled)
+        self.tbl_fx.itemSelectionChanged.connect(self._fx_selection_changed)
+
+        # Editor de los efectos elegidos
+        self.cmb_fx_set_sev = QComboBox()
+        for key, name, _ in SEVERITIES:
+            self.cmb_fx_set_sev.addItem(name, key)
+        self.cmb_fx_set_sev.activated.connect(lambda _: self._set_selected_level(
+            severity=self.cmb_fx_set_sev.currentData()))
+        self.cmb_fx_set_rar = QComboBox()
+        for key, name, _ in RARITIES:
+            self.cmb_fx_set_rar.addItem(name, key)
+        self.cmb_fx_set_rar.activated.connect(lambda _: self._set_selected_level(
+            rarity=self.cmb_fx_set_rar.currentData()))
+        self.btn_fx_reset = ui.button("Valores por defecto", on_click=self._reset_selected_levels,
+                                      tooltip="Vuelve a la gravedad y frecuencia originales de los elegidos")
+        self.lbl_fx_sel = ui.label("Elegí uno o varios efectos (Ctrl o Shift + clic).", "muted")
+        editor = QHBoxLayout()
+        editor.setSpacing(8)
+        editor.addWidget(self.lbl_fx_sel, 1)
+        editor.addWidget(ui.field_label("Gravedad"))
+        editor.addWidget(self.cmb_fx_set_sev)
+        editor.addWidget(ui.field_label("Frecuencia"))
+        editor.addWidget(self.cmb_fx_set_rar)
+        editor.addWidget(self.btn_fx_reset)
 
         self.lbl_fx_count = ui.label("", "muted")
         self.btn_fx_fire = ui.button("Lanzar el elegido ahora", "primary", on_click=self._fire_selected,
                                      tooltip="Manda el efecto al juego sin votación")
         panel = ui.Panel("Efectos del Chaos Mod", "効果一覧", grow=True, actions=[self.lbl_fx_count])
-        panel.add(self.list_fx, 1)
-        panel.add(ui.note("Tildá los efectos que pueden salir en las votaciones. Los cambios valen desde la "
-                          "próxima ronda."))
+        panel.add(self.tbl_fx, 1)
+        panel.add(editor)
+        panel.add(ui.note("Tildá los efectos que pueden salir en las votaciones. La gravedad define cuánto "
+                          "dura (se ajusta en Reglas) y la frecuencia, cuántas chances tiene de salir. Los "
+                          "cambios valen desde la próxima ronda."))
         panel.add(ui.button_row(self.btn_fx_fire, align="right"))
         lay.addWidget(panel, 1)
+        self._fx_selection_changed()
         self._update_fx_count()
         return body
+
+    def _fx_row_id(self, row: int) -> str:
+        return self.tbl_fx.item(row, 0).data(Qt.UserRole)
+
+    def _refresh_fx_rows(self, rows=None):
+        if not hasattr(self, "tbl_fx"):
+            return
+        c = self.chaos
+        self.tbl_fx.blockSignals(True)
+        for row in (range(self.tbl_fx.rowCount()) if rows is None else rows):
+            eid = self._fx_row_id(row)
+            sev = c.severity_of(eid)
+            overrides = c.level_override(eid)
+            self.tbl_fx.item(row, 2).setText(SEVERITY_NAMES[sev] + (" *" if "severity" in overrides else ""))
+            self.tbl_fx.item(row, 3).setText("al instante" if is_instant(eid) else f"{c.severity_seconds(sev)} s")
+            self.tbl_fx.item(row, 4).setText(RARITY_NAMES[c.rarity_of(eid)] +
+                                             (" *" if "rarity" in overrides else ""))
+        self.tbl_fx.blockSignals(False)
+
+    def _selected_fx_rows(self) -> list[int]:
+        return sorted({i.row() for i in self.tbl_fx.selectedIndexes() if not self.tbl_fx.isRowHidden(i.row())})
+
+    def _fx_selection_changed(self):
+        rows = self._selected_fx_rows()
+        for w in (self.cmb_fx_set_sev, self.cmb_fx_set_rar, self.btn_fx_reset):
+            w.setEnabled(bool(rows))
+        self.btn_fx_fire.setEnabled(len(rows) == 1)
+        if not rows:
+            self.lbl_fx_sel.setText("Elegí uno o varios efectos (Ctrl o Shift + clic).")
+            return
+        first = self._fx_row_id(rows[0])
+        self.lbl_fx_sel.setText(self.tbl_fx.item(rows[0], 0).text() if len(rows) == 1
+                                else f"{len(rows)} efectos elegidos")
+        self.cmb_fx_set_sev.setCurrentIndex(self.cmb_fx_set_sev.findData(self.chaos.severity_of(first)))
+        self.cmb_fx_set_rar.setCurrentIndex(self.cmb_fx_set_rar.findData(self.chaos.rarity_of(first)))
+
+    def _set_selected_level(self, severity=None, rarity=None):
+        rows = self._selected_fx_rows()
+        for row in rows:
+            self.chaos.set_effect_level(self._fx_row_id(row), severity=severity, rarity=rarity)
+        self._refresh_fx_rows(rows)
+        self._save()
+
+    def _reset_selected_levels(self):
+        rows = self._selected_fx_rows()
+        overrides = self.chaos.settings.get("effect_overrides") or {}
+        for row in rows:
+            overrides.pop(self._fx_row_id(row), None)
+        self._refresh_fx_rows(rows)
+        self._fx_selection_changed()
+        self._save()
 
     def _filter_effects(self):
         text = self.inp_fx_search.text().strip().lower()
         cat = self.cmb_fx_cat.currentData() or ""
+        sev = self.cmb_fx_sev.currentData() or ""
         by_id = {e.id: e for e in self.chaos.effects}
-        for i in range(self.list_fx.count()):
-            item = self.list_fx.item(i)
-            e = by_id.get(item.data(Qt.UserRole))
-            visible = (not cat or e.category == cat) and (not text or text in e.name.lower() or text in e.id)
-            item.setHidden(not visible)
+        for row in range(self.tbl_fx.rowCount()):
+            e = by_id.get(self._fx_row_id(row))
+            visible = ((not cat or e.category == cat) and (not sev or self.chaos.severity_of(e.id) == sev)
+                       and (not text or text in e.name.lower() or text in e.id))
+            self.tbl_fx.setRowHidden(row, not visible)
+        self._fx_selection_changed()
 
     def _set_visible_effects(self, enabled: bool):
-        self.list_fx.blockSignals(True)
-        for i in range(self.list_fx.count()):
-            item = self.list_fx.item(i)
-            if not item.isHidden():
-                item.setCheckState(Qt.Checked if enabled else Qt.Unchecked)
-                self.chaos.set_effect_enabled(item.data(Qt.UserRole), enabled)
-        self.list_fx.blockSignals(False)
+        self.tbl_fx.blockSignals(True)
+        for row in range(self.tbl_fx.rowCount()):
+            if not self.tbl_fx.isRowHidden(row):
+                self.tbl_fx.item(row, 0).setCheckState(Qt.Checked if enabled else Qt.Unchecked)
+                self.chaos.set_effect_enabled(self._fx_row_id(row), enabled)
+        self.tbl_fx.blockSignals(False)
         self._save()
         self._update_fx_count()
 
     def _effect_toggled(self, item):
+        if item.column() != 0:
+            return
         self.chaos.set_effect_enabled(item.data(Qt.UserRole), item.checkState() == Qt.Checked)
         self._save()
         self._update_fx_count()
@@ -364,10 +728,10 @@ class GamesUI:
         self.lbl_fx_count.setText(f"{len(self.chaos.enabled_effects())} de {len(self.chaos.effects)} habilitados")
 
     def _fire_selected(self):
-        item = self.list_fx.currentItem()
-        if item is None:
+        rows = self._selected_fx_rows()
+        if len(rows) != 1:
             return
-        effect = next((e for e in self.chaos.effects if e.id == item.data(Qt.UserRole)), None)
+        effect = next((e for e in self.chaos.effects if e.id == self._fx_row_id(rows[0])), None)
         if effect is None:
             return
         if not self.chaos.server.is_connected():
@@ -625,10 +989,25 @@ class GamesUI:
             "En **Chaos Mod**, tocá **Iniciar Chaos** y abrí el juego: se conecta solo.",
             "El chat vota con `1`, `2` o `3`. Con *La app* cuentan los votos de Kick, TikTok, Twitch y YouTube.",
             "Para que el mod no cuente los votos de Kick por su cuenta, elegí su archivo .toml en "
-            "**Archivo del mod** y poné `ChatroomId = 0` con el botón.",
-            "En **Efectos** elegís cuáles pueden salir y podés lanzar uno a mano.",
+            "**Pantalla → Archivo del mod** y poné `ChatroomId = 0` con el botón. Con *La app* los votos "
+            "de Kick llegan por el MultiChat, así que el mod no necesita conectarse a Kick.",
+            "En **Pantalla** está el **overlay para OBS** (opciones numeradas, gravedad, votos y tiempo) y "
+            "el interruptor para ver o no la votación dentro del juego.",
+            "En **Efectos** elegís cuáles pueden salir, su gravedad y su frecuencia, y podés lanzar uno a mano.",
         ])
         doc.note("El canje de fuego rápido (por defecto «Rapid Fire») dispara 15 segundos de efectos al azar.")
+        doc.heading("Reglas", "規則")
+        doc.bullets([
+            "**Gravedad:** cada efecto es suave, normal, fuerte o extremo, y dura según eso (por defecto "
+            "60, 45, 30 y 20 segundos). Unos peatones girando duran un minuto; que todos ataquen a CJ, "
+            "medio minuto.",
+            "**Frecuencia:** común, raro o muy raro. Los que matan a CJ o cortan la partida vienen como raros.",
+            "**Sin repetidos:** un efecto que estuvo en la votación no vuelve hasta pasadas unas rondas.",
+            "**Metaefectos:** a veces una opción cambia las reglas de la próxima votación: votos ocultos, "
+            "gana el menos votado, doble caos o votación relámpago. *Triple caos* lanza tres efectos al instante.",
+            "**Eventos del stream:** un sub, una donación o un raid pueden lanzar un efecto (suave, al azar "
+            "o heavy) o el fuego rápido, con un mínimo por tipo.",
+        ])
         doc.heading("Kick Plays", "チャットで操作")
         doc.paragraph("El chat juega: cada comando del chat aprieta teclas en el juego, como Twitch Plays.")
         doc.bullets([

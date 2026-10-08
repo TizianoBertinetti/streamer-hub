@@ -2,17 +2,24 @@
   // Conexión Socket.IO al propio puerto del overlay
   const socket = io();
 
-  // Identidad de cada tipo de evento: nombre, rótulo japonés, sello y unidad de la cifra
+  // Identidad de cada tipo de evento: nombre, rótulo japonés, sello, color y unidad de la cifra
   const TYPES = {
-    follow: { label: 'Nuevo seguidor', jp: 'フォロー',  seal: '縁', unit: null },
-    sub:    { label: 'Suscripción',    jp: 'サブスク',  seal: '祝', unit: null },
-    resub:  { label: 'Resuscripción',  jp: '継続',     seal: '継', unit: 'meses' },
-    gift:   { label: 'Regalo',         jp: 'ギフト',   seal: '贈', unit: 'regalos' },
-    bits:   { label: 'Bits',           jp: 'ビッツ',   seal: '銭', unit: 'bits' },
-    raid:   { label: 'Raid',           jp: 'レイド',   seal: '援', unit: 'espectadores' },
-    other:  { label: 'Evento',         jp: 'お知らせ', seal: '報', unit: null },
+    follow:   { label: 'Nuevo seguidor', jp: 'フォロー',  seal: '縁', color: 'ai',       unit: null },
+    sub:      { label: 'Suscripción',    jp: 'サブスク',  seal: '祝', color: 'shu',      unit: null },
+    resub:    { label: 'Resuscripción',  jp: '継続',     seal: '継', color: 'beni',     unit: 'meses' },
+    gift:     { label: 'Regalo',         jp: 'ギフト',   seal: '贈', color: 'kin',      unit: 'regalos' },
+    bits:     { label: 'Bits',           jp: 'ビッツ',   seal: '銭', color: 'tokiwa',   unit: 'bits' },
+    donation: { label: 'Donación',       jp: '投げ銭',   seal: '投', color: 'murasaki', unit: null },
+    raid:     { label: 'Raid',           jp: 'レイド',   seal: '援', color: 'shu',      unit: 'espectadores' },
+    other:    { label: 'Evento',         jp: 'お知らせ', seal: '報', color: 'sumi',     unit: null },
+  };
+  // Colores tradicionales para la franja y el sello (los mismos que ofrece la app)
+  const COLORS = {
+    shu: '#C8402B', beni: '#9E311E', ai: '#2D4C74', tokiwa: '#2E6B45',
+    kin: '#A8741A', murasaki: '#5E4A86', sumi: '#23211D',
   };
   const PLATFORM_NAMES = { twitch: 'TWITCH', kick: 'KICK', tiktok: 'TIKTOK', youtube: 'YOUTUBE' };
+  const MIN_KEYS = { gift: 'min_gift_amount', bits: 'min_bits_amount' };
 
   // Configuración predeterminada (la real viene de la app: hub_settings.json -> alerts)
   let config = {
@@ -23,19 +30,30 @@
     sound_file: 'alert.wav',
     min_gift_amount: 1,
     min_bits_amount: 1,
-    types: { follow: true, sub: true, resub: true, gift: true, bits: true, raid: true, other: true },
+    types: {},
     platforms: { kick: true, tiktok: true, twitch: true, youtube: true },
-    style: 'washi',      // washi (papel) | urushi (laca negra)
-    position: 'top',     // top | center | bottom
-    signature: '',       // firma del canal en el pie de la tarjeta
-    texts: {},           // tipo -> mensaje propio con {user} {amount} {platform}
-    seals: {},           // tipo -> carácter del sello
+    style: 'washi',        // washi (papel) | urushi (laca negra)
+    position: 'top',       // top | center | bottom
+    scale: 100,            // tamaño de la tarjeta (%)
+    animation: 'stamp',    // stamp | fade | slide
+    signature: '',         // firma del canal en el pie de la tarjeta
+    show_message: true,    // lo que escribió el usuario (resub, bits, Super Chat)
+    show_footer: true,
+    texts: {},             // tipo -> mensaje propio con {user} {amount} {platform} {message}
+    seals: {},             // tipo -> carácter del sello
+    colors: {},            // tipo -> clave de COLORS
+    sounds: {},            // tipo -> "" (el general) | "none" | "custom/archivo"
+    images: {},            // tipo -> "custom/archivo" o https://… (en lugar del sello)
+    durations: {},         // tipo -> segundos (0 = la general)
+    mins: {},              // tipo -> monto mínimo
   };
 
   function applyConfig(data) {
     if (data && typeof data === 'object') Object.assign(config, data);
     const pos = ['top', 'center', 'bottom'].includes(config.position) ? config.position : 'top';
     document.body.className = `pos-${pos}`;
+    const scale = Math.min(200, Math.max(50, Number(config.scale) || 100));
+    document.getElementById('alerts-container').style.zoom = scale / 100;
   }
 
   async function loadConfig() {
@@ -50,22 +68,28 @@
   loadConfig();
   socket.on('alerts_config', applyConfig);
 
-  function sanitizeUrl(url) {
-    if (!url || typeof url !== 'string') return null;
-    const trimmed = url.trim();
-    return /^https:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/i.test(trimmed) ? trimmed : null;
-  }
+  const per = (group, type) => (config[group] && config[group][type]) || '';
 
-  function fillTemplate(template, event) {
-    return template
-      .replace(/\{user\}/g, event.username || 'Alguien')
-      .replace(/\{amount\}/g, String(event.amount || 1))
-      .replace(/\{platform\}/g, PLATFORM_NAMES[event.platform] ? capitalize(event.platform) : 'el stream');
+  // Imágenes y sonidos: https:// o un archivo copiado por la app a custom/
+  function mediaUrl(value) {
+    if (!value || typeof value !== 'string') return null;
+    const v = value.trim();
+    if (/^custom\/[A-Za-z0-9._-]+$/.test(v)) return v;
+    return /^https:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/i.test(v) ? v : null;
   }
 
   function capitalize(s) {
     s = String(s || '');
     return s === 'tiktok' ? 'TikTok' : s === 'youtube' ? 'YouTube' : s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function fillTemplate(template, event) {
+    const amount = event.amountText || String(event.amount || 1);
+    return template
+      .replace(/\{user\}/g, event.username || 'Alguien')
+      .replace(/\{amount\}/g, amount)
+      .replace(/\{platform\}/g, PLATFORM_NAMES[event.platform] ? capitalize(event.platform) : 'el stream')
+      .replace(/\{message\}/g, event.message || '');
   }
 
   function el(tag, className, text) {
@@ -79,25 +103,25 @@
   const queue = [];
   let isPlaying = false;
 
+  function minFor(type) {
+    const own = Number(per('mins', type));
+    if (own > 0) return own;
+    return Number(config[MIN_KEYS[type]] || 1);
+  }
+
   function enqueueAlert(event) {
     if (!event || typeof event !== 'object') return;
     if (config.enabled === false) return;
 
-    const type = String(event.type || 'other').toLowerCase();
+    const type = TYPES[String(event.type || '').toLowerCase()] ? String(event.type).toLowerCase() : 'other';
     const platform = String(event.platform || 'other').toLowerCase();
     const amount = Number(event.amount) || 1;
 
     if (config.types && config.types[type] === false) return;
     if (config.platforms && config.platforms[platform] === false) return;
+    if (['gift', 'bits', 'donation'].includes(type) && amount < minFor(type)) return;
 
-    // Filtro por monto mínimo
-    const minThreshold = Number(config.min_amount || 0);
-    const minGift = Number(config.min_gift_amount || minThreshold || 1);
-    const minBits = Number(config.min_bits_amount || minThreshold || 1);
-    if (type === 'gift' && minGift > 1 && amount < minGift) return;
-    if (type === 'bits' && minBits > 1 && amount < minBits) return;
-
-    queue.push(event);
+    queue.push(Object.assign({}, event, { type }));
     if (!isPlaying) processQueue();
   }
 
@@ -127,13 +151,16 @@
 
   function buildCard(event) {
     const platform = String(event.platform || 'other').toLowerCase();
-    const typeKey = String(event.type || 'other').toLowerCase();
-    const type = TYPES[typeKey] ? typeKey : 'other';
+    const type = event.type;
     const info = TYPES[type];
     const amount = Math.max(1, Number(event.amount) || 1);
     const style = config.style === 'urushi' ? 'urushi' : 'washi';
+    const anim = ['stamp', 'fade', 'slide'].includes(config.animation) ? config.animation : 'stamp';
 
-    const card = el('div', `alert in type-${type} platform-${platform} style-${style}`);
+    const card = el('div', `alert in anim-${anim} type-${type} platform-${platform} style-${style}`);
+    let color = COLORS[per('colors', type)] || COLORS[info.color];
+    if (style === 'urushi' && color === COLORS.sumi) color = '#4A463F';   // tinta sobre laca no se ve
+    card.style.setProperty('--band', color);
 
     // Franja: tipo, rótulo japonés y plataforma (todo con textContent: nada de HTML del chat)
     const band = el('div', 'alert-band');
@@ -145,30 +172,48 @@
     band.appendChild(plat);
     card.appendChild(band);
 
-    // Cuerpo
+    // Cuerpo: sello (o la imagen propia del tipo) + nombre + mensaje + cifra
     const body = el('div', 'alert-body');
-    const sealChar = String((config.seals && config.seals[type]) || info.seal).trim().slice(0, 2) || info.seal;
-    body.appendChild(el('div', 'seal', sealChar));
+    const ownImage = mediaUrl(per('images', type));
+    if (ownImage) {
+      const box = el('div', 'alert-own');
+      const img = document.createElement('img');
+      img.src = ownImage;
+      img.alt = '';
+      box.appendChild(img);
+      body.appendChild(box);
+    } else {
+      const sealChar = String(per('seals', type) || info.seal).trim().slice(0, 2) || info.seal;
+      body.appendChild(el('div', 'seal', sealChar));
+    }
 
     const text = el('div', 'alert-text');
     text.appendChild(el('div', 'alert-user', String(event.username || 'Alguien')));
-    const custom = config.texts && typeof config.texts[type] === 'string' ? config.texts[type].trim() : '';
+    const custom = String(per('texts', type)).trim();
     const message = custom ? fillTemplate(custom, event) : String(event.title || '¡Nuevo evento!');
     text.appendChild(el('div', 'alert-msg', message));
+    const said = String(event.message || '').trim();
+    if (said && config.show_message !== false && !custom.includes('{message}')) {
+      text.appendChild(el('div', 'alert-quote', `「${said}」`));
+    }
     body.appendChild(text);
 
-    const imageUrl = sanitizeUrl(event.imageUrl);
-    if (imageUrl) {
+    const eventImage = mediaUrl(event.imageUrl);
+    if (eventImage) {
       const media = el('div', 'alert-media');
       const img = document.createElement('img');
-      img.src = imageUrl;
+      img.src = eventImage;
       img.alt = '';
       img.onerror = () => media.remove();
       media.appendChild(img);
       body.appendChild(media);
     }
 
-    if (info.unit && (amount > 1 || type === 'bits' || type === 'raid')) {
+    if (event.amountText) {
+      const box = el('div', 'alert-amount money');
+      box.appendChild(el('span', 'num', String(event.amountText)));
+      body.appendChild(box);
+    } else if (info.unit && (amount > 1 || type === 'bits' || type === 'raid')) {
       const box = el('div', 'alert-amount');
       const num = el('span', 'num', '0');
       box.appendChild(num);
@@ -179,21 +224,27 @@
     card.appendChild(body);
 
     // Pie: firma del canal + hora + 感謝 ("gratitud")
-    const foot = el('div', 'alert-foot');
-    const now = new Date();
-    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const signature = String(config.signature || '').trim();
-    foot.appendChild(el('span', '', signature ? `${signature} · ${hhmm}` : hhmm));
-    foot.appendChild(el('span', 'thanks', '感謝'));
-    card.appendChild(foot);
-
+    if (config.show_footer !== false) {
+      const foot = el('div', 'alert-foot');
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const signature = String(config.signature || '').trim();
+      foot.appendChild(el('span', '', signature ? `${signature} · ${hhmm}` : hhmm));
+      foot.appendChild(el('span', 'thanks', '感謝'));
+      card.appendChild(foot);
+    }
     return card;
   }
 
-  function playSound() {
+  function playSound(type) {
     if (!config.sound_enabled) return;
+    const own = per('sounds', type);
+    if (own === 'none') return;
+    const general = String(config.sound_file || 'alert.wav');
+    const src = mediaUrl(own) || (general.startsWith('custom/') ? mediaUrl(general) : `sounds/${general}`);
+    if (!src) return;
     try {
-      const audio = new Audio(`sounds/${config.sound_file || 'alert.wav'}`);
+      const audio = new Audio(src);
       const vol = Number(config.volume !== undefined ? config.volume : 80);
       audio.volume = Math.max(0, Math.min(1, vol / 100));
       audio.play().catch(() => {});  // archivo faltante o política de autoplay
@@ -207,17 +258,17 @@
 
       const card = buildCard(event);
       container.appendChild(card);
-      playSound();
+      playSound(event.type);
 
-      const displayDuration = Math.max(1, Number(config.duration) || 5) * 1000;
+      const seconds = Number(per('durations', event.type)) || Number(config.duration) || 5;
       setTimeout(() => {
         card.classList.remove('in');
         card.classList.add('out');
         setTimeout(() => {
           card.remove();
           resolve();
-        }, 400);  // duración de slip-out
-      }, displayDuration);
+        }, 400);  // duración de la salida
+      }, Math.max(1, seconds) * 1000);
     });
   }
 })();

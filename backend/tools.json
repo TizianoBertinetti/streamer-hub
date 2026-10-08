@@ -40,5 +40,11 @@
     "defaultPort": 3006,
     "publicDir": "public_casino",
     "obsPath": "/"
+  },
+  "chaos": {
+    "name": "Chaos Mod",
+    "defaultPort": 3007,
+    "publicDir": "public_chaos",
+    "obsPath": "/"
   }
 }

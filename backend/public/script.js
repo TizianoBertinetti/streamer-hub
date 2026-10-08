@@ -43,18 +43,22 @@ function sanitizeColor(color, defaultColor = '#ffffff') {
 }
 
 // ---- CONFIGURACIÓN ----
-let mentionKeyword = 'julkarr';
+let mentionWords = [];   // palabras que resaltan un mensaje (Ajustes del MultiChat en la app)
 
 function escapeRegExp(string) {
     return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// Lo que se escribe en "Resaltar menciones de"; si está vacío, los nombres de las cuentas
+function mentionWordsFrom(cfg) {
+    const raw = String(cfg.mentionKeyword || '').trim()
+        || [cfg.kickUsername, cfg.twitchUsername, cfg.tiktokUsername].filter(Boolean).join(',');
+    return [...new Set(raw.split(',').map(w => w.trim().replace(/^@/, '').toLowerCase()).filter(Boolean))];
+}
+
 function isMention(message) {
-    if (!mentionKeyword || typeof message !== 'string') return false;
-    const pattern = mentionKeyword.toLowerCase() === 'julkarr'
-        ? '(^|\\s)@?julkarr?([^\\w]|$)'
-        : `(^|\\s)@?${escapeRegExp(mentionKeyword)}([^\\w]|$)`;
-    return new RegExp(pattern, 'i').test(message);
+    if (!mentionWords.length || typeof message !== 'string') return false;
+    return mentionWords.some(w => new RegExp(`(^|\\s)@?${escapeRegExp(w)}([^\\w]|$)`, 'i').test(message));
 }
 
 async function loadConfig() {
@@ -62,7 +66,7 @@ async function loadConfig() {
         const response = await fetch('/api/config');
         if (response.ok) {
             const data = await response.json();
-            if (data.mentionKeyword) mentionKeyword = data.mentionKeyword;
+            mentionWords = mentionWordsFrom(data);
         }
     } catch (e) {
         console.error("Error cargando configuración:", e);
@@ -167,7 +171,10 @@ socket.on('chat_alert', (data) => {
     alertEl.classList.add('chat-alert');
     const safeTitle = escapeHtml(data.title || '');
     const safeUser = escapeHtml(data.username || '');
-    const imgHtml = data.imageUrl ? `<img src="${escapeHtml(data.imageUrl)}" alt="">` : '<span class="seal">祝</span>';
+    // Mismo sello que el overlay de Alertas para cada tipo de evento
+    const SEALS = { follow: '縁', sub: '祝', resub: '継', gift: '贈', bits: '銭', donation: '投', raid: '援', other: '報' };
+    const seal = SEALS[data.type] || '祝';
+    const imgHtml = data.imageUrl ? `<img src="${escapeHtml(data.imageUrl)}" alt="">` : `<span class="seal">${seal}</span>`;
     alertEl.innerHTML = `
         ${imgHtml}
         <div>
