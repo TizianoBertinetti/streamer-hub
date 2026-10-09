@@ -1,0 +1,222 @@
+"""Página de Ajustes: perfil de Kick, apariencia, copia de seguridad y puertos locales.
+
+Antes vivía en streamer_hub.pyw.
+"""
+import os
+import time
+
+from PySide6.QtCore import QTimer, QObject
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QLineEdit, QGridLayout, QSpinBox, QFileDialog, QMessageBox
+
+from backup import export_backup, import_backup, read_backup
+from hub_server import (
+    TOOLS,
+    tool_url,
+    BASE_DIR,
+    PORTS,
+    read_config,
+    write_config,
+    port_is_free,
+    obs_url,
+    KickFetchThread,
+)
+import ui_kit as ui
+
+
+class SettingsUI(QObject):
+    """Página de Ajustes: perfil de Kick, apariencia, copia de seguridad y puertos locales. `hub` es la ventana principal."""
+
+    def __init__(self, hub):
+        super().__init__(hub)
+        self.hub = hub
+
+    def create_settings_page(self):
+        body, lay = ui.page_body()
+
+        profile = ui.Panel("Perfil de Kick", "プロフィール")
+        profile.add(ui.label("Tu usuario de Kick: se usa para la foto y el nombre de la barra lateral.", "muted",
+                             wrap=True))
+        self.input_userid = QLineEdit()
+        self.input_userid.setPlaceholderText("ej.: uplifto")
+        saved_user = self.hub.settings.get("kick_profile", "")
+        if saved_user:
+            self.input_userid.setText(saved_user)
+            QTimer.singleShot(500, self.fetch_kick_profile)
+        self.btn_search = ui.button("Buscar", "primary", on_click=self.fetch_kick_profile)
+        self.input_userid.returnPressed.connect(self.fetch_kick_profile)
+        profile.add(ui.inline(self.input_userid, self.btn_search, spacing=6, stretch_end=False))
+        self.lbl_status = ui.status_text()
+        profile.add(self.lbl_status)
+
+        appearance = ui.Panel("Apariencia", "外観")
+        appearance.add(ui.label("Claro: papel y tinta. Oscuro: laca negra y bermellón.", "muted", wrap=True))
+        appearance.add(ui.inline(ui.field_label("Tema"), self.hub.theme_selector()))
+
+        backup = ui.Panel("Copia de seguridad", "バックアップ")
+        backup.add(ui.label("Guarda en un .zip tus ajustes de todas las herramientas, los usuarios de cada "
+                            "plataforma, los emotes de 7TV y los sonidos e imágenes propios de las alertas. "
+                            "Sirve para no perderlos o para pasarlos a otra PC.", "muted", wrap=True))
+        backup.add(ui.button_row(
+            ui.button("Exportar…", "primary", on_click=self.export_settings_backup),
+            ui.button("Importar…", on_click=self.import_settings_backup),
+        ))
+        self.lbl_backup_status = ui.status_text()
+        backup.add(self.lbl_backup_status)
+        backup.add(ui.note("La copia incluye la contraseña de OBS si la cargaste: guardala en un lugar "
+                           "privado. Al importar, lo que había antes queda en _archive."))
+
+        lay.addLayout(ui.columns([profile, appearance, backup], [self.create_ports_window()], stretches=[2, 3]))
+        return body
+
+    def export_settings_backup(self):
+        name = f"streamer-hub-ajustes-{time.strftime('%Y%m%d')}.zip"
+        path, _ = QFileDialog.getSaveFileName(self.hub, "Exportar ajustes", os.path.join(os.path.expanduser("~"), name),
+                                              "Copia de Streamer Hub (*.zip)")
+        if not path:
+            return
+        try:
+            files = export_backup(path, BASE_DIR, settings=self.hub.settings)
+        except OSError as e:
+            ui.set_status_text(self.lbl_backup_status, "error", f"× No se pudo guardar la copia: {e}")
+            return
+        ui.set_status_text(self.lbl_backup_status, "ok",
+                           f"○ Copia guardada ({len(files)} archivos): {os.path.basename(path)}")
+
+    def import_settings_backup(self):
+        path, _ = QFileDialog.getOpenFileName(self.hub, "Importar ajustes", os.path.expanduser("~"),
+                                              "Copia de Streamer Hub (*.zip)")
+        if not path:
+            return
+        try:
+            manifest = read_backup(path)
+        except ValueError as e:
+            ui.set_status_text(self.lbl_backup_status, "error", f"× {e}")
+            return
+        answer = QMessageBox.question(
+            self.hub, "Importar ajustes",
+            f"Se van a reemplazar tus ajustes por los de la copia del {manifest.get('created', '?')} "
+            f"({len(manifest['files'])} archivos).\n\nLo que tenés ahora queda guardado en la carpeta "
+            "_archive. La app se va a cerrar para aplicarlos: después abrila de nuevo.")
+        if answer != QMessageBox.Yes:
+            return
+        self.hub._settings_save_timer.stop()
+        try:
+            import_backup(path, BASE_DIR)
+        except (OSError, ValueError) as e:
+            ui.set_status_text(self.lbl_backup_status, "error", f"× No se pudo importar: {e}")
+            return
+        self._settings_imported = True
+        QMessageBox.information(self.hub, "Ajustes importados", "Listo. Abrí la app de nuevo para usarlos.")
+        self.hub.close()
+
+    def create_ports_window(self):
+        """Un puerto por herramienta con fuente de navegador (las de backend/tools.json)."""
+        panel = ui.Panel("Puertos locales", "ローカルポート")
+        panel.add(ui.label("Cada herramienta usa su propio puerto local. Si cambiás uno, "
+                           "actualizá también el link de esa fuente en OBS.", "muted", wrap=True))
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(2, 1)
+        self.port_spins = {}
+        self.port_url_labels = {}
+        for row, (tool_id, tool) in enumerate(TOOLS.items()):
+            grid.addWidget(ui.field_label(tool['name']), row, 0)
+            spin = QSpinBox()
+            spin.setRange(1024, 65535)
+            spin.setValue(PORTS[tool_id])
+            spin.setMinimumWidth(96)
+            self.port_spins[tool_id] = spin
+            grid.addWidget(spin, row, 1)
+            url_lbl = ui.label(obs_url(tool_id), "url", selectable=True)
+            self.port_url_labels[tool_id] = url_lbl
+            grid.addWidget(url_lbl, row, 2)
+        panel.add(grid)
+
+        panel.add(ui.button_row(
+            ui.button("Guardar y reiniciar servidor", "primary", on_click=self.save_ports),
+            ui.button("Restaurar predeterminados", on_click=self.reset_ports),
+        ))
+
+        self.lbl_ports_status = ui.status_text()
+        panel.add(self.lbl_ports_status)
+        return panel
+
+    def reset_ports(self):
+        for tool_id, spin in self.port_spins.items():
+            spin.setValue(TOOLS[tool_id]["defaultPort"])
+
+    def save_ports(self):
+        new_ports = {tool_id: spin.value() for tool_id, spin in self.port_spins.items()}
+
+        seen = {}
+        for tool_id, port in new_ports.items():
+            if port in seen:
+                ui.set_status_text(self.lbl_ports_status, "error",
+                    f"{TOOLS[tool_id]['name']} y {TOOLS[seen[port]]['name']} no pueden usar el mismo puerto ({port}).")
+                return
+            seen[port] = tool_id
+
+        if new_ports == PORTS:
+            ui.set_status_text(self.lbl_ports_status, "idle", "Los puertos no cambiaron.")
+            return
+
+        # Los puertos que ya usa nuestro servidor se liberan al reiniciarlo; el resto tiene que estar libre
+        busy = [p for p in new_ports.values() if p not in PORTS.values() and not port_is_free(p)]
+        if busy:
+            ui.set_status_text(self.lbl_ports_status, "error",
+                f"Otro programa está usando el puerto {', '.join(map(str, busy))}. Elegí otro.")
+            return
+
+        data = read_config()
+        data["ports"] = new_ports
+        write_config(data)
+        PORTS.update(new_ports)
+
+        for tool_id, fields in self.hub.obs_link_fields.items():
+            for field, path in fields:
+                field.setText(tool_url(tool_id, path) if path else obs_url(tool_id))
+        for tool_id, lbl in self.port_url_labels.items():
+            lbl.setText(obs_url(tool_id))
+        self.hub.lbl_ports_summary.setText(self.hub.ports_summary())
+
+        ui.set_status_text(self.lbl_ports_status, "ok", "Puertos guardados. Reiniciando el servidor…")
+        self.hub.server.restart()
+
+    def fetch_kick_profile(self):
+        username = self.input_userid.text().strip()
+        if not username:
+            ui.set_status_text(self.lbl_status, "warn", "Ingresá un usuario.")
+            return
+        ui.set_status_text(self.lbl_status, "idle", f"Buscando a «{username}» en Kick…")
+        self.btn_search.setEnabled(False)
+
+        self.fetch_thread = KickFetchThread(username)
+        self.fetch_thread.finished.connect(self.on_profile_fetched)
+        self.fetch_thread.error.connect(self.on_profile_error)
+        self.fetch_thread.start()
+
+    def on_profile_fetched(self, data):
+        self.btn_search.setEnabled(True)
+        username = data.get('username', 'Desconocido')
+        if username != 'Desconocido':
+            self.hub.settings["kick_profile"] = username
+            self.hub.schedule_settings_save()
+        img_bytes = data.get('image_bytes', b'')
+
+        self.hub.lbl_name.setText(username)
+        self.hub.lbl_handle.setText(f"@{username.lower()}")
+        self.hub.avatar.set_initial(username)
+        ui.set_status_text(self.lbl_status, "ok", f"Perfil de {username} vinculado.")
+
+        pixmap = QPixmap()
+        if img_bytes and pixmap.loadFromData(img_bytes):
+            self.hub.avatar.set_image(pixmap)
+        else:
+            self.hub.avatar.set_image(None)
+
+    def on_profile_error(self, err):
+        self.btn_search.setEnabled(True)
+        ui.set_status_text(self.lbl_status, "error", f"No se pudo buscar el perfil: {err}")

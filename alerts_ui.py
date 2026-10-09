@@ -10,8 +10,9 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, QUrl
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -21,10 +22,12 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QSlider,
     QSpinBox,
 )
 
 import ui_kit as ui
+from hub_server import obs_url, sio
 from ui_theme import theme
 
 CUSTOM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backend", "public_alerts", "custom")
@@ -109,10 +112,11 @@ def copy_custom_file(path, prefix):
     return f"custom/{name}"
 
 
-class AlertsUI:
+class AlertsUI(QObject):
     """Arma la pestaña Personalización. `hub` es la ventana principal (StreamerHub)."""
 
     def __init__(self, hub):
+        super().__init__(hub)
         self.hub = hub
         self.cfg = hub.settings["alerts"]
         self._loading = False
@@ -387,3 +391,187 @@ class AlertsUI:
             self._set_general_sound(copy_custom_file(path, "sonido_general"))
         except (OSError, ValueError) as e:
             self.lbl_general_sound.setText(str(e))
+
+    # --- Panel, vista previa e información ---
+    def create_alerts_info(self):
+        body, lay = ui.page_body()
+        doc = ui.DocSheet()
+        doc.heading("Qué es", "概要")
+        doc.paragraph("Una fuente de navegador animada para OBS que muestra en pantalla los eventos en vivo "
+                      "de Twitch, TikTok, Kick y YouTube.")
+        doc.heading("Cómo se usa en OBS", "使い方")
+        doc.steps([
+            "Agregá una *Fuente de navegador* en tu escena de OBS.",
+            "Pegá el link que aparece en el **Panel** de Alertas.",
+            "Resolución recomendada: **1920×1080** (o el tamaño de tu lienzo).",
+            "Tildá *Controlar audio a través de OBS* para escuchar los efectos de sonido.",
+        ])
+        doc.heading("Características", "特長")
+        doc.bullets([
+            "**Cola:** las alertas salen de a una, sin superponerse en pantalla.",
+            "**Por tipo** (follow, sub, resub, regalo, bits, donación, raid y otros): mostrar u ocultar, "
+            "sello, color, mensaje propio, sonido, imagen o GIF en lugar del sello, duración y mínimo.",
+            "**Tarjeta:** papel o laca, animación, posición, tamaño, firma del canal y pie.",
+            "**Mensaje del usuario:** lo que escribe en un resub, en los bits o en un Super Chat.",
+            "**Regalos masivos de Twitch:** sale una sola alerta con el total, no una por sub.",
+            "**Sincronización:** los cambios de la app llegan a OBS al instante, sin recargar.",
+        ])
+        doc.heading("Mensajes propios", "メッセージ")
+        doc.paragraph("En **Personalización** podés escribir el mensaje de cada tipo con variables: "
+                      "`{user}` (quién), `{amount}` (cantidad o monto), `{platform}` y `{message}` "
+                      "(lo que escribió). Los sonidos e imágenes que elijas se copian a la carpeta del "
+                      "overlay, así OBS los encuentra.")
+        lay.addWidget(doc)
+        lay.addStretch(1)
+        return body
+
+    def create_alerts_dash(self):
+        cfg = self.hub.settings["alerts"]
+        body, lay = ui.page_body()
+
+        def save_alert_setting(key, val):
+            cfg[key] = val
+            self.hub.schedule_settings_save()
+            if sio.connected:
+                sio.emit('update_alerts_config', cfg)
+
+        def save_plat_toggle(pkey, val):
+            cfg.setdefault("platforms", {})[pkey] = val
+            self.hub.schedule_settings_save()
+            if sio.connected:
+                sio.emit('update_alerts_config', cfg)
+
+        # 1. Configuración general
+        general = ui.Panel("Configuración general", "基本設定")
+        form = ui.FormGrid()
+
+        self.cb_alerts_enabled = QCheckBox("Overlay de alertas habilitado")
+        self.cb_alerts_enabled.setChecked(bool(cfg.get("enabled", True)))
+        self.cb_alerts_enabled.toggled.connect(lambda v: (
+            save_alert_setting("enabled", v),
+            self.hub.deck_controller._notify_toggle_changed("alerts.enabled", v),
+            self.hub.update_deck_grid_states()
+        ))
+        form.add_full(self.cb_alerts_enabled)
+        form.add_spacing(2)
+
+        sp_duration = QSpinBox()
+        sp_duration.setRange(2, 30)
+        sp_duration.setSuffix(" s")
+        sp_duration.setValue(int(cfg.get("duration", 5)))
+        sp_duration.valueChanged.connect(lambda v: save_alert_setting("duration", v))
+        form.add_row("Duración en pantalla", sp_duration)
+
+        sld_vol = QSlider(Qt.Horizontal)
+        sld_vol.setRange(0, 100)
+        sld_vol.setValue(int(cfg.get("volume", 80)))
+        lbl_vol_val = ui.label(f"{sld_vol.value()}%", "muted")
+        lbl_vol_val.setFixedWidth(38)
+        lbl_vol_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        sld_vol.valueChanged.connect(lambda v: (lbl_vol_val.setText(f"{v}%"), save_alert_setting("volume", v)))
+        form.add_row("Volumen del sonido", ui.inline(sld_vol, lbl_vol_val, stretch_end=False))
+
+        cb_sound = QCheckBox("Efectos de sonido habilitados")
+        cb_sound.setChecked(bool(cfg.get("sound_enabled", True)))
+        cb_sound.toggled.connect(lambda v: save_alert_setting("sound_enabled", v))
+        form.add_full(cb_sound)
+
+        general.add(form)
+        general.add(ui.note("Qué tipos se muestran, sus mínimos, sonidos e imágenes: pestaña Personalización."))
+
+        # 3. Plataformas
+        plats = ui.Panel("Plataformas", "配信先")
+        plat_checks = []
+        for pkey, pname in (("twitch", "Twitch"), ("tiktok", "TikTok"), ("kick", "Kick"), ("youtube", "YouTube")):
+            cb = QCheckBox(pname)
+            cb.setChecked(bool(cfg.get("platforms", {}).get(pkey, True)))
+            cb.toggled.connect(lambda v, k=pkey: save_plat_toggle(k, v))
+            plat_checks.append(cb)
+        plats.add(ui.inline(*plat_checks, spacing=18))
+
+        # 4. Link para OBS
+        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs.add(self.hub.obs_link("alerts"))
+        obs.add(ui.note("Fuente de navegador en OBS (1920×1080)."))
+
+        # Columna derecha: probar alerta y actividad
+        test = ui.Panel("Probar alerta", "テスト送信")
+        test_form = ui.FormGrid()
+        self.cmb_test_type = QComboBox()
+        self.cmb_test_type.addItem("Suscripción", "sub")
+        self.cmb_test_type.addItem("Resub", "resub")
+        self.cmb_test_type.addItem("Follow", "follow")
+        self.cmb_test_type.addItem("Regalo", "gift")
+        self.cmb_test_type.addItem("Bits", "bits")
+        self.cmb_test_type.addItem("Donación (Super Chat)", "donation")
+        self.cmb_test_type.addItem("Raid", "raid")
+        self.cmb_test_type.addItem("Otro / canje", "other")
+        test_form.add_row("Tipo de evento", self.cmb_test_type)
+
+        self.cmb_test_plat = QComboBox()
+        self.cmb_test_plat.addItem("Twitch", "twitch")
+        self.cmb_test_plat.addItem("TikTok", "tiktok")
+        self.cmb_test_plat.addItem("Kick", "kick")
+        self.cmb_test_plat.addItem("YouTube", "youtube")
+        test_form.add_row("Plataforma", self.cmb_test_plat)
+
+        self.inp_test_user = QLineEdit("ViewerEstrella")
+        test_form.add_row("Usuario", self.inp_test_user)
+
+        self.sp_test_amount = QSpinBox()
+        self.sp_test_amount.setRange(1, 10000)
+        self.sp_test_amount.setValue(5)
+        test_form.add_row("Cantidad", self.sp_test_amount)
+
+        self.inp_test_msg = QLineEdit()
+        self.inp_test_msg.setPlaceholderText("opcional: lo que escribió el usuario")
+        test_form.add_row("Mensaje", self.inp_test_msg)
+        test.add(test_form)
+        test.add(ui.button_row(ui.button("Enviar alerta de prueba", "primary", on_click=self.trigger_test_alert),
+                               align="right"))
+
+        self.list_alerts_log = ui.log_list()
+        self.list_alerts_log.setMinimumHeight(220)
+        activity = ui.Panel("Actividad", "通知履歴", grow=True, actions=[
+            ui.button("Limpiar", "ghost", "small", on_click=self.list_alerts_log.clear),
+        ])
+        activity.add(self.list_alerts_log, 1)
+
+        lay.addLayout(ui.columns([general, plats, obs], [test, activity]))
+        lay.addStretch(1)
+        return body
+
+    def trigger_test_alert(self):
+        event = sample_event(
+            self.cmb_test_type.currentData(), self.cmb_test_plat.currentData(),
+            self.inp_test_user.text().strip() or "ViewerEstrella", self.sp_test_amount.value(),
+            self.inp_test_msg.text().strip())
+        if not self.hub.alerts_ui.send_test(event):
+            self.append_alert_log_text(
+                f"{time.strftime('%H:%M:%S')}  {ui.MARK_ERROR}  Sin conexión con el servidor local: "
+                "la alerta no se envió.")
+
+    def append_alert_log(self, data, is_test=False):
+        if not hasattr(self, 'list_alerts_log'):
+            return
+        tag = "TEST " if is_test else ""
+        plat = str(data.get("platform", "")).upper()
+        ev_type = str(data.get("type", "")).upper()
+        user = data.get("username", "Alguien")
+        title = data.get("title", "")
+        line = f"{time.strftime('%H:%M:%S')}  {ui.MARK_OK}  {tag}{plat:<7} {ev_type:<6}  {user}: {title}"
+        self.append_alert_log_text(line)
+
+    def append_alert_log_text(self, text):
+        if not hasattr(self, 'list_alerts_log'):
+            return
+        ui.append_log(self.list_alerts_log, text, limit=500)
+
+    def create_alerts_viewer(self):
+        body, lay = ui.page_body(scroll=False)
+        lay.addWidget(ui.label("Así se ve el overlay en OBS. Probá una alerta desde el Panel.", "muted"))
+        self.alerts_web_view = self.hub.make_preview_view(autoplay=True)
+        if sio.connected:
+            self.alerts_web_view.setUrl(QUrl(obs_url("alerts")))
+        lay.addWidget(self.hub.preview_frame(self.alerts_web_view), 1)
+        return body

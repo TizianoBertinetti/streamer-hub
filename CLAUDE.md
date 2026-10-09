@@ -30,9 +30,13 @@ configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
 5. Herramientas sin fuente de navegador (como el TTS, el Control Deck o el Clipper) no necesitan puerto: saltear 1–4.
 6. Sus ajustes van en `DEFAULTS` de `hub_settings.py`.
 7. Actualizar "Fuentes para OBS" en `backend/project_status.md`.
-8. **Interfaz:** sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título,
-   descripción y pestañas) y su rótulo japonés a `JP` en `ui_theme.py`; con eso aparece en el
-   índice lateral. Agregar su tarjeta en `create_home_page`. Seguir *Diseño de la interfaz*.
+8. **Interfaz:** sus pestañas van en `<herramienta>_ui.py`, en una clase `XxxUI(QObject)` que recibe
+   la ventana como `hub` (`super().__init__(hub)`); nada de métodos de pantalla en `streamer_hub.pyw`.
+   Que sea `QObject` importa: si una señal que llega desde otro hilo (OBS, Socket.IO, red) se conecta
+   a un método de una clase común, Qt lo corre en ese hilo y tocar widgets ahí cuelga la app.
+   Sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título, descripción y
+   pestañas) y su rótulo japonés a `JP` en `ui_theme.py`; con eso aparece en el índice lateral.
+   Agregar su tarjeta en `create_home_page`. Seguir *Diseño de la interfaz*.
 
 ## 🎨 Diseño de la interfaz (obligatorio para todo lo nuevo)
 

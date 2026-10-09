@@ -3,8 +3,12 @@
 **Ubicación:** `E:\Proyectos\Uplifto's stream utilities\streamer_hub`
 
 ## Arquitectura
-- `streamer_hub.pyw` — app de escritorio (PySide6). Panel de control: lanza y vigila el
-  servidor Node, se conecta por Socket.IO y maneja VideoShare y TTS.
+- `streamer_hub.pyw` — app de escritorio (PySide6): la ventana principal. Crea los motores de cada
+  herramienta, conecta sus señales y arma el índice, Inicio y la barra de estado. Las pestañas de cada
+  herramienta están en su `*_ui.py` (`multichat_ui`, `videoshare_ui`, `tts_ui`, `alerts_ui`, `deck_ui`,
+  `settings_ui`, `games_ui`, `emotes_ui`, `nowplaying_ui`, `community_ui`, `clipper_ui`, `casino_ui`).
+- `hub_server.py` — base: rutas al backend, puertos (`tools.json`), cliente de Socket.IO y sus señales,
+  y `ServerManager`, que lanza y vigila el servidor Node.
 - `backend/server.js` — servidor Node: une los chats de Kick, TikTok, Twitch y YouTube y
   los emite por Socket.IO. Sirve las fuentes de navegador para OBS (`backend/public*/`). Escucha
   solo en `127.0.0.1` (nadie de la red puede usarlo). Los eventos de Kick que no son chat
@@ -123,6 +127,10 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   OBS), corta solo con los picos de chat, `!clip`, regalos/raids o a mano (también desde el Deck), y
   edita: recorte, vertical 9:16, título y subtítulos automáticos. Probado en vivo con xQc y Spreen.
   El índice lateral bajó a 34 px por entrada para que entren 12 herramientas a 680 px de alto.
+
+- Código ordenado (9/10/2026): `streamer_hub.pyw` bajó de 2.564 a ~760 líneas. Las pestañas de
+  MultiChat, VideoShare, TTS, Alertas, Control Deck y Ajustes pasaron a su `*_ui.py` y la base a
+  `hub_server.py`, sin cambios de comportamiento (capturas de las 43 pestañas idénticas antes y después).
 
 ## 🐛 Pendiente / ideas
 - Clipper: subir los clips solos (YouTube Data API: ~100 subidas por día; TikTok exige auditoría para
