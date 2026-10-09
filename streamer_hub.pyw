@@ -37,6 +37,9 @@ from casino import CasinoEngine
 from casino_ui import CasinoUI
 from community import CommunityEngine
 from community_ui import CommunityUI
+from clip_library import ClipLibrary
+from clipper import ClipperEngine
+from clipper_ui import ClipperUI
 from alerts_ui import AlertsUI, sample_event
 from backup import export_backup, import_backup, read_backup
 import ui_kit as ui
@@ -432,6 +435,15 @@ class StreamerHub(QMainWindow):
             lambda: self.emit_socket("community_state", self.community.overlay_state()))
         self.community.start_timer()
 
+        # --- Clipper: clips de los mejores momentos (canales de Kick y tu stream) ---
+        self.clip_library = ClipLibrary(self.settings["clipper"].get("folder"))
+        self.clipper = ClipperEngine(self.settings["clipper"], self.clip_library, self,
+                                     save=self.schedule_settings_save)
+        sio_signals.chat_received.connect(self.clipper.handle_own_chat)
+        sio_signals.alert_received.connect(self.clipper.handle_own_alert)
+        self.chaos.effect_fired.connect(self.clipper.handle_chaos_effect)
+        self.clipper.start_timer()
+
         # --- Control Deck & OBS ---
         self.known_scenes = []
         self.known_sources_map = {}
@@ -471,6 +483,7 @@ class StreamerHub(QMainWindow):
         self.obs_worker.signals.data_refreshed.connect(self.on_obs_data_refreshed)
 
         self.build_ui()
+        self.clipper.restore(self.obs_controller)
 
         # Registrar hotkeys iniciales
         hk_warnings = self.deck_controller.reload_hotkeys()
@@ -523,6 +536,8 @@ class StreamerHub(QMainWindow):
         if hasattr(self, 'obs_worker'):
             self.obs_worker.disconnect_now()
         self.tts_engine.shutdown()
+        self.clipper.shutdown()
+        self.clipper_ui.shutdown()
         self.kickplays.release_all()
         self.chaos.stop()
         self.media_watcher.stop()
@@ -641,6 +656,15 @@ class StreamerHub(QMainWindow):
         reg.register(DeckAction(
             id="chaos.rapid_fire", name="Chaos Mod: Fuego rápido", category="Juegos",
             action_type="trigger", handler=lambda **p: self._deck_rapid_fire()))
+        reg.register(DeckAction(
+            id="clipper.clip_now", name="Clipper: Clip ahora", category="Clipper",
+            action_type="trigger", handler=lambda **p: self._deck_clip()))
+
+    def _deck_clip(self):
+        got = self.clipper.clip_now()
+        if got:
+            return ActionResult(True, f"Clipper: momento marcado ({len(got)})")
+        return ActionResult(False, "Clipper: no hay ninguna fuente en vivo")
 
     def _deck_casino(self):
         self.casino.set_enabled(not self.casino.enabled)
@@ -708,6 +732,7 @@ class StreamerHub(QMainWindow):
             "server": ("idle", "Detenido"),
             "chaos.game": ("idle", "Apagado"),
             "obs": ("idle", "Desconectado"),
+            "clipper": ("idle", "Sin canales"),
             **{key: ("idle", "Desconectado") for key, _, _ in PLATFORMS},
         })
         self.refresh_tool_states()
@@ -725,6 +750,7 @@ class StreamerHub(QMainWindow):
         self.nowplaying_ui = NowPlayingUI(self)
         self.casino_ui = CasinoUI(self)
         self.community_ui = CommunityUI(self)
+        self.clipper_ui = ClipperUI(self)
         self.alerts_ui = AlertsUI(self)
 
         tools = [
@@ -773,7 +799,12 @@ class StreamerHub(QMainWindow):
              [("Votaciones", self.community_ui.create_votes_page), ("Metas", self.community_ui.create_goals_page),
               ("Ranking", self.community_ui.create_board_page), ("Pantalla", self.community_ui.create_display_page),
               ("Información", self.community_ui.create_info_page)], None),
-            ("settings", "10", "Ajustes", "Ajustes",
+            ("clipper", "10", "Clipper", "Clipper",
+             "Corta los mejores momentos de cualquier directo de Kick y los edita para TikTok, Shorts o Reels.",
+             [("En vivo", self.clipper_ui.create_live_page), ("Clips", self.clipper_ui.create_library_page),
+              ("Editor", self.clipper_ui.create_editor_page), ("Ajustes", self.clipper_ui.create_settings_page),
+              ("Información", self.clipper_ui.create_info_page)], None),
+            ("settings", "11", "Ajustes", "Ajustes",
              "Perfil de Kick, apariencia, copia de seguridad y puertos locales.",
              None, self.create_settings_page),
         ]
@@ -795,6 +826,7 @@ class StreamerHub(QMainWindow):
         self.tool_pages["emotes"].header.add_right(self.status_badge("emotes.enabled"))
         self.tool_pages["nowplaying"].header.add_right(self.status_badge("nowplaying.enabled"))
         self.tool_pages["community"].header.add_right(self.status_badge("community.enabled"))
+        self.tool_pages["clipper"].header.add_right(self.status_badge("clipper"))
 
         root.addWidget(self.build_sidebar())
         root.addWidget(self.pages, 1)
@@ -822,7 +854,7 @@ class StreamerHub(QMainWindow):
         names.addWidget(sub)
         brand.addLayout(names, 1)
         lay.addLayout(brand)
-        lay.addSpacing(24)
+        lay.addSpacing(16)
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
@@ -958,6 +990,7 @@ class StreamerHub(QMainWindow):
             ("emotes", "Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
             ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
             ("community", "Encuestas, predicciones, metas y rankings del chat.", "community.enabled"),
+            ("clipper", "Clips de los mejores momentos de cualquier directo, con editor.", "clipper"),
             ("settings", "Perfil de Kick, apariencia, copia de seguridad y puertos locales.", None),
         ]
         for i, (key, desc, badge_key) in enumerate(entries):

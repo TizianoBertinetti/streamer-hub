@@ -141,6 +141,7 @@ JP = {
     "emotes": "エモート",
     "nowplaying": "再生中",
     "community": "コミュニティ",
+    "clipper": "切り抜き",
     "games": "ゲーム",
     "settings": "設定",
 }
@@ -436,6 +437,7 @@ QLabel[role="muted"] { color: ${ink_2}; }
 QLabel[role="note"] { color: ${ink_2}; font-size: 12px; }
 QLabel[role="caption"] { color: ${ink_3}; font-size: 11px; font-weight: 700; }
 QLabel[role="empty"] { color: ${ink_3}; padding: 18px; }
+QLabel[role="strong"] { color: ${ink}; font-size: 14px; font-weight: 700; }
 QLabel[role="url"] { font-family: "${f_mono}"; font-size: 12px; color: ${ink_2}; }
 QLabel[role="status"] { font-size: 12px; }
 QLabel[role="status"][state="ok"] { color: ${ok_ink}; }
@@ -443,6 +445,7 @@ QLabel[role="status"][state="warn"] { color: ${warn_ink}; }
 QLabel[role="status"][state="error"] { color: ${err_ink}; }
 QLabel[role="status"][state="idle"] { color: ${ink_2}; }
 QLabel[role="trackTitle"] { font-family: "${f_display}"; font-size: 18px; color: ${ink}; }
+#clipPreview { background: ${preview_bg}; border: 1px solid ${line_strong}; color: ${preview_ink}; }
 #coverArt { background: ${field_ro}; border: 1px solid ${line_strong}; color: ${shu};
             font-family: "${f_jp}"; font-size: 30px; font-weight: 700; }
 

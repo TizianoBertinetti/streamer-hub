@@ -31,6 +31,21 @@
   donaciones o bits, y rankings (chat, subs regalados, donaciones, bits, aciertos). Sin reloj propio:
   `tick()` cada segundo. Las metas y el ranking de siempre quedan en `hub_settings.json` → `community`.
   Overlay en `backend/public_community/` (una página por fuente).
+- Clipper (sin fuente de OBS, todo en la app):
+  - `clipper.py` — momentos: detector de picos de chat (mensajes con peso por risas, «clip», mayúsculas,
+    contra el ritmo normal del canal), `!clip`, alertas, Chaos; corre el momento hacia atrás por el retraso
+    del stream y une los que se pisan. Sin reloj propio: `tick()` cada segundo.
+  - `clipper_sources.py` — `KickChannelSource`: cualquier canal de Kick con la API pública
+    (`kick.com/api/v2/channels/<canal>` → `playback_url`), baja el HLS en pedazos de 2 s con su hora
+    (`EXT-X-PROGRAM-DATE-TIME`) a un buffer en `%TEMP%\streamer_hub_clipper` (Kick solo deja ~30 s hacia
+    atrás) y lee el chat por Pusher (`websocket-client`). `ObsSource`: replay buffer de OBS (guarda y recorta).
+  - `clip_library.py` — clips, miniaturas y `clips.json` en `Videos\Streamer Hub\Clips` (o la carpeta
+    elegida); exportaciones en `exportados`.
+  - `clip_render.py` — ffmpeg: corte sin recodificar, miniaturas, formatos verticales (cámara arriba,
+    fondo desenfocado, recorte) y exportar con el codificador de la placa (prueba NVENC/AMF/QSV; si no, x264).
+  - `clip_subs.py` — subtítulos con faster-whisper (opcional, se instala desde la app; el audio se
+    decodifica con ffmpeg) y el `.ass` con la palabra resaltada.
+  - `clipper_ui.py` + `clip_widgets.py` — pestañas, línea de tiempo, selector de zonas y video (QVideoSink).
 - `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
   ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
 - `games_ui.py` — pestañas de la sección Juegos.
@@ -104,7 +119,16 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   Colectivo! y Un Matecito, en `src/gtasa/effects/custom/argentina/` del mod (hay que copiar el
   `.asi` nuevo a la carpeta del juego) y en `assets/chaos_effects.json`.
 
+- Clipper (9/10/2026): herramienta nueva. Vigila canales de Kick (o tu stream con el replay buffer de
+  OBS), corta solo con los picos de chat, `!clip`, regalos/raids o a mano (también desde el Deck), y
+  edita: recorte, vertical 9:16, título y subtítulos automáticos. Probado en vivo con xQc y Spreen.
+  El índice lateral bajó a 34 px por entrada para que entren 12 herramientas a 680 px de alto.
+
 ## 🐛 Pendiente / ideas
+- Clipper: subir los clips solos (YouTube Data API: ~100 subidas por día; TikTok exige auditoría para
+  publicar en público), resumen al final del stream desde la grabación completa, ranking de clips por
+  puntaje y el volumen del audio como señal extra. La fuente "Mi stream" se probó con un OBS simulado:
+  falta probarla con OBS real y el replay buffer encendido.
 - Kick y YouTube (eventos):
   - YouTube emite Super Chat/Stickers y Membresías mediante `youtube-chat`; follows/subscriptores comunes y raids no son expuestos por el live chat.
   - Kick (8/10/2026): subs, resubs, subs regaladas, raids/hosts, follows y KICKs se leen del Pusher público (`chatrooms.<id>.v2`, `channel.<id>`, `channel_<id>`) en `backend/kick_events.js`. Kick no los documenta: nombres y campos salen de librerías de la comunidad y falta confirmarlos en un stream real. Los eventos que no se reconocen se anotan en el registro del servidor como «[Kick] Evento sin manejar»; `backend/tools/kick-spy.js` muestra todo lo que llega.

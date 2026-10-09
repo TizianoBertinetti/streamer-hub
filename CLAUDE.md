@@ -27,7 +27,7 @@ configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
    en *Inicio → Fuentes para OBS*, que recorre `tools.json`).
 4. **Eventos de Socket.IO:** registrarlos en `onSocketConnection` de server.js y
    reemitir con `io.emit`, que llega a todos los puertos (la app está conectada al del MultiChat).
-5. Herramientas sin fuente de navegador (como el TTS o el Control Deck) no necesitan puerto: saltear 1–4.
+5. Herramientas sin fuente de navegador (como el TTS, el Control Deck o el Clipper) no necesitan puerto: saltear 1–4.
 6. Sus ajustes van en `DEFAULTS` de `hub_settings.py`.
 7. Actualizar "Fuentes para OBS" en `backend/project_status.md`.
 8. **Interfaz:** sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título,

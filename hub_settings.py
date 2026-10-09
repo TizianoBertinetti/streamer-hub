@@ -263,6 +263,41 @@ DEFAULTS = {
         },
         "stats": {},               # acumulado de siempre: {ranking: {plataforma:usuario: {name, n}}}
     },
+    "clipper": {
+        "folder": "",              # vacío = Videos\Streamer Hub\Clips
+        "channels": [],            # canales de Kick vigilados: [{"slug", "quality"}]
+        "quality": "best",         # best / 720 / 480
+        "buffer": 150,             # segundos del stream que se guardan para poder cortar hacia atrás
+        "duration": 45,            # largo de cada clip
+        "after": 10,               # cuánto sigue después del momento
+        "auto": True,              # cortar solo cuando explota el chat
+        "sensitivity": "normal",   # baja / normal / alta
+        "cooldown": 45,            # segundos entre dos picos de chat del mismo canal
+        "keep_days": 0,            # borrar clips de más días (salvo favoritos y exportados); 0 = nunca
+        "own": {                   # tu stream, con el replay buffer de OBS
+            "enabled": False,
+            "delay": 5,            # lo que tarda tu stream en llegar al chat
+            "command": "!clip",
+            "permission": "mods",  # all / subs / mods
+            "cooldown": 30,
+            "alerts": True,
+            "min_gift": 5,         # regalos de subs desde esta cantidad (también en otros canales)
+            "min_donation": 0,     # 0 = las donaciones no cortan
+            "raid": True,
+            "chaos": False,        # cada efecto del Chaos Mod
+            "delete_replay": True,
+        },
+        "regions": {},             # fuente -> {"cam": [x, y, w, h], "game": [...]} (fracciones del cuadro)
+        "editor": {
+            "layout": "cam_top",
+            "subs": True,
+            "style": "karaoke",
+            "upper": False,
+            "model": "small",
+            "language": "",        # vacío = lo detecta Whisper
+            "quality": "alta",
+        },
+    },
     "kick_profile": "",
     "dark_mode": False,
 }

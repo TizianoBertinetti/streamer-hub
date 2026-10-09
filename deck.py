@@ -641,6 +641,36 @@ class OBSController:
             except Exception as e:
                 return False, f"Error guardando replay buffer: {e}"
 
+    def start_replay_buffer(self) -> Tuple[bool, str]:
+        with self._lock:
+            if not self.is_connected or not self._client:
+                return False, "OBS no está conectado"
+            try:
+                self._client.start_replay_buffer()
+                return True, "Replay buffer encendido"
+            except Exception as e:
+                return False, f"No se pudo encender el replay buffer: {e}"
+
+    def replay_buffer_active(self) -> Optional[bool]:
+        """True/False si está encendido; None si OBS no lo tiene habilitado (o no responde)."""
+        with self._lock:
+            if not self.is_connected or not self._client:
+                return None
+            try:
+                return bool(getattr(self._client.get_replay_buffer_status(), "output_active", False))
+            except Exception as e:
+                self.last_error = str(e)
+                return None
+
+    def last_replay_path(self) -> str:
+        with self._lock:
+            if not self.is_connected or not self._client:
+                return ""
+            try:
+                return getattr(self._client.get_last_replay_buffer_replay(), "saved_replay_path", "") or ""
+            except Exception:
+                return ""
+
 
 # ============================================================================
 # 4. GESTOR DE PANIC ("SILENCIAR TODO" / RESTAURAR ESTADO PREVIO)

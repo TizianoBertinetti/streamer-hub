@@ -1,0 +1,173 @@
+"""Subtítulos y título de los clips.
+
+La transcripción es en la compu con faster-whisper (sin internet una vez bajado el modelo): da cada
+palabra con su tiempo. Las palabras se juntan en líneas cortas (como en TikTok) y se dibujan con un
+archivo .ass que ffmpeg quema en el video al exportar; en el estilo "karaoke" se resalta la palabra
+que se está diciendo.
+"""
+from __future__ import annotations
+
+import importlib.util
+import threading
+
+MODELS = (("small", "Rápido (small, ~500 MB)"), ("medium", "Más preciso (medium, ~1.5 GB)"))
+LANGUAGES = (("", "Detectar solo"), ("es", "Español"), ("en", "Inglés"), ("pt", "Portugués"))
+STYLES = (("karaoke", "Palabra resaltada"), ("classic", "Blanco con borde"), ("box", "Caja oscura"))
+STYLE_NAMES = dict(STYLES)
+HIGHLIGHT = "&H0000E1FF&"       # amarillo (en .ass los colores van al revés: BGR)
+
+_models = {}
+_lock = threading.Lock()
+
+
+def available() -> bool:
+    return importlib.util.find_spec("faster_whisper") is not None
+
+
+def load_audio(path, start=0.0, end=None):
+    """Audio del clip en 16 kHz mono (lo que espera Whisper), decodificado con ffmpeg."""
+    import subprocess
+
+    import numpy as np
+
+    import clip_render
+    args = [clip_render.ffmpeg_bin(), "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-i", path]
+    if end:
+        args += ["-t", f"{max(0.1, end - start):.3f}"]
+    args += ["-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
+    p = subprocess.run(args, capture_output=True, timeout=300, creationflags=clip_render.NO_WINDOW)
+    if p.returncode != 0:
+        raise RuntimeError(p.stderr.decode("utf-8", "replace").strip()[-200:] or "el clip no tiene audio")
+    return np.frombuffer(p.stdout, dtype=np.float32)
+
+
+def transcribe(path, model="small", language="es", start=0.0, end=None):
+    """Palabras [{s, e, w}] del audio del clip (tiempos del archivo). Tarda: correr en un hilo.
+    `language` vacío o None: lo detecta solo."""
+    from faster_whisper import WhisperModel
+    with _lock:
+        if model not in _models:
+            _models[model] = WhisperModel(model, device="cpu", compute_type="int8")
+        wm = _models[model]
+    audio = load_audio(path, start, end)
+    if not len(audio):
+        return []
+    segments, _info = wm.transcribe(audio, language=language or None, word_timestamps=True, vad_filter=True,
+                                    beam_size=5, condition_on_previous_text=False)
+    words = []
+    for seg in segments:
+        for w in seg.words or []:
+            text = str(w.word or "").strip()
+            if text:
+                words.append({"s": round(float(w.start) + start, 2), "e": round(float(w.end) + start, 2),
+                              "w": text})
+    return words
+
+
+def group_words(words, max_chars=18, max_words=4, max_gap=0.8, max_dur=2.8):
+    """Junta palabras en líneas cortas: corta por largo, por pausa o en fin de oración."""
+    groups = []
+    cur = []
+    for w in words:
+        if cur:
+            text_len = sum(len(x["w"]) + 1 for x in cur) + len(w["w"])
+            gap = w["s"] - cur[-1]["e"]
+            ends = cur[-1]["w"][-1:] in ".?!…"
+            if (text_len > max_chars or len(cur) >= max_words or gap > max_gap or ends
+                    or w["e"] - cur[0]["s"] > max_dur):
+                groups.append({"s": cur[0]["s"], "e": cur[-1]["e"], "words": cur})
+                cur = []
+        cur.append(dict(w))
+    if cur:
+        groups.append({"s": cur[0]["s"], "e": cur[-1]["e"], "words": cur})
+    # Cada línea queda en pantalla hasta que empieza la siguiente (si la pausa es corta)
+    for a, b in zip(groups, groups[1:]):
+        if 0 < b["s"] - a["e"] < 0.6:
+            a["e"] = b["s"]
+    return groups
+
+
+def groups_text(groups) -> str:
+    return "\n".join(" ".join(w["w"] for w in g["words"]) for g in groups)
+
+
+def apply_text(groups, text):
+    """Aplica el texto corregido a mano (una línea por subtítulo) sin perder los tiempos."""
+    lines = [l.strip() for l in str(text).splitlines()]
+    out = []
+    for i, g in enumerate(groups):
+        line = lines[i] if i < len(lines) else ""
+        new = line.split()
+        if not new:
+            continue
+        old = g["words"]
+        if len(new) == len(old):
+            words = [dict(o, w=n) for o, n in zip(old, new)]
+        else:
+            step = (g["e"] - g["s"]) / len(new)
+            words = [{"s": round(g["s"] + i * step, 2), "e": round(g["s"] + (i + 1) * step, 2), "w": n}
+                     for i, n in enumerate(new)]
+        out.append({"s": g["s"], "e": g["e"], "words": words})
+    return out
+
+
+def ass_time(t) -> str:
+    t = max(0.0, t)
+    cs = int(round(t * 100))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, cs = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _esc(text) -> str:
+    return str(text).replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title="", upper=False):
+    """Archivo .ass con los subtítulos (y el título arriba) para un video de `width`×`height`.
+    `start`/`end`: el tramo exportado; los tiempos quedan relativos a `start`."""
+    vertical = height > width
+    size = round(min(width, height) * (0.072 if vertical else 0.062))
+    margin_v = round(height * (0.24 if vertical else 0.07))
+    border, outline, back = (3, 14, "&H96000000") if style == "box" else (1, max(3, size // 14), "&H00000000")
+    title_size = round(size * 0.85)
+    head = [
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
+        "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+        "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Sub,Arial Black,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,{back},-1,0,0,0,100,100,0,0,"
+        f"{border},{outline},0,2,60,60,{margin_v},1",
+        f"Style: Title,Arial Black,{title_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,"
+        f"3,{max(10, title_size // 4)},0,8,60,60,{round(height * 0.05)},1",
+        "", "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    events = []
+    total = (end - start) if end is not None else None
+    if title:
+        stop = total if total is not None else 3600
+        events.append(f"Dialogue: 1,{ass_time(0)},{ass_time(stop)},Title,,0,0,0,,{_esc(title)}")
+    for g in groups:
+        gs, ge = g["s"] - start, g["e"] - start
+        if ge <= 0 or (total is not None and gs >= total):
+            continue
+        words = [dict(w, w=w["w"].upper() if upper else w["w"]) for w in g["words"]]
+        if style != "karaoke":
+            text = " ".join(_esc(w["w"]) for w in words)
+            events.append(f"Dialogue: 0,{ass_time(gs)},{ass_time(ge)},Sub,,0,0,0,,{text}")
+            continue
+        for i, w in enumerate(words):
+            ws = gs if i == 0 else w["s"] - start
+            we = words[i + 1]["s"] - start if i + 1 < len(words) else ge
+            if total is not None:
+                we = min(we, total)
+            if we <= max(ws, 0):
+                continue
+            parts = [(f"{{\\1c{HIGHLIGHT}}}{_esc(x['w'])}{{\\1c&H00FFFFFF&}}" if j == i else _esc(x["w"]))
+                     for j, x in enumerate(words)]
+            events.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Sub,,0,0,0,,{' '.join(parts)}")
+    return "\n".join(head + events) + "\n"
