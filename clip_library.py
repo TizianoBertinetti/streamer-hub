@@ -109,6 +109,14 @@ class ClipLibrary:
         clip["exports"] = [{"file": path, "kind": kind, "at": time.time()}] + exports
         self.save()
 
+    def add_upload(self, clip_id, path, video_id):
+        """Una exportación que se subió a YouTube."""
+        clip = self.get(clip_id)
+        if clip is None:
+            return
+        clip.setdefault("uploads", []).insert(0, {"id": video_id, "file": path, "at": time.time()})
+        self.save()
+
     def prune(self, days, now=None):
         """Borra los clips de más de `days` días que no son favoritos ni se exportaron. Devuelve cuántos."""
         if not days or days <= 0:

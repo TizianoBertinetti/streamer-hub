@@ -1,8 +1,8 @@
 """Herramienta Clipper: vigilar canales, VODs, la biblioteca de clips y el editor.
 
 La lógica vive en clipper.py (momentos), clipper_sources.py (video y chat), clip_vod.py (VODs),
-clip_library.py, clip_render.py (ffmpeg), clip_subs.py (subtítulos) y clip_export.py (exportar en
-cola). Acá solo la interfaz (ui_kit, ver CLAUDE.md).
+clip_library.py, clip_render.py (ffmpeg), clip_subs.py (subtítulos), clip_export.py (exportar en
+cola) y youtube_upload.py. Acá solo la interfaz (ui_kit, ver CLAUDE.md).
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QLabel, QLineEdit, QListView, QListWidget,
     QListWidgetItem, QPlainTextEdit, QProgressBar, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
@@ -28,6 +28,7 @@ import ui_kit as ui
 from clip_widgets import ActivityGraph, RegionPicker, TrimBar, VideoView, VodGraph, clock
 from clipper import REASON_NAMES, SENSITIVITY, SENSITIVITY_NAMES
 from clipper_sources import QUALITIES
+from youtube_upload import PRIVACY, YouTube, YouTubeError, video_url
 
 STATE = {"live": "ok", "starting": "idle", "idle": "idle", "warn": "warn", "error": "error"}
 PERMISSIONS = (("all", "Todos"), ("subs", "Subs y mods"), ("mods", "Solo mods"))
@@ -132,10 +133,12 @@ class ClipperUI(QObject):
         self.tmp = tempfile.mkdtemp(prefix="clipper_")
         self.vods = []                # VODs de la lista de la pestaña VODs
         self.vod_job = None
-        self.queue = clip_export.ExportQueue(self.library, self.cfg, self.tmp, parent=self)
+        self.youtube = YouTube()
+        self.queue = clip_export.ExportQueue(self.library, self.cfg, self.tmp, self.youtube, parent=self)
         self.queue.progress.connect(self._on_q_progress)
         self.queue.transcribed.connect(self._on_q_transcribed)
         self.queue.exported.connect(self._on_q_exported)
+        self.queue.uploaded.connect(self._on_q_uploaded)
         self.queue.failed.connect(self._on_q_failed)
         self.queue.idle.connect(self._on_q_idle)
         self.engine.changed.connect(self._refresh_live)
@@ -454,10 +457,13 @@ class ClipperUI(QObject):
         self.grid.itemSelectionChanged.connect(self._sync_batch)
         self.grid.itemDoubleClicked.connect(lambda *_: self._edit_selected())
         lib.add(self.grid, 1)
+        self.chk_batch_upload = QCheckBox("Subir también a YouTube")
+        self.chk_batch_upload.setChecked(bool((self.cfg.get("youtube") or {}).get("after_export")))
+        self.chk_batch_upload.toggled.connect(lambda v: self._set_yt("after_export", bool(v)))
         self.btn_batch = ui.button("Exportar seleccionados", "primary", on_click=self._export_selected)
         self.btn_batch_cancel = ui.button("Cancelar", on_click=self.queue.cancel)
         self.btn_batch_cancel.hide()
-        lib.add(ui.inline(self.btn_batch, self.btn_batch_cancel))
+        lib.add(ui.inline(self.btn_batch, self.btn_batch_cancel, self.chk_batch_upload))
         self.bar_batch = QProgressBar()
         self.bar_batch.setRange(0, 1000)
         self.bar_batch.setTextVisible(False)
@@ -488,6 +494,10 @@ class ClipperUI(QObject):
             self.library.file(self.current_lib)))
         self.btn_delete = ui.button("Borrar", "danger", on_click=self._delete_clip)
         detail.add(ui.button_row(self.btn_edit, self.btn_play, self.btn_delete))
+        self.btn_lib_upload = ui.button("Subir a YouTube", size="small", on_click=self._upload_selected,
+                                        tooltip="Sube la última exportación (si no hay, lo exporta antes)")
+        self.btn_lib_youtube = ui.button("Ver en YouTube", "ghost", "small", on_click=self._open_youtube)
+        detail.add(ui.button_row(self.btn_lib_upload, self.btn_lib_youtube))
         detail.add(ui.label("Chat durante el clip", "fieldLabel"))
         self.list_clip_chat = ui.log_list(170)
         detail.add(self.list_clip_chat)
@@ -561,8 +571,10 @@ class ClipperUI(QObject):
     def _show_clip(self):
         clip = self._selected_clip()
         self.current_lib = clip
-        for w in (self.btn_edit, self.btn_play, self.btn_delete, self.inp_title, self.chk_clip_fav):
+        for w in (self.btn_edit, self.btn_play, self.btn_delete, self.inp_title, self.chk_clip_fav,
+                  self.btn_lib_upload):
             w.setEnabled(clip is not None)
+        self.btn_lib_youtube.setVisible(bool(clip and clip.get("uploads")))
         self.list_clip_chat.clear()
         if not clip:
             self.lbl_clip.setText("Elegí un clip.")
@@ -587,6 +599,8 @@ class ClipperUI(QObject):
         exports = clip.get("exports") or []
         text = ("Exportado: " + ", ".join(render.LAYOUT_NAMES.get(e.get("kind"), e.get("kind")) for e in exports[:3])
                 if exports else "Todavía no se exportó.")
+        if clip.get("uploads"):
+            text += f"\nEn YouTube: {video_url(clip['uploads'][0]['id'])}"
         self.lbl_exports.setText(text)
 
     def _rename(self):
@@ -636,6 +650,7 @@ class ClipperUI(QObject):
         self.btn_batch.setEnabled(n > 0)
         self.btn_batch_cancel.setVisible(busy)
         self.bar_batch.setVisible(busy)
+        self.chk_batch_upload.setVisible(self.youtube.connected)
 
     def _export_selected(self):
         clips = self._checked_clips()
@@ -643,9 +658,26 @@ class ClipperUI(QObject):
             return
         if self.current and any(c["id"] == self.current["id"] for c in clips):
             self._save_edit()
-        self.queue.add(clips)
+        upload = self.youtube.connected and self.chk_batch_upload.isChecked()
+        self.queue.add(clips, upload=upload)
         ui.set_status_text(self.lbl_batch, "idle", "Exportando…")
         self._sync_batch()
+
+    def _upload_selected(self):
+        clip = self.current_lib
+        if not clip:
+            return
+        if not self.youtube.connected:
+            ui.set_status_text(self.lbl_batch, "warn", "Conectá tu cuenta de YouTube en Ajustes.")
+            return
+        has_export = any(os.path.exists(e.get("file", "")) for e in clip.get("exports") or [])
+        self.queue.add([clip], upload=True, export=not has_export)
+        self._sync_batch()
+
+    def _open_youtube(self):
+        clip = self.current_lib
+        if clip and clip.get("uploads"):
+            QDesktopServices.openUrl(QUrl(video_url(clip["uploads"][0]["id"])))
 
     @Slot(str, str, float)
     def _on_q_progress(self, cid, text, frac):
@@ -662,6 +694,7 @@ class ClipperUI(QObject):
             self.bar_export.setValue(int(frac * 100))
             ui.set_status_text(self.lbl_export, "idle", text)
             self.btn_export.setEnabled(False)
+            self.btn_upload.setEnabled(False)
 
     @Slot(str, object)
     def _on_q_transcribed(self, cid, words):
@@ -687,6 +720,15 @@ class ClipperUI(QObject):
             ui.set_status_text(self.lbl_export, "ok", f"Listo: {os.path.basename(dest)} ({size:.1f} MB).")
         self._fill_library()
 
+    @Slot(str, str, str)
+    def _on_q_uploaded(self, cid, path, video_id):
+        self.library.add_upload(cid, path, video_id)
+        clip = self.library.get(cid)
+        self._log(f"○ Subido a YouTube: {self.clip_title(clip) if clip else cid} — {video_url(video_id)}")
+        if self.current and self.current["id"] == cid and hasattr(self, "lbl_export"):
+            ui.set_status_text(self.lbl_export, "ok", f"Subido: {video_url(video_id)}")
+        self._fill_library()
+
     @Slot(str, str)
     def _on_q_failed(self, cid, why):
         clip = self.library.get(cid)
@@ -709,6 +751,7 @@ class ClipperUI(QObject):
         if hasattr(self, "bar_export"):
             self.bar_export.hide()
             self.btn_export.setEnabled(self.current is not None)
+            self.btn_upload.setEnabled(self.current is not None)
         self._sync_batch()
 
 
@@ -841,8 +884,11 @@ class ClipperUI(QObject):
         form.add_row("Calidad", self.cb_equality)
         export.add(form)
         self.btn_export = ui.button("Exportar", "primary", on_click=self._export_clip)
-        self.btn_open_export = ui.button("Abrir carpeta", on_click=lambda: open_path(self.library.exports_dir()))
-        export.add(ui.button_row(self.btn_export, self.btn_open_export))
+        self.btn_upload = ui.button("Subir a YouTube", on_click=lambda: self._export_clip(upload=True),
+                                    tooltip="Exporta y sube a la cuenta conectada en Ajustes")
+        self.btn_open_export = ui.button("Abrir carpeta", "ghost", on_click=lambda: open_path(
+            self.library.exports_dir()))
+        export.add(ui.button_row(self.btn_export, self.btn_upload, self.btn_open_export))
         self.bar_export = QProgressBar()
         self.bar_export.setRange(0, 100)
         self.bar_export.setTextVisible(False)
@@ -865,8 +911,9 @@ class ClipperUI(QObject):
     def _set_editor_enabled(self, on):
         for w in (self.trim, self.btn_play_pause, self.cb_layout, self.seg_region, self.picker, self.inp_vtitle,
                   self.chk_subs, self.cb_style, self.chk_upper, self.btn_transcribe, self.txt_subs,
-                  self.btn_export, self.cb_lang, self.cb_model):
+                  self.btn_export, self.btn_upload, self.cb_lang, self.cb_model):
             w.setEnabled(on)
+        self.btn_upload.setVisible(self.youtube.connected)
 
     def _load_editor_defaults(self):
         ed = self.cfg.get("editor") or {}
@@ -1178,8 +1225,8 @@ class ClipperUI(QObject):
         self.bridge.run(lambda: subs.transcribe(path, model, language), done)
 
     # --- Exportar ---
-    def _export_clip(self):
-        """Exporta el clip abierto por la misma cola que la pestaña Clips."""
+    def _export_clip(self, upload=False):
+        """Exporta el clip abierto (y lo sube, si se pide) por la misma cola que la pestaña Clips."""
         if not self.current:
             return
         self._save_edit()
@@ -1188,9 +1235,13 @@ class ClipperUI(QObject):
         if not self.info.get("width"):
             ui.set_status_text(self.lbl_export, "error", "No se pudo leer el video del clip.")
             return
+        if upload and not self.youtube.connected:
+            ui.set_status_text(self.lbl_export, "warn", "Conectá tu cuenta de YouTube en Ajustes.")
+            return
         self.btn_export.setEnabled(False)
+        self.btn_upload.setEnabled(False)
         busy = self.queue.busy
-        self.queue.add([self.current])
+        self.queue.add([self.current], upload=upload)
         ui.set_status_text(self.lbl_export, "idle", "En cola: primero terminan los otros clips." if busy
                            else "Exportando…")
         self._sync_batch()
@@ -1285,8 +1336,102 @@ class ClipperUI(QObject):
         own.add(ui.note("En OBS: Ajustes → Salida → Búfer de repetición, activarlo con un tiempo de 2 minutos o más. "
                         "La conexión con OBS es la del Control Deck."))
 
-        lay.addLayout(ui.columns([det, vid], [own], stretches=[1, 1]))
+        lay.addLayout(ui.columns([det, vid], [own, self._youtube_panel()], stretches=[1, 1]))
         return body
+
+    def _youtube_panel(self):
+        yt_cfg = self.cfg.setdefault("youtube", {})
+        yt = ui.Panel("YouTube", "投稿")
+        self.lbl_yt = ui.label("", "muted", wrap=True)
+        self.lbl_yt.setMinimumWidth(10)
+        yt.add(self.lbl_yt)
+        self.btn_yt_file = ui.button("Elegir credenciales", on_click=self._pick_yt_client)
+        self.btn_yt_connect = ui.button("Conectar", "primary", on_click=self._connect_youtube)
+        self.btn_yt_disconnect = ui.button("Desconectar", "ghost", on_click=self._disconnect_youtube)
+        yt.add(ui.button_row(self.btn_yt_file, self.btn_yt_connect, self.btn_yt_disconnect))
+        self.lbl_yt_status = ui.status_text()
+        yt.add(self.lbl_yt_status)
+        self.cb_privacy = QComboBox()
+        for key, text in PRIVACY:
+            self.cb_privacy.addItem(text, key)
+        self.cb_privacy.setCurrentIndex(max(0, self.cb_privacy.findData(yt_cfg.get("privacy", "private"))))
+        self.cb_privacy.currentIndexChanged.connect(lambda *_: self._set_yt("privacy", self.cb_privacy.currentData()))
+        self.inp_yt_desc = QPlainTextEdit(yt_cfg.get("description", ""))
+        self.inp_yt_desc.setPlaceholderText("Descripción de los videos (opcional)")
+        self.inp_yt_desc.setFixedHeight(64)
+        self.inp_yt_desc.textChanged.connect(lambda: self._set_yt("description", self.inp_yt_desc.toPlainText()))
+        self.chk_shorts = QCheckBox("Sumar #Shorts a la descripción")
+        self.chk_shorts.setChecked(bool(yt_cfg.get("shorts_tag", True)))
+        self.chk_shorts.toggled.connect(lambda v: self._set_yt("shorts_tag", bool(v)))
+        form = ui.FormGrid()
+        form.add_row("Se publican", self.cb_privacy, hint="Privado: los revisás en YouTube Studio antes de "
+                                                          "hacerlos públicos.")
+        form.add_row("Descripción", self.inp_yt_desc, align_top=True)
+        form.add_row("", self.chk_shorts)
+        yt.add(form)
+        yt.add(ui.note("Hace falta un proyecto propio de Google Cloud (gratis, una vez): los pasos están en "
+                       "Información. YouTube toma como Short un video vertical de hasta 3 minutos."))
+        self._sync_youtube()
+        return yt
+
+    def _sync_youtube(self):
+        if not hasattr(self, "lbl_yt"):
+            return
+        yt = self.youtube
+        if yt.connected:
+            self.lbl_yt.setText(f"Conectado a {yt.channel or 'tu canal'}.")
+        elif yt.has_client:
+            self.lbl_yt.setText("Credenciales cargadas. Falta conectar tu cuenta.")
+        else:
+            self.lbl_yt.setText("Sin conectar. Primero elegí el archivo de credenciales de Google Cloud.")
+        waiting = getattr(self, "_yt_wait", None) is not None
+        self.btn_yt_connect.setText("Cancelar" if waiting else ("Volver a conectar" if yt.connected else "Conectar"))
+        self.btn_yt_connect.setEnabled(yt.has_client)
+        self.btn_yt_disconnect.setVisible(yt.connected and not waiting)
+        self.btn_yt_file.setEnabled(not waiting)
+        for w in (getattr(self, "btn_upload", None), getattr(self, "chk_batch_upload", None)):
+            if w is not None:
+                w.setVisible(yt.connected)
+
+    def _pick_yt_client(self):
+        path, _ = QFileDialog.getOpenFileName(self.hub, "Credenciales de Google Cloud", os.path.expanduser("~"),
+                                              "Credenciales (*.json)")
+        if not path:
+            return
+        try:
+            self.youtube.set_client(path)
+        except YouTubeError as e:
+            ui.set_status_text(self.lbl_yt_status, "error", str(e))
+            return
+        ui.set_status_text(self.lbl_yt_status, "ok", "Credenciales cargadas. Ahora tocá Conectar.")
+        self._sync_youtube()
+
+    def _connect_youtube(self):
+        import threading
+        if getattr(self, "_yt_wait", None) is not None:
+            self._yt_wait.set()
+            return
+        self._yt_wait = threading.Event()
+        cancel = self._yt_wait
+        ui.set_status_text(self.lbl_yt_status, "idle", "Se abrió el navegador: elegí tu cuenta y dale permiso…")
+        self._sync_youtube()
+
+        def done(result):
+            self._yt_wait = None
+            if isinstance(result, Exception):
+                ui.set_status_text(self.lbl_yt_status, "error", str(result))
+            else:
+                ui.set_status_text(self.lbl_yt_status, "ok", f"Listo: conectado a {result or 'tu canal'}.")
+            self._sync_youtube()
+        self.bridge.run(lambda: self.youtube.authorize(cancel=cancel), done)
+
+    def _disconnect_youtube(self):
+        self.bridge.run(self.youtube.disconnect, lambda _r: (
+            ui.set_status_text(self.lbl_yt_status, "idle", "Cuenta desconectada."), self._sync_youtube()))
+
+    def _set_yt(self, key, value):
+        self.cfg.setdefault("youtube", {})[key] = value
+        self._save()
 
     def _set(self, key, value):
         self.cfg[key] = value
@@ -1382,6 +1527,23 @@ class ClipperUI(QObject):
             "En **Clips**, elegí varios con Ctrl o Shift + clic y tocá **Exportar**.",
             "Cada uno sale con lo que tenga editado. Si nunca lo abriste: el formato por defecto, la cámara "
             "marcada de su canal y subtítulos automáticos (los transcribe solo).",
+        ])
+        doc.heading("Subir a YouTube", "投稿")
+        doc.steps([
+            "Entrá a **console.cloud.google.com** y creá un proyecto (es gratis).",
+            "En **APIs y servicios → Biblioteca**, habilitá **YouTube Data API v3**.",
+            "En **Pantalla de consentimiento de OAuth**: tipo **Externo**, y sumá tu cuenta de Google como "
+            "usuario de prueba.",
+            "En **Credenciales → Crear credenciales → ID de cliente de OAuth**, elegí **App de escritorio** y "
+            "descargá el archivo JSON.",
+            "En **Ajustes** del Clipper: **Elegir credenciales** (ese archivo) y **Conectar**.",
+        ])
+        doc.bullets([
+            "Mientras el proyecto está en prueba, Google vence el permiso a los 7 días. Para que no venza, "
+            "en la pantalla de consentimiento tocá **Publicar app** (aparece un aviso de app sin verificar: "
+            "es la tuya).",
+            "YouTube deja subir hasta 100 videos por día. Un video vertical de hasta 3 minutos sale como Short.",
+            "La cuenta conectada se guarda en tu usuario de Windows, no en los ajustes ni en las copias.",
         ])
         doc.note("Los clips de otros canales son contenido de ese streamer: para publicarlos o monetizarlos, "
                  "pedile permiso (muchos tienen programas de clippers). La música del stream puede traer "

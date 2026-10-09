@@ -1,9 +1,17 @@
-"""Tests de VODs (links, muestras del chat, picos) y exportación en cola."""
+"""Tests de VODs (links, muestras del chat, picos), exportación en cola y subida a YouTube.
+
+La subida a YouTube se prueba contra un servidor falso local (token, subida reanudable en pedazos
+y la vuelta del navegador al conectar): no hace falta una cuenta de verdad.
+"""
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -13,6 +21,7 @@ from PySide6.QtCore import QCoreApplication  # noqa: E402
 import clip_export  # noqa: E402
 import clip_render as render  # noqa: E402
 import clip_vod  # noqa: E402
+import youtube_upload as yt  # noqa: E402
 from clip_library import ClipLibrary  # noqa: E402
 from clipper import Moment  # noqa: E402
 
@@ -151,7 +160,7 @@ class FakeYouTube:
 
 
 @needs_ffmpeg
-def test_export_queue_exports():
+def test_export_queue_exports_and_uploads():
     lib, clip = library_with_clip(secs=3)
     tube = FakeYouTube()
     cfg = {"editor": {"layout": "original", "subs": False, "quality": "media"},
@@ -162,9 +171,131 @@ def test_export_queue_exports():
     q.uploaded.connect(lambda cid, path, vid: got["uploaded"].append(vid))
     q.failed.connect(lambda cid, why: got["failed"].append(why))
     q.idle.connect(lambda done, errors: got.__setitem__("idle", (done, errors)))
-    q.add([clip])
+    q.add([clip], upload=True)
     assert wait_for(lambda: got["idle"] is not None, 60)
     assert got["failed"] == [] and got["idle"] == (1, 0)
     cid, dest, layout = got["exported"][0]
     assert layout == "original" and render.probe(dest)["width"] == 640
-    assert got["uploaded"] == [] and tube.calls == []
+    assert got["uploaded"] == ["abc123"] and tube.calls[0][2] == "unlisted"
+
+
+# --- YouTube contra un servidor falso ---
+class FakeGoogle(BaseHTTPRequestHandler):
+    state = {}
+
+    def log_message(self, *_):
+        pass
+
+    def _json(self, code, data, headers=None):
+        body = json.dumps(data).encode()
+        self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):  # noqa: N802
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n).decode()
+        if self.path.startswith("/token"):
+            self.state.setdefault("token_calls", []).append(body)
+            return self._json(200, {"access_token": "AT", "expires_in": 3600, "refresh_token": "RT"})
+        if self.path.startswith("/upload/"):
+            assert self.headers["Authorization"] == "Bearer AT"
+            self.state["meta"] = json.loads(body)
+            self.state["size"] = int(self.headers["X-Upload-Content-Length"])
+            self.state["data"] = b""
+            return self._json(200, {}, {"Location": f"http://127.0.0.1:{self.server.server_port}/session"})
+        self._json(404, {})
+
+    def do_PUT(self):  # noqa: N802
+        n = int(self.headers.get("Content-Length") or 0)
+        chunk = self.rfile.read(n)
+        st = self.state
+        st["data"] += chunk
+        st.setdefault("chunks", []).append(self.headers["Content-Range"])
+        if len(st["data"]) >= st["size"]:
+            return self._json(201, {"id": "vid42"})
+        self.send_response(308)
+        self.send_header("Range", f"bytes=0-{len(st['data']) - 1}")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):  # noqa: N802
+        if self.path.startswith("/youtube/v3/channels"):
+            return self._json(200, {"items": [{"snippet": {"title": "Mi Canal"}}]})
+        self._json(404, {})
+
+
+@pytest.fixture
+def google(monkeypatch):
+    FakeGoogle.state = {}
+    server = HTTPServer(("127.0.0.1", 0), FakeGoogle)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    monkeypatch.setattr(yt, "TOKEN_URL", base + "/token")
+    monkeypatch.setattr(yt, "REVOKE_URL", base + "/revoke")
+    monkeypatch.setattr(yt, "API", base)
+    monkeypatch.setattr(yt, "CHUNK", 256 * 1024)
+    yield FakeGoogle.state
+    server.shutdown()
+
+
+def client_file(kind="installed"):
+    path = os.path.join(tempfile.mkdtemp(), "client_secret.json")
+    with open(path, "w") as f:
+        json.dump({kind: {"client_id": "id.apps.googleusercontent.com", "client_secret": "s"}}, f)
+    return path
+
+
+def test_read_client_file_rejects_web_clients():
+    assert yt.read_client_file(client_file())["client_id"].startswith("id.")
+    with pytest.raises(yt.YouTubeError, match="App de escritorio"):
+        yt.read_client_file(client_file("web"))
+
+
+def test_authorize_and_upload_in_chunks(google):
+    tube = yt.YouTube(os.path.join(tempfile.mkdtemp(), "youtube.json"))
+    tube.set_client(client_file())
+    assert tube.has_client and not tube.connected
+
+    def browser(url):
+        # Lo que haría Google después de que la persona da permiso: volver al servidor local
+        from urllib.parse import parse_qs, urlsplit
+        q = parse_qs(urlsplit(url).query)
+        assert q["code_challenge_method"] == ["S256"] and "youtube.upload" in q["scope"][0]
+        back = f"{q['redirect_uri'][0]}/?state={q['state'][0]}&code=CODE"
+        threading.Thread(target=lambda: urllib.request.urlopen(back, timeout=5).read(), daemon=True).start()
+
+    assert tube.authorize(open_browser=browser, timeout=10) == "Mi Canal"
+    assert tube.connected and "code=CODE" in google["token_calls"][0] and "code_verifier=" in google["token_calls"][0]
+    again = yt.YouTube(tube.path)                     # quedó guardado
+    assert again.connected and again.channel == "Mi Canal"
+
+    video = os.path.join(tempfile.mkdtemp(), "clip.mp4")
+    data = os.urandom(700 * 1024)
+    with open(video, "wb") as f:
+        f.write(data)
+    seen = []
+    vid = tube.upload(video, "Mi clip", "#Shorts", "private", progress=seen.append)
+    assert vid == "vid42" and google["data"] == data
+    assert len(google["chunks"]) == 3 and google["chunks"][0] == f"bytes 0-{256 * 1024 - 1}/{len(data)}"
+    assert google["meta"]["status"]["privacyStatus"] == "private" and google["meta"]["snippet"]["title"] == "Mi clip"
+    assert seen[-1] == 1.0
+
+
+def test_authorize_denied(google):
+    tube = yt.YouTube(os.path.join(tempfile.mkdtemp(), "youtube.json"))
+    tube.set_client(client_file())
+
+    def browser(url):
+        from urllib.parse import parse_qs, urlsplit
+        q = parse_qs(urlsplit(url).query)
+        back = f"{q['redirect_uri'][0]}/?state={q['state'][0]}&error=access_denied"
+        threading.Thread(target=lambda: urllib.request.urlopen(back, timeout=5).read(), daemon=True).start()
+
+    with pytest.raises(yt.YouTubeError, match="access_denied"):
+        tube.authorize(open_browser=browser, timeout=10)
+    assert not tube.connected

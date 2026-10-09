@@ -518,7 +518,8 @@ class StreamerHub(QMainWindow):
               ("Ranking", self.community_ui.create_board_page), ("Pantalla", self.community_ui.create_display_page),
               ("Información", self.community_ui.create_info_page)], None),
             ("clipper", "10", "Clipper", "Clipper",
-             "Corta los mejores momentos de directos y VODs de Kick y los edita para TikTok, Shorts o Reels.",
+             "Corta los mejores momentos de directos y VODs de Kick, los edita para TikTok, Shorts o Reels "
+             "y los sube a YouTube.",
              [("En vivo", self.clipper_ui.create_live_page), ("VODs", self.clipper_ui.create_vod_page),
               ("Clips", self.clipper_ui.create_library_page), ("Editor", self.clipper_ui.create_editor_page),
               ("Ajustes", self.clipper_ui.create_settings_page), ("Información", self.clipper_ui.create_info_page)],

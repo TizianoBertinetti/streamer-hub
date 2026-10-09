@@ -49,6 +49,15 @@
     fondo desenfocado, recorte) y exportar con el codificador de la placa (prueba NVENC/AMF/QSV; si no, x264).
   - `clip_subs.py` — subtítulos con faster-whisper (opcional, se instala desde la app; el audio se
     decodifica con ffmpeg) y el `.ass` con la palabra resaltada.
+  - `clip_vod.py` — VODs de Kick: mide el chat de todo el stream por muestras (el historial
+    `api/v2/channels/<id>/messages?start_time=` da 5 s o 25 mensajes por pedido; 8 pedidos a la vez),
+    elige los picos contra la mediana de ±10 min, lee entero el chat de cada pico y baja solo los
+    pedazos de video (10 s, con su hora) de esos momentos.
+  - `clip_export.py` — exportar en cola (en un hilo): lo editado o lo de por defecto, transcribe si
+    falta y sube a YouTube. El editor y la pestaña Clips usan la misma cola.
+  - `youtube_upload.py` — YouTube Data API v3 sin librerías: OAuth de app de escritorio (PKCE y
+    servidor local de un solo uso), subida reanudable en pedazos. La cuenta va en
+    `%APPDATA%\Streamer Hub\youtube.json`, fuera de los ajustes y de las copias.
   - `clipper_ui.py` + `clip_widgets.py` — pestañas, línea de tiempo, selector de zonas y video (QVideoSink).
 - `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
   ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
@@ -132,11 +141,14 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   MultiChat, VideoShare, TTS, Alertas, Control Deck y Ajustes pasaron a su `*_ui.py` y la base a
   `hub_server.py`, sin cambios de comportamiento (capturas de las 43 pestañas idénticas antes y después).
 
+- Clipper, VODs y YouTube (9/10/2026): pestaña VODs (un VOD de Spreen de 1,6 h dio 5 clips en 2 min;
+  uno de 10 h tarda unos 6 min en medirse), exportar varios clips de una vez (transcribe solo) y subir a
+  YouTube Shorts (100 subidas por día; probado contra un servidor falso: falta una cuenta real).
+
 ## 🐛 Pendiente / ideas
-- Clipper: subir los clips solos (YouTube Data API: ~100 subidas por día; TikTok exige auditoría para
-  publicar en público), resumen al final del stream desde la grabación completa, ranking de clips por
-  puntaje y el volumen del audio como señal extra. La fuente "Mi stream" se probó con un OBS simulado:
-  falta probarla con OBS real y el replay buffer encendido.
+- Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),
+  TikTok (exige auditoría para publicar en público), el volumen del audio como señal extra. La fuente
+  "Mi stream" se probó con un OBS simulado: falta probarla con OBS real y el replay buffer encendido.
 - Kick y YouTube (eventos):
   - YouTube emite Super Chat/Stickers y Membresías mediante `youtube-chat`; follows/subscriptores comunes y raids no son expuestos por el live chat.
   - Kick (8/10/2026): subs, resubs, subs regaladas, raids/hosts, follows y KICKs se leen del Pusher público (`chatrooms.<id>.v2`, `channel.<id>`, `channel_<id>`) en `backend/kick_events.js`. Kick no los documenta: nombres y campos salen de librerías de la comunidad y falta confirmarlos en un stream real. Los eventos que no se reconocen se anotan en el registro del servidor como «[Kick] Evento sin manejar»; `backend/tools/kick-spy.js` muestra todo lo que llega.

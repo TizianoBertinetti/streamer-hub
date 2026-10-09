@@ -298,6 +298,12 @@ DEFAULTS = {
             "quality": "alta",
         },
         "vod_count": 10,           # cuántos clips sacar de un VOD
+        "youtube": {               # subir a YouTube (la cuenta conectada va aparte, en %APPDATA%)
+            "privacy": "private",  # private / unlisted / public
+            "description": "",
+            "shorts_tag": True,    # suma #Shorts a la descripción
+            "after_export": False, # al exportar varios, subirlos también
+        },
     },
     "kick_profile": "",
     "dark_mode": False,
