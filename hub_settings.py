@@ -247,6 +247,22 @@ DEFAULTS = {
             "style": "lacquer",        # paper / lacquer
         },
     },
+    "community": {
+        "enabled": True,
+        "platforms": {"kick": True, "tiktok": True, "twitch": True, "youtube": True},
+        "style": "lacquer",        # paper / lacquer
+        "poll": {"seconds": 60, "hide_after": 12, "command": "!encuesta"},
+        "prediction": {"seconds": 90, "hide_after": 15, "command": "!prediccion"},
+        "goals": [],               # {id, label, kind, target, current, done}
+        "leaderboard": {
+            "boards": ["chat", "gifts"],   # cuáles se muestran (rotan)
+            "scope": "session",            # session / always
+            "size": 5,
+            "rotate": 12,                  # segundos entre un ranking y el siguiente
+            "ignore": ["nightbot", "botrix", "streamelements", "fossabot", "kickbot"],
+        },
+        "stats": {},               # acumulado de siempre: {ranking: {plataforma:usuario: {name, n}}}
+    },
     "kick_profile": "",
     "dark_mode": False,
 }

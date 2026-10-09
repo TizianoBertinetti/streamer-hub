@@ -46,5 +46,11 @@
     "defaultPort": 3007,
     "publicDir": "public_chaos",
     "obsPath": "/"
+  },
+  "community": {
+    "name": "Comunidad",
+    "defaultPort": 3008,
+    "publicDir": "public_community",
+    "obsPath": "/"
   }
 }

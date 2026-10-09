@@ -26,6 +26,11 @@
   Gravedad (duración) y frecuencia por efecto en `chaos_levels.py`, con cambios del streamer en
   `effect_overrides`; metaefectos de la app (se muestran en el juego con `effect__generic_empty`),
   sin repetidos por N rondas, modo proporcional y eventos del stream que encolan efectos.
+- `community.py` + `community_ui.py` — Comunidad: encuestas y predicciones (el chat vota con el número;
+  los mods las manejan con `!encuesta` / `!prediccion`), metas que avanzan con follows, subs, regalos,
+  donaciones o bits, y rankings (chat, subs regalados, donaciones, bits, aciertos). Sin reloj propio:
+  `tick()` cada segundo. Las metas y el ranking de siempre quedan en `hub_settings.json` → `community`.
+  Overlay en `backend/public_community/` (una página por fuente).
 - `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
   ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
 - `games_ui.py` — pestañas de la sección Juegos.
@@ -51,6 +56,7 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - `http://127.0.0.1:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
 - `http://127.0.0.1:3006/` — Casino (mesa chica en una esquina; pantalla completa).
 - `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
+- `http://127.0.0.1:3008/` — Comunidad: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking (pantalla completa; la esquina con `?pos=top-left`, `bottom-right`, etc.).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -91,6 +97,9 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - Sin nombres de canal fijos en el código: menciones del MultiChat y de la terminal desde
   "Resaltar menciones de" (vacío = nombres de las cuentas); emotes de la terminal desde /api/emotes.
 
+- Comunidad (9/10/2026): herramienta nueva con encuestas, predicciones (sin puntos: quien acierta suma
+  en el ranking de videntes), metas y rankings; puerto 3008 con tres fuentes de OBS. Con el Chaos
+  votando, los números del chat son del Chaos y la encuesta acepta `!1`, `!2`… o el texto de la opción.
 - Chaos Mod, efectos argentinos (9/10/2026): Inflación, Dólar Blue, Corte de Luz, Piquete, ¡Llegó el
   Colectivo! y Un Matecito, en `src/gtasa/effects/custom/argentina/` del mod (hay que copiar el
   `.asi` nuevo a la carpeta del juego) y en `assets/chaos_effects.json`.

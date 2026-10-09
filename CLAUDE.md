@@ -15,7 +15,7 @@ Cada herramienta con fuente de navegador para OBS tiene **su propio puerto local
 configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
 
 1. **Registrarla en `backend/tools.json`** con `name`, `defaultPort` (el siguiente libre:
-   3000 MultiChat, 3001 VideoShare, 3002 Alertas, 3003 Kick Plays, 3004 Emotes, 3005 Ahora suena, 3006 Casino, 3007 Chaos Mod...), `publicDir` y `obsPath`.
+   3000 MultiChat, 3001 VideoShare, 3002 Alertas, 3003 Kick Plays, 3004 Emotes, 3005 Ahora suena, 3006 Casino, 3007 Chaos Mod, 3008 Comunidad...), `publicDir` y `obsPath`.
    Con eso server.js le levanta su servidor y aparece sola en Settings → Puertos Locales.
 2. **Sus archivos web van en `backend/public_<herramienta>/`**, no en `backend/public/`
    (esa carpeta es del MultiChat). En las páginas, `io()` sin URL, para que se conecte a su propio puerto.

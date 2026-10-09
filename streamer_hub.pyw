@@ -35,6 +35,8 @@ from media import MediaWatcher, NowPlaying
 from nowplaying_ui import NowPlayingUI
 from casino import CasinoEngine
 from casino_ui import CasinoUI
+from community import CommunityEngine
+from community_ui import CommunityUI
 from alerts_ui import AlertsUI, sample_event
 from backup import export_backup, import_backup, read_backup
 import ui_kit as ui
@@ -421,6 +423,15 @@ class StreamerHub(QMainWindow):
         sio_signals.chat_received.connect(self.casino.handle_chat)
         self.casino.state_changed.connect(lambda st: self.emit_socket("casino_state", st))
 
+        # --- Comunidad: encuestas, predicciones, metas y rankings ---
+        self.community = CommunityEngine(self.settings["community"], self, save=self.schedule_settings_save,
+                                         numbers_blocked=lambda: self.chaos.phase == "voting")
+        sio_signals.chat_received.connect(self.community.handle_chat)
+        sio_signals.alert_received.connect(self.community.handle_alert)
+        self.community.state_changed.connect(
+            lambda: self.emit_socket("community_state", self.community.overlay_state()))
+        self.community.start_timer()
+
         # --- Control Deck & OBS ---
         self.known_scenes = []
         self.known_sources_map = {}
@@ -560,7 +571,8 @@ class StreamerHub(QMainWindow):
 
     def refresh_tool_states(self):
         for key, section in (("tts.enabled", "tts"), ("alerts.enabled", "alerts"), ("videoshare.enabled", "videoshare"),
-                             ("emotes.enabled", "emotes"), ("nowplaying.enabled", "nowplaying")):
+                             ("emotes.enabled", "emotes"), ("nowplaying.enabled", "nowplaying"),
+                             ("community.enabled", "community")):
             on = bool(self.settings.get(section, {}).get("enabled", True))
             self.set_status(key, "ok" if on else "idle", "Activo" if on else "Apagado")
 
@@ -579,11 +591,19 @@ class StreamerHub(QMainWindow):
     def socket_connected(self):
         return sio.connected
 
-    def register_preview(self, view, tool):
+    def register_preview(self, view, tool, path="/"):
         """Vista previa de un overlay: se carga ahora (si hay servidor) y al reconectar."""
-        self.preview_views.append((view, tool))
+        entry = [view, tool, path]
+        self.preview_views.append(entry)
         if sio.connected:
-            view.setUrl(QUrl(obs_url(tool) + "?preview=1"))
+            view.setUrl(QUrl(tool_url(tool, path) + "?preview=1"))
+        return entry
+
+    def change_preview(self, entry, path):
+        """Cambia la página que muestra una vista previa (por ejemplo, las metas en vez del ranking)."""
+        entry[2] = path
+        if sio.connected:
+            entry[0].setUrl(QUrl(tool_url(entry[1], path) + "?preview=1"))
 
     def emit_socket(self, event, data):
         """Manda un evento al servidor local (que lo reenvía a los overlays), si hay conexión."""
@@ -672,10 +692,11 @@ class StreamerHub(QMainWindow):
             return ActionResult(True, "Chaos: fuego rápido")
         return ActionResult(False, "Chaos: el fuego rápido solo arranca durante una votación")
 
-    def obs_link(self, tool_id):
-        """Link para OBS de una herramienta, con botón Copiar; se actualiza solo al cambiar el puerto."""
-        field = ui.CopyField(obs_url(tool_id))
-        self.obs_link_fields.setdefault(tool_id, []).append(field)
+    def obs_link(self, tool_id, path=None):
+        """Link para OBS de una herramienta, con botón Copiar; se actualiza solo al cambiar el puerto.
+        `path` elige otra página de la misma herramienta (Comunidad tiene tres fuentes)."""
+        field = ui.CopyField(tool_url(tool_id, path) if path else obs_url(tool_id))
+        self.obs_link_fields.setdefault(tool_id, []).append((field, path))
         return field
 
     def ports_summary(self):
@@ -703,6 +724,7 @@ class StreamerHub(QMainWindow):
         self.emotes_ui = EmotesUI(self)
         self.nowplaying_ui = NowPlayingUI(self)
         self.casino_ui = CasinoUI(self)
+        self.community_ui = CommunityUI(self)
         self.alerts_ui = AlertsUI(self)
 
         tools = [
@@ -746,7 +768,12 @@ class StreamerHub(QMainWindow):
              "Muestra en OBS lo que suena en Spotify, YouTube u otro reproductor de Windows.",
              [("Panel", self.nowplaying_ui.create_page), ("Vista previa", self.nowplaying_ui.create_preview_page),
               ("Información", self.nowplaying_ui.create_info_page)], None),
-            ("settings", "09", "Ajustes", "Ajustes",
+            ("community", "09", "Comunidad", "Comunidad",
+             "Encuestas, predicciones, metas y rankings del chat, en pantalla.",
+             [("Votaciones", self.community_ui.create_votes_page), ("Metas", self.community_ui.create_goals_page),
+              ("Ranking", self.community_ui.create_board_page), ("Pantalla", self.community_ui.create_display_page),
+              ("Información", self.community_ui.create_info_page)], None),
+            ("settings", "10", "Ajustes", "Ajustes",
              "Perfil de Kick, apariencia, copia de seguridad y puertos locales.",
              None, self.create_settings_page),
         ]
@@ -767,6 +794,7 @@ class StreamerHub(QMainWindow):
         self.tool_pages["games"].header.add_right(self.status_badge("chaos.game"))
         self.tool_pages["emotes"].header.add_right(self.status_badge("emotes.enabled"))
         self.tool_pages["nowplaying"].header.add_right(self.status_badge("nowplaying.enabled"))
+        self.tool_pages["community"].header.add_right(self.status_badge("community.enabled"))
 
         root.addWidget(self.build_sidebar())
         root.addWidget(self.pages, 1)
@@ -929,6 +957,7 @@ class StreamerHub(QMainWindow):
             ("games", "Chaos Mod de GTA SA, Kick Plays y casino: el chat juega.", "chaos.game"),
             ("emotes", "Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
             ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
+            ("community", "Encuestas, predicciones, metas y rankings del chat.", "community.enabled"),
             ("settings", "Perfil de Kick, apariencia, copia de seguridad y puertos locales.", None),
         ]
         for i, (key, desc, badge_key) in enumerate(entries):
@@ -991,12 +1020,13 @@ class StreamerHub(QMainWindow):
                 self.vs_web_view.setUrl(QUrl(obs_url("videoshare") + "?preview=1"))
             if hasattr(self, 'alerts_web_view'):
                 self.alerts_web_view.setUrl(QUrl(obs_url("alerts")))
-            for view, tool in self.preview_views:
-                view.setUrl(QUrl(obs_url(tool) + "?preview=1"))
+            for view, tool, path in self.preview_views:
+                view.setUrl(QUrl(tool_url(tool, path) + "?preview=1"))
             # El servidor arrancó de cero: no tiene el último estado de "Ahora suena"
             self.nowplaying.resend()
             self.emit_socket("casino_state", self.casino.state())
             self.emit_socket("chaos_state", self.chaos.overlay_state())
+            self.emit_socket("community_state", self.community.overlay_state())
         else:
             self.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 
@@ -2089,8 +2119,8 @@ class StreamerHub(QMainWindow):
         PORTS.update(new_ports)
 
         for tool_id, fields in self.obs_link_fields.items():
-            for field in fields:
-                field.setText(obs_url(tool_id))
+            for field, path in fields:
+                field.setText(tool_url(tool_id, path) if path else obs_url(tool_id))
         for tool_id, lbl in self.port_url_labels.items():
             lbl.setText(obs_url(tool_id))
         self.lbl_ports_summary.setText(self.ports_summary())

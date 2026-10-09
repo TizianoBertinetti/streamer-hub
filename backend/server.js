@@ -184,6 +184,8 @@ let nowPlayingState = null;
 // Último estado de la mesa del casino (ídem)
 let casinoState = null;
 let chaosState = null;
+// Último estado de Comunidad (encuestas, predicciones, metas y rankings)
+let communityState = null;
 
 const safeUrl = (u) => (typeof u === 'string' && /^(https:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/.test(u)) ? u : '';
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
@@ -645,6 +647,7 @@ function onSocketConnection(socket) {
     if (nowPlayingState) socket.emit('nowplaying_state', nowPlayingState);
     if (casinoState) socket.emit('casino_state', casinoState);
     if (chaosState) socket.emit('chaos_state', chaosState);
+    if (communityState) socket.emit('community_state', communityState);
 
     // Alertas: la app manda los ajustes nuevos y el overlay los aplica en caliente
     socket.on('update_alerts_config', (newConfig) => {
@@ -723,6 +726,12 @@ function onSocketConnection(socket) {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 20000) return;
         chaosState = data;
         io.emit('chaos_state', data);
+    });
+    // Comunidad: la app lleva encuestas, predicciones, metas y rankings; los overlays dibujan
+    socket.on('community_state', (data) => {
+        if (!data || typeof data !== 'object' || JSON.stringify(data).length > 60000) return;
+        communityState = data;
+        io.emit('community_state', data);
     });
     socket.on('chaos_effect', (data) => {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 2000) return;

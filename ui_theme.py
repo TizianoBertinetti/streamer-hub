@@ -140,6 +140,7 @@ JP = {
     "deck": "操作盤",
     "emotes": "エモート",
     "nowplaying": "再生中",
+    "community": "コミュニティ",
     "games": "ゲーム",
     "settings": "設定",
 }
