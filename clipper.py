@@ -357,8 +357,9 @@ class ClipperEngine(QObject):
         if self.library is None or (self.vod_job is not None and self.vod_job.running):
             return None
         s = self.settings
-        job = VodJob(vod, self.library, int(count or s.get("vod_count", 10)), s.get("sensitivity", "normal"),
-                     s.get("quality", "best"), s.get("duration", 45), s.get("after", 10), parent=self)
+        job = VodJob(vod, self.library, count or s.get("vod_count", "fuertes"), s.get("sensitivity", "normal"),
+                     s.get("quality", "best"), s.get("duration", 45), s.get("after", 10),
+                     voice=bool(s.get("voice", True)), parent=self)
         job.clip_cut.connect(self._on_vod_clip)
         self.vod_job = job
         self.log.emit(f"○ {vod.get('name') or vod.get('slug')}: analizando el VOD «{vod.get('title', '')}»")

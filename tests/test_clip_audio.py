@@ -1,4 +1,4 @@
-"""Tests de los picos en la voz (clip_audio.py)."""
+"""Tests de los picos en la voz (clip_audio.py) y de cómo se juntan con los picos de chat en un VOD."""
 import os
 import random
 import statistics
@@ -11,6 +11,7 @@ import pytest  # noqa: E402
 
 import clip_audio  # noqa: E402
 import clip_render as render  # noqa: E402
+import clip_vod  # noqa: E402
 
 needs_ffmpeg = pytest.mark.skipif(not render.ffmpeg_bin(), reason="falta ffmpeg")
 
@@ -70,6 +71,23 @@ def test_voice_detector_live():
     peak, excess, first = hits[0]
     assert 1420 <= first <= peak <= 1422 and excess >= 12
     assert det.normal() == pytest.approx(-28, abs=1.5)
+
+
+def test_combine_pairs_chat_with_voice_and_keeps_voice_only():
+    d = clip_vod.VOD_DELAY + 2 - 3      # lo que se corre la reacción del chat hacia atrás (retraso + reacción - 3)
+    chat = [(2000.0, 5.0, 1.0, 2000.0), (5000.0, 2.2, 1.0, 5000.0)]
+    voice = [(2000.0 - d - 6, 13.0, 2000.0 - d - 7, -30.0),   # el grito que hizo explotar el chat
+             (8000.0, 12.0, 7999.0, -30.0),                   # un grito sin reacción del chat
+             (9000.0, 11.0, 8999.0, -30.0)]                   # fuerte pero no tanto
+    picked = clip_vod.combine(chat, voice, "fuertes")
+    assert len(picked) == 2
+    both, solo = picked
+    assert both["chat"] and both["voice"] and both["score"] > 7                # juntos valen más
+    assert both["t"] == pytest.approx(2000.0 - d - 7 + 1)                     # la hora sale del grito
+    assert solo["chat"] is None and solo["voice"][0] == 8000.0
+    assert len(clip_vod.combine(chat, voice, 10)) == 4                        # los mejores: todos, por puntaje
+    assert [c["voice"] for c in clip_vod.combine(chat, voice, "muy_fuertes")] == [both["voice"]]
+    assert clip_vod.combine(chat, voice, 1) == [both]
 
 
 @needs_ffmpeg

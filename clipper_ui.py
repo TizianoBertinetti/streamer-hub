@@ -273,13 +273,14 @@ class ClipperUI(QObject):
         self.lbl_vod_sel.setMinimumWidth(10)
         scan.add(self.lbl_vod_sel)
         self.cb_vod_count = QComboBox()
-        for n in clip_vod.COUNTS:
-            self.cb_vod_count.addItem(f"Los {n} mejores momentos", n)
-        self.cb_vod_count.setCurrentIndex(max(0, self.cb_vod_count.findData(int(self.cfg.get("vod_count", 10)))))
+        for key, text in clip_vod.MODES:
+            self.cb_vod_count.addItem(text, key)
+        self.cb_vod_count.setCurrentIndex(max(0, self.cb_vod_count.findData(self.cfg.get("vod_count", "fuertes"))))
         self.cb_vod_count.currentIndexChanged.connect(lambda *_: self._set("vod_count", self.cb_vod_count.currentData()))
         form = ui.FormGrid()
         form.add_row("Sacar", self.cb_vod_count,
-                     hint="Largo, sensibilidad y calidad: los de la pestaña Ajustes.")
+                     hint="Fuertes: el chat a 4 veces lo normal o más, un grito parecido, o los dos juntos. "
+                          "Largo, sensibilidad, calidad y voz: en Ajustes.")
         scan.add(form)
         self.btn_scan = ui.button("Buscar momentos", "primary", on_click=self._scan_vod)
         self.btn_scan_cancel = ui.button("Cancelar", on_click=self._cancel_vod)
@@ -293,13 +294,14 @@ class ClipperUI(QObject):
         scan.add(self.bar_vod)
         self.lbl_scan = ui.status_text()
         scan.add(self.lbl_scan)
-        scan.add(ui.label("Chat a lo largo del VOD", "fieldLabel"))
+        scan.add(ui.label("Chat (barras) y voz (línea) a lo largo del VOD", "fieldLabel"))
         self.graph_vod = VodGraph()
         scan.add(self.graph_vod)
         self.list_vod_log = ui.log_list(150)
         scan.add(self.list_vod_log)
-        scan.add(ui.note("Se mide el chat de todo el stream por muestras (un VOD de 10 horas tarda unos 6 "
-                         "minutos) y solo se baja el video de los momentos elegidos. Los clips aparecen en Clips."))
+        scan.add(ui.note("Se mide el chat de todo el stream y, a la vez, se escucha el audio (de la versión "
+                         "más liviana) para encontrar gritos y carcajadas. Después se baja solo el video de "
+                         "los momentos elegidos. Un VOD de 12 horas tarda unos 15 minutos en total."))
 
         lay.addLayout(ui.columns([find], [scan], stretches=[2, 3]))
         self._sync_vod_buttons()
@@ -377,6 +379,7 @@ class ClipperUI(QObject):
         self.list_vod_log.clear()
         job.status.connect(self._on_vod_status)
         job.series.connect(self._on_vod_series)
+        job.voice_series.connect(self.graph_vod.set_voice)
         job.moment_found.connect(self._on_vod_moment)
         job.clip_cut.connect(self._on_vod_clip)
         job.finished.connect(self._on_vod_finished)
@@ -1264,7 +1267,7 @@ class ClipperUI(QObject):
         form = ui.FormGrid()
         form.add_row("", self.chk_auto)
         form.add_row("", self.chk_voice, hint="Gritos y carcajadas: el stream suena mucho más fuerte que lo "
-                                               "normal en las frecuencias de la voz. Canales de Kick.")
+                                               "normal en las frecuencias de la voz. Canales de Kick y VODs.")
         form.add_row("Sensibilidad", self.seg_sens,
                      hint="Alta corta más seguido (y algunos clips van a ser flojos); baja, solo lo muy fuerte.")
         form.add_row("Largo", self._spin("duration", 15, 120, " s"))
@@ -1516,8 +1519,10 @@ class ClipperUI(QObject):
         doc.steps([
             "En **VODs**, escribí el canal (o pegá el link de un VOD) y tocá **Ver VODs**.",
             "Elegí un VOD, cuántos momentos querés y tocá **Buscar momentos**.",
-            "La app mide el chat de todo el stream (un VOD de 10 horas tarda unos 6 minutos), elige los "
-            "picos más fuertes y baja solo el video de esos momentos.",
+            "La app mide el chat de todo el stream y escucha el audio para encontrar gritos y "
+            "carcajadas. Un pico de chat y un grito que caen juntos son un mismo momento, y vale más.",
+            "Con **Todos los momentos fuertes** corta cada uno que valga la pena, sin un número fijo "
+            "(en 12 horas de Spreen, unos 80). Un VOD de 12 horas tarda unos 15 minutos en total.",
             "Los clips aparecen en **Clips**, con el chat de ese momento y la hora del VOD.",
         ])
         doc.heading("Editor", "編集")

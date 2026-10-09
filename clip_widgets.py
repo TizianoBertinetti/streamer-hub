@@ -66,13 +66,15 @@ class ActivityGraph(_Painted):
 
 
 class VodGraph(_Painted):
-    """El chat a lo largo de todo un VOD: barras por tramo (lo que falta medir queda vacío) y una
-    marca bermellón en cada momento encontrado. Al pasar el mouse muestra la hora del VOD."""
+    """El chat a lo largo de todo un VOD: barras por tramo (lo que falta medir queda vacío), la voz
+    como una línea añil (cuánto más fuerte que lo normal) y una marca bermellón en cada momento
+    encontrado. Al pasar el mouse muestra la hora del VOD."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.values: list = []      # ritmo de cada muestra (None = todavía no se midió)
         self.marks: list[float] = []   # momentos, en fracción del VOD
+        self.voice: list = []          # dB sobre lo normal a lo largo del VOD (None = sin medir)
         self.duration = 0.0
         self.setMinimumHeight(64)
         self.setMouseTracking(True)
@@ -87,12 +89,16 @@ class VodGraph(_Painted):
             self.duration = duration
         self.update()
 
+    def set_voice(self, values):
+        self.voice = list(values)
+        self.update()
+
     def set_marks(self, marks):
         self.marks = list(marks)
         self.update()
 
     def clear(self):
-        self.values, self.marks = [], []
+        self.values, self.marks, self.voice = [], [], []
         self.update()
 
     def mouseMoveEvent(self, event):
@@ -126,6 +132,22 @@ class VodGraph(_Painted):
                     continue
                 h = max(1.0, inner.height() * min(1.0, v / top))
                 p.fillRect(QRectF(inner.left() + c, inner.bottom() - h, 1, h), theme.color("ink_3"))
+        if self.voice:
+            # La voz: hasta +6 dB sobre lo normal queda abajo; +12 (un grito) a media altura, +18 arriba
+            p.setRenderHint(QPainter.Antialiasing, True)
+            p.setPen(QPen(theme.color("ai"), 1.2))
+            n = len(self.voice)
+            prev = None
+            for i, v in enumerate(self.voice):
+                if v is None:
+                    prev = None
+                    continue
+                x = inner.left() + (i + 0.5) / n * inner.width()
+                y = inner.bottom() - inner.height() * min(1.0, max(0.0, v - 6.0) / 12.0)
+                if prev is not None:
+                    p.drawLine(prev, QPointF(x, y))
+                prev = QPointF(x, y)
+            p.setRenderHint(QPainter.Antialiasing, False)
         p.setPen(QPen(theme.color("shu"), 2))
         for m in self.marks:
             x = inner.left() + m * inner.width()

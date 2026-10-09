@@ -298,7 +298,7 @@ DEFAULTS = {
             "language": "",        # vacío = lo detecta Whisper
             "quality": "alta",
         },
-        "vod_count": 10,           # cuántos clips sacar de un VOD
+        "vod_count": "fuertes",    # de un VOD: "fuertes", "muy_fuertes" o cuántos (los mejores)
         "youtube": {               # subir a YouTube (la cuenta conectada va aparte, en %APPDATA%)
             "privacy": "private",  # private / unlisted / public
             "description": "",

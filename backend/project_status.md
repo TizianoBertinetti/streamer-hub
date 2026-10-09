@@ -52,7 +52,9 @@
   - `clip_vod.py` — VODs de Kick: mide el chat de todo el stream por muestras (el historial
     `api/v2/channels/<id>/messages?start_time=` da 5 s o 25 mensajes por pedido; 8 pedidos a la vez),
     elige los picos contra la mediana de ±10 min, lee entero el chat de cada pico y baja solo los
-    pedazos de video (10 s, con su hora) de esos momentos.
+    pedazos de video (10 s, con su hora) de esos momentos. A la vez escucha todo el audio (versión de
+    160p) y junta los picos de chat y de voz: "Todos los momentos fuertes" corta cada uno con puntaje ≥ 4
+    (el chat a 4 veces lo normal, un grito de +12 dB o los dos juntos), sin número fijo.
   - `clip_audio.py` — picos en la voz: volumen de la banda de la voz (250–3500 Hz) cada 0,5 s con
     ffmpeg (astats). Un pico es +12 dB sobre la mediana de todo el stream (no la de los minutos de
     alrededor: en 12 h de Spreen eso casi no anticipaba reacciones del chat; lo más fuerte del stream
@@ -148,7 +150,8 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - Clipper, VODs y YouTube (9/10/2026): pestaña VODs (un VOD de Spreen de 1,6 h dio 5 clips en 2 min;
   uno de 10 h tarda unos 6 min en medirse), exportar varios clips de una vez (transcribe solo) y subir a
   YouTube Shorts (100 subidas por día; probado contra un servidor falso: falta una cuenta real).
-- Clipper, picos en la voz (9/10/2026): en vivo (canales de Kick), junto con el chat.
+- Clipper, picos en la voz (9/10/2026): en vivo (canales de Kick) y en VODs, junto con el chat. Los VODs
+  sacan todos los momentos fuertes en vez de un número fijo (12 h de Spreen: 126 clips en 20 min).
 
 ## 🐛 Pendiente / ideas
 - Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),

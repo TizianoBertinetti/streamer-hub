@@ -8,9 +8,12 @@ Kick guarda de cada VOD:
 Leer todo el chat de un stream largo tardaría horas, así que se mide por muestras:
   1. Un pedido cada pocos segundos a lo largo de todo el VOD. Cada uno dice qué tan rápido iba el chat
      (si vinieron los 25 mensajes, cuántos segundos ocuparon).
-  2. Los picos: muestras muy por encima de lo normal de esa parte del stream (mediana de ±10 min).
-  3. Alrededor de cada pico se lee el chat entero para ver cuándo arrancó la reacción.
-  4. Se bajan solo los pedazos de video de cada momento y se cortan sin recodificar.
+  2. A la vez se escucha todo el audio (de la versión de 160p, la más liviana) y se mide el volumen
+     de la voz segundo a segundo (clip_audio.py): gritos y carcajadas.
+  3. Los picos: muestras muy por encima de lo normal de esa parte del stream. Un pico de chat y uno
+     de voz que caen juntos son un mismo momento (y vale más).
+  4. Alrededor de cada momento se lee el chat entero para ver cuándo arrancó la reacción.
+  5. Se bajan solo los pedazos de video de cada momento y se cortan sin recodificar.
 
 Son endpoints que usa la página de Kick, no una API oficial: pueden cambiar.
 """
@@ -31,6 +34,7 @@ from datetime import datetime, timezone
 
 from PySide6.QtCore import QObject, Signal
 
+import clip_audio
 import clip_render as render
 from clipper import REACTION, SENSITIVITY, Moment, message_weight
 from clipper_sources import (
@@ -47,7 +51,51 @@ MIN_RATE = 0.5          # piso de lo normal (mensajes con peso por segundo): un 
 LOCAL = 600             # lo normal se calcula con ±10 min de stream
 APART = 75              # dos momentos del mismo VOD quedan al menos así de separados
 FLOOR = {"baja": 2.2, "normal": 1.8, "alta": 1.4}   # cuántas veces lo normal para contar como pico
-COUNTS = (5, 10, 15, 20, 30)
+STRONG = 4.0           # puntaje de un momento fuerte (el chat a 4 veces lo normal, o un grito parecido)
+VERY_STRONG = 6.0
+BOTH_BONUS = 0.5        # chat y voz juntos: suma la mitad del más flojo de los dos
+PAIR_BEFORE, PAIR_AFTER = 25, 10   # un grito hasta 25 s antes (o 10 después) de la reacción del chat
+MODES = (("fuertes", "Todos los momentos fuertes"), ("muy_fuertes", "Solo los muy fuertes"),
+         (10, "Los 10 mejores"), (20, "Los 20 mejores"), (30, "Los 30 mejores"))
+CUT_WORKERS = 3
+
+
+def combine(chat_peaks, voice_peaks, mode="fuertes"):
+    """Junta picos de chat [(hora, veces lo normal, lo normal, primera muestra)] y de voz [(hora,
+    dB, primer segundo, lo normal)] en momentos. Devuelve [{"t", "chat", "voice", "score"}] con "t" en
+    la hora del video, ordenados por hora y elegidos según `mode` ("fuertes", "muy_fuertes" o cuántos)."""
+    cands = []
+    used = set()
+    for peak in chat_peaks:
+        t, ratio, _base, first = peak
+        seen = min(first, t) - VOD_DELAY - REACTION + 3        # en la hora del video
+        near = [(i, v) for i, v in enumerate(voice_peaks)
+                if i not in used and seen - PAIR_BEFORE <= v[0] <= seen + PAIR_AFTER]
+        voice = None
+        if near:
+            i, voice = max(near, key=lambda iv: iv[1][1])
+            used.add(i)
+        score = ratio
+        if voice:
+            vs = clip_audio.voice_score(voice[1])
+            score = max(ratio, vs) + BOTH_BONUS * min(ratio, vs)
+        cands.append({"t": voice[2] + 1 if voice else seen, "chat": peak, "voice": voice, "score": score})
+    for i, v in enumerate(voice_peaks):
+        if i not in used:
+            cands.append({"t": v[2] + 1, "chat": None, "voice": v, "score": clip_audio.voice_score(v[1])})
+    if mode == "fuertes":
+        pool = [c for c in cands if c["score"] >= STRONG]
+    elif mode == "muy_fuertes":
+        pool = [c for c in cands if c["score"] >= VERY_STRONG]
+    else:
+        pool = list(cands)
+    chosen = []
+    for c in sorted(pool, key=lambda c: c["score"], reverse=True):
+        if all(abs(c["t"] - o["t"]) >= 40 for o in chosen):     # que dos clips no muestren lo mismo
+            chosen.append(c)
+        if isinstance(mode, int) and len(chosen) >= mode:
+            break
+    return sorted(chosen, key=lambda c: c["t"])
 
 _VOD_LINK = re.compile(r"kick\.com/(?:([\w\-]+)/videos|video)/([0-9a-f]{8}-[0-9a-f\-]{27})", re.I)
 
@@ -209,16 +257,18 @@ class VodJob(QObject):
 
     status = Signal(str, float)            # texto, avance (0 a 1, -1 sin barra)
     series = Signal(object)                # [ritmo o None] a lo largo del VOD, para el gráfico
+    voice_series = Signal(object)          # [dB sobre lo normal o None] a lo largo del VOD
     moment_found = Signal(object)          # Moment
     clip_cut = Signal(object, str, float)  # Moment, archivo, duración
     finished = Signal(bool, str)
 
-    def __init__(self, vod, library, count=10, sensitivity="normal", quality="best", duration=45, after=10,
-                 parent=None):
+    def __init__(self, vod, library, count="fuertes", sensitivity="normal", quality="best", duration=45, after=10,
+                 voice=True, parent=None):
         super().__init__(parent)
         self.vod = vod
         self.library = library
-        self.count = count
+        self.count = count          # "fuertes", "muy_fuertes" o cuántos
+        self.voice = voice
         self.sensitivity = sensitivity
         self.quality = quality
         self.duration = max(10, int(duration))
@@ -228,6 +278,8 @@ class VodJob(QObject):
         self._cancel = threading.Event()
         self._thread = None
         self._over = False
+        self._progress = {}         # parte -> avance, para un solo texto
+        self._plock = threading.Lock()
         self.tmp = tempfile.mkdtemp(prefix="clipper_vod_")
 
     @property
@@ -259,34 +311,103 @@ class VodJob(QObject):
         variant = pick_variant(variants, self.quality)
         if not variant:
             return False, "El VOD no trae video."
-        segments, _target, _ended = parse_media(http_get(variant["url"], timeout=30).decode("utf-8", "replace"),
-                                                variant["url"])
-        segments = [s for s in segments if s["pdt"] is not None]
+        segments = self._segments(variant)
         if not segments:
             return False, "El VOD no trae la hora de cada pedazo de video."
         start = segments[0]["pdt"]
         end = segments[-1]["pdt"] + segments[-1]["dur"]
 
+        # El chat y la voz se miden a la vez (son servidores distintos de Kick)
+        seconds = {}
+        listener = None
+        if self.voice and render.ffmpeg_bin():
+            low = variants[-1]
+            low_segs = segments if low is variant else self._segments(low)
+            listener = threading.Thread(target=lambda: seconds.update(self._listen(low_segs, start, end)),
+                                        daemon=True, name="vod-voz")
+            listener.start()
         samples = self._sample(start, end)
+        if listener is not None:
+            listener.join()
         if self._cancel.is_set():
             return False, ""
-        if sum(1 for s in samples if s[1] is not None) < len(samples) * 0.5:
+        chat_ok = sum(1 for x in samples if x[1] is not None) >= len(samples) * 0.5
+        if not chat_ok and not seconds:
             return False, "Kick no devolvió el chat del VOD."
         self.status.emit("Buscando los mejores momentos…", -1)
-        peaks = find_peaks(samples, self.count, self.sensitivity)
-        if not peaks:
-            return True, "No se encontraron picos de chat en este VOD."
-        self._refine(peaks, start, end)
+        chat_peaks = find_peaks(samples, 10 ** 6, self.sensitivity) if chat_ok else []
+        voice_peaks = clip_audio.find_voice_peaks(seconds, self.sensitivity) if seconds else []
+        picked = combine(chat_peaks, voice_peaks, self.count)
+        if not picked:
+            return True, "No se encontraron momentos fuertes en este VOD."
+        self._refine(picked, start, end)
         if self._cancel.is_set():
             return False, ""
-        cut = 0
-        for i, m in enumerate(self.moments):
+        cut = self._cut_all(segments)
+        if self._cancel.is_set():
+            return False, ""
+        both = sum(1 for c in picked if c["chat"] and c["voice"])
+        voice_only = sum(1 for c in picked if c["voice"] and not c["chat"])
+        detail = f" ({both} con chat y voz, {voice_only} solo por la voz)" if self.voice and seconds else ""
+        return True, f"Listo: {cut} clip(s) de {len(self.moments)} momento(s){detail}."
+
+    def _segments(self, variant):
+        segs, _target, _ended = parse_media(http_get(variant["url"], timeout=30).decode("utf-8", "replace"),
+                                            variant["url"])
+        return [x for x in segs if x["pdt"] is not None]
+
+    def _report(self, part, frac):
+        """Un solo texto y una sola barra para el chat y la voz, que avanzan a la vez."""
+        with self._plock:
+            self._progress[part] = frac
+            parts = dict(self._progress)
+        names = {"chat": "chat", "voice": "voz"}
+        text = " · ".join(f"{names[k]} {int(v * 100)} %" for k, v in parts.items())
+        self.status.emit(f"Midiendo… {text}", sum(parts.values()) / len(parts))
+
+    # --- 2. Escuchar la voz de todo el VOD ---
+    def _listen(self, segs, start, end):
+        points = {}
+        lock = threading.Lock()
+        done = 0
+        last_emit = 0.0
+        total = len(segs)
+        rel = [None] * max(1, int((end - start) // 30) + 1)    # para el gráfico: lo más fuerte de cada 30 s
+
+        def one(seg):
             if self._cancel.is_set():
-                return False, ""
-            self.status.emit(f"Cortando clip {i + 1} de {len(self.moments)}…", i / len(self.moments))
-            if self._cut(m, segments):
-                cut += 1
-        return True, f"Listo: {cut} clip(s) de {len(self.moments)} momento(s)."
+                return []
+            for attempt in range(3):
+                try:
+                    data = http_get(seg["uri"], timeout=30)
+                    return [(seg["pdt"] + off, db) for off, db in clip_audio.loudness(data)]
+                except (OSError, ValueError):
+                    if self._cancel.wait(1 + attempt):
+                        return []
+            return []
+
+        with ThreadPoolExecutor(WORKERS, thread_name_prefix="vod-voz") as pool:
+            for got in pool.map(one, segs):
+                with lock:
+                    for t, db in got:
+                        points[t] = db
+                done += 1
+                now = time.time()
+                if now - last_emit > 1.0 or done == total:
+                    last_emit = now
+                    self._report("voice", done / total)
+                if self._cancel.is_set():
+                    break
+        seconds = clip_audio.per_second(points.items())
+        series = clip_audio.excess_series(seconds)
+        if series:
+            for t, excess, _db in series:
+                k = int((t - start) // 30)
+                if 0 <= k < len(rel):
+                    ex = max(0.0, excess)
+                    rel[k] = ex if rel[k] is None else max(rel[k], ex)
+            self.voice_series.emit(rel)
+        return seconds
 
     # --- 1. Medir el chat a lo largo de todo el VOD ---
     def _sample(self, start, end):
@@ -326,25 +447,35 @@ class VodJob(QObject):
                 now = time.time()
                 if now - last_emit > 0.5 or done == len(times):
                     last_emit = now
-                    left = (len(times) - done) / (WORKERS * 1.3)
-                    self.status.emit(f"Midiendo el chat… {done * 100 // len(times)} % "
-                                     f"(faltan {_eta(left)})", done / len(times))
+                    self._report("chat", done / len(times))
                     with lock:
                         self.series.emit(list(rates))
                 if self._cancel.is_set():
                     break
         return samples
 
-    # --- 2 y 3. Picos y cuándo arrancó cada uno ---
-    def _refine(self, peaks, start, end):
-        self.status.emit(f"Leyendo el chat de {len(peaks)} momento(s)…", -1)
+    # --- 3 y 4. Momentos y cuándo arrancó cada uno ---
+    def _refine(self, picked, start, end):
+        self.status.emit(f"Leyendo el chat de {len(picked)} momento(s)…", 0.0)
+        done = [0]
 
-        def one(peak):
-            t, ratio, base, first = peak
-            msgs = self._chat_between(min(first, t) - 45, t + 20)
-            rise = reaction_start(msgs, t, base)
-            at = (rise if rise is not None else min(first, t)) - VOD_DELAY - REACTION + 3
-            m = Moment(self.source_id, at, ["vod", "chat"], ratio, f"{ratio:.1f}× lo normal",
+        def one(c):
+            chat, voice = c["chat"], c["voice"]
+            at = c["t"]
+            msgs = self._chat_between(at + VOD_DELAY - 40, at + VOD_DELAY + REACTION + self.after + 5)
+            reasons, label = ["vod"], []
+            if chat:
+                t, ratio, base, _first = chat
+                if not voice:       # sin grito, la hora sale de cuándo arrancó el chat
+                    rise = reaction_start(msgs, t, base)
+                    if rise is not None:
+                        at = rise - VOD_DELAY - REACTION + 3
+                reasons.append("chat")
+                label.append(f"chat {ratio:.1f}×")
+            if voice:
+                reasons.append("voice")
+                label.append(f"voz +{voice[1]:.0f} dB")
+            m = Moment(self.source_id, at, reasons, round(c["score"], 2), " · ".join(label),
                        before=self.duration - self.after, after=self.after, found=time.time())
             if m.start < start:
                 m.before = m.t - start
@@ -356,12 +487,15 @@ class VodJob(QObject):
             m.vod = {"uuid": self.vod["uuid"], "at": round(m.t - start, 1), "title": self.vod["title"]}
             return m
 
-        with ThreadPoolExecutor(4, thread_name_prefix="vod-peak") as pool:
-            for m in pool.map(one, peaks):
+        with ThreadPoolExecutor(WORKERS, thread_name_prefix="vod-peak") as pool:
+            for m in pool.map(one, picked):
                 if self._cancel.is_set():
                     break
                 self.moments.append(m)
                 self.moment_found.emit(m)
+                done[0] += 1
+                self.status.emit(f"Leyendo el chat de cada momento… {done[0]} de {len(picked)}",
+                                 done[0] / len(picked))
 
     def _chat_between(self, t0, t1, max_pages=80):
         """Todo el chat entre dos horas, pidiendo una página tras otra."""
@@ -380,15 +514,35 @@ class VodJob(QObject):
             t = cursor + 0.001 if len(msgs) >= PAGE and cursor and cursor > t else t + WINDOW
         return out
 
-    # --- 4. Bajar el video del momento y cortarlo ---
+    # --- 5. Bajar el video de cada momento y cortarlo ---
+    def _cut_all(self, segments):
+        done = [0, 0]       # cortados, terminados
+        lock = threading.Lock()
+        total = len(self.moments)
+
+        def one(m):
+            if self._cancel.is_set():
+                return
+            ok = self._cut(m, segments)
+            with lock:
+                done[0] += 1 if ok else 0
+                done[1] += 1
+                self.status.emit(f"Cortando clips… {done[1]} de {total}", done[1] / total)
+
+        self.status.emit(f"Cortando clips… 0 de {total}", 0.0)
+        with ThreadPoolExecutor(CUT_WORKERS, thread_name_prefix="vod-corte") as pool:
+            list(pool.map(one, self.moments))
+        return done[0]
+
     def _cut(self, m: Moment, segments):
         from clipper import clip_id
         need = [s for s in segments if s["pdt"] + s["dur"] > m.start and s["pdt"] < m.end]
         if not need:
             return False
+        folder = tempfile.mkdtemp(dir=self.tmp)     # cada clip la suya: dos clips pueden compartir un pedazo
         parts = []
         for s in need:
-            path = os.path.join(self.tmp, f"{s['seq']}.ts")
+            path = os.path.join(folder, f"{s['seq']}.ts")
             for attempt in range(3):
                 try:
                     data = http_get(s["uri"], timeout=30)
@@ -403,19 +557,10 @@ class VodJob(QObject):
             parts.append((s["seq"], s["pdt"], s["dur"], path))
         dest = self.library.path_for(clip_id(m.t) + ".mp4")
         ok, _err = cut_segments(parts, m.start, m.end, dest)
-        for p in parts:
-            try:
-                os.remove(p[3])
-            except OSError:
-                pass
+        shutil.rmtree(folder, ignore_errors=True)
         if not ok:
             return False
         length = render.probe(dest).get("duration", 0.0)
         render.make_thumb(dest, os.path.splitext(dest)[0] + ".jpg", at=min(length * 0.6, m.before))
         self.clip_cut.emit(m, dest, float(length or 0))
         return True
-
-
-def _eta(secs):
-    secs = int(max(0, secs))
-    return f"{secs // 60} min" if secs >= 90 else f"{secs} s"
