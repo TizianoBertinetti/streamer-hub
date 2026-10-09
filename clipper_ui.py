@@ -1256,10 +1256,15 @@ class ClipperUI(QObject):
         self.chk_auto = QCheckBox("Cortar solo cuando explota el chat")
         self.chk_auto.setChecked(bool(self.cfg.get("auto", True)))
         self.chk_auto.toggled.connect(lambda v: self._set("auto", bool(v)))
+        self.chk_voice = QCheckBox("Y con los picos en la voz")
+        self.chk_voice.setChecked(bool(self.cfg.get("voice", True)))
+        self.chk_voice.toggled.connect(lambda v: self._set("voice", bool(v)))
         self.seg_sens = ui.Segmented(SENSITIVITY_NAMES, self.cfg.get("sensitivity", "normal"))
         self.seg_sens.changed.connect(lambda k: self._set("sensitivity", k))
         form = ui.FormGrid()
         form.add_row("", self.chk_auto)
+        form.add_row("", self.chk_voice, hint="Gritos y carcajadas: el stream suena mucho más fuerte que lo "
+                                               "normal en las frecuencias de la voz. Canales de Kick.")
         form.add_row("Sensibilidad", self.seg_sens,
                      hint="Alta corta más seguido (y algunos clips van a ser flojos); baja, solo lo muy fuerte.")
         form.add_row("Largo", self._spin("duration", 15, 120, " s"))
@@ -1494,6 +1499,8 @@ class ClipperUI(QObject):
             "En **En vivo**, escribí el nombre del canal (o pegá su link) y tocá **Vigilar canal**.",
             "La app guarda los últimos minutos del stream y lee su chat. Cuando el chat explota (muchos más "
             "mensajes que lo normal, risas, «clip»…) corta un clip solo.",
+            "También escucha el stream: cuando suena entre lo más fuerte de todo lo que lleva (un grito, una "
+            "carcajada) corta otro. Necesita unos 5 minutos escuchando para saber qué es lo normal.",
             "También podés tocar **Clip ahora** cuando veas algo bueno: el clip incluye lo que pasó antes.",
             "Los clips aparecen en **Clips**, con el chat de ese momento.",
         ])

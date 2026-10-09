@@ -3,7 +3,8 @@
 KickChannelSource   cualquier canal de Kick en vivo. Pide los datos del canal a la API pública
                     (kick.com/api/v2/channels/<canal>), baja el stream (HLS) en pedazos de ~2 s a una
                     carpeta temporal (cada pedazo trae su hora exacta: EXT-X-PROGRAM-DATE-TIME) y
-                    guarda los últimos minutos; lee el chat por el websocket público de Kick (Pusher).
+                    guarda los últimos minutos; lee el chat por el websocket público de Kick (Pusher)
+                    y mide el volumen de la voz de cada pedazo (clip_audio.py).
                     Kick solo deja ~30 s hacia atrás, por eso el buffer propio.
 ObsSource           tu stream: el replay buffer de OBS (obs-websocket). Al cortar, guarda el replay
                     y recorta la parte del momento.
@@ -274,6 +275,7 @@ class KickChannelSource(QObject):
     """Un canal de Kick: graba su stream en un buffer y lee su chat."""
 
     chat = Signal(str, str, str, float)              # fuente, usuario, texto, hora
+    audio = Signal(str, object)                       # fuente, [(hora, dB)] de la voz de un pedazo
     event = Signal(str, str, str, float, float)       # fuente, tipo, usuario, cantidad, hora
     status_changed = Signal(str)                      # fuente
 
@@ -291,6 +293,7 @@ class KickChannelSource(QObject):
         self.viewers = 0
         self.height = 0
         self.delay = 6.0
+        self.listen = True          # medir el volumen de la voz de cada pedazo
         base = cache_dir or os.path.join(tempfile.gettempdir(), "streamer_hub_clipper")
         self.buffer = SegmentBuffer(os.path.join(base, self.slug), keep)
         self._stop = threading.Event()
@@ -402,6 +405,11 @@ class KickChannelSource(QObject):
                 pdt = seg["pdt"] if seg["pdt"] is not None else now - self.delay - seg["dur"]
                 self.buffer.add(seg["seq"], pdt, seg["dur"], data)
                 last_seq = seg["seq"]
+                if self.listen and render.ffmpeg_bin():
+                    import clip_audio
+                    points = clip_audio.loudness(data, timeout=10)
+                    if points:
+                        self.audio.emit(self.id, [(pdt + off, db) for off, db in points])
                 lag = now - (pdt + seg["dur"])
                 if 0 < lag < 60:
                     # Lo que tarda en llegar el video es parecido a lo que ve el chat

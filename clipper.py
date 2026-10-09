@@ -7,6 +7,8 @@ Fuentes de video (clipper_sources.py):
 
 Qué marca un momento:
   pico de chat    muchos más mensajes que lo normal, risas, "clip", mayúsculas...
+  pico en la voz  el stream suena mucho más fuerte que lo normal en las frecuencias de la voz
+                  (gritos, carcajadas; clip_audio.py). Solo canales de Kick: el audio sale del video.
   manual          botón de la app, tecla del Deck o !clip en tu chat
   alertas         regalos o donaciones grandes y raids
 
@@ -193,7 +195,8 @@ class Moment:
 
 
 REASON_NAMES = {"chat": "Pico de chat", "manual": "A mano", "command": "!clip", "gift": "Regalo de subs",
-                "donation": "Donación", "raid": "Raid", "chaos": "Chaos Mod", "vod": "VOD"}
+                "donation": "Donación", "raid": "Raid", "chaos": "Chaos Mod", "vod": "VOD",
+                "voice": "Pico en la voz"}
 
 
 def clip_id(t=None) -> str:
@@ -224,6 +227,7 @@ class ClipperEngine(QObject):
         self._save = save or (lambda: None)
         self.sources = {}
         self.detectors = {}
+        self.voices = {}               # fuente -> clip_audio.VoiceDetector (las que traen audio)
         self.chat = {}                 # fuente -> deque de (t, usuario, texto)
         self.pending: list[Moment] = []
         self.cutting: list[Moment] = []
@@ -256,11 +260,17 @@ class ClipperEngine(QObject):
         self.detectors[source.id] = ChatDetector(self.settings.get("sensitivity", "normal"),
                                                  int(self.settings.get("cooldown", 45)))
         self.chat[source.id] = deque(maxlen=300)
+        if hasattr(source, "audio"):
+            from clip_audio import VoiceDetector
+            self.voices[source.id] = VoiceDetector(self.settings.get("sensitivity", "normal"),
+                                                   int(self.settings.get("cooldown", 45)))
+            source.audio.connect(self._on_source_audio)
         self.changed.emit()
 
     def remove_source(self, source_id):
         src = self.sources.pop(source_id, None)
         self.detectors.pop(source_id, None)
+        self.voices.pop(source_id, None)
         self.chat.pop(source_id, None)
         self.pending = [m for m in self.pending if m.source != source_id]
         if src is not None and getattr(src, "stop", None):
@@ -329,6 +339,12 @@ class ClipperEngine(QObject):
     def _on_source_event(self, source_id, kind, user, amount, t):
         self.handle_event(source_id, kind, user, amount, t=t)
 
+    @Slot(str, object)
+    def _on_source_audio(self, source_id, points):
+        det = self.voices.get(source_id)
+        if det is not None and self.settings.get("voice", True):
+            det.add(points)
+
     @Slot(str)
     def _on_source_status(self, _source_id):
         self.changed.emit()
@@ -363,7 +379,7 @@ class ClipperEngine(QObject):
         return [m for m in (self.mark(sid, "manual") for sid in ids) if m]
 
     def apply_settings(self):
-        for det in self.detectors.values():
+        for det in list(self.detectors.values()) + list(self.voices.values()):
             det.sensitivity = self.settings.get("sensitivity", "normal")
             det.cooldown = int(self.settings.get("cooldown", 45))
         for src in self.sources.values():
@@ -486,6 +502,16 @@ class ClipperEngine(QObject):
                     delay = float(getattr(src, "delay", 0) or 0)
                     self._add_moment(sid, spike.start - delay - REACTION + 3, "chat",
                                      f"{spike.score:.1f}× lo normal", spike.score, now=now)
+            if self.settings.get("voice", True):
+                from clip_audio import voice_score
+                for sid, vdet in self.voices.items():
+                    hit = vdet.check()
+                    src = self.sources.get(sid)
+                    if hit and src is not None and getattr(src, "live", False):
+                        _peak, excess, first = hit
+                        # El audio ya está en la hora del video: sin retraso ni reacción
+                        self._add_moment(sid, first + 1, "voice", f"voz +{excess:.0f} dB",
+                                         round(voice_score(excess), 2), now=now)
         else:
             for det in self.detectors.values():
                 det.history.append(0.0)

@@ -271,6 +271,7 @@ DEFAULTS = {
         "duration": 45,            # largo de cada clip
         "after": 10,               # cuánto sigue después del momento
         "auto": True,              # cortar solo cuando explota el chat
+        "voice": True,             # también con los picos en la voz (gritos, carcajadas)
         "sensitivity": "normal",   # baja / normal / alta
         "cooldown": 45,            # segundos entre dos picos de chat del mismo canal
         "keep_days": 0,            # borrar clips de más días (salvo favoritos y exportados); 0 = nunca

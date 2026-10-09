@@ -53,6 +53,10 @@
     `api/v2/channels/<id>/messages?start_time=` da 5 s o 25 mensajes por pedido; 8 pedidos a la vez),
     elige los picos contra la mediana de ±10 min, lee entero el chat de cada pico y baja solo los
     pedazos de video (10 s, con su hora) de esos momentos.
+  - `clip_audio.py` — picos en la voz: volumen de la banda de la voz (250–3500 Hz) cada 0,5 s con
+    ffmpeg (astats). Un pico es +12 dB sobre la mediana de todo el stream (no la de los minutos de
+    alrededor: en 12 h de Spreen eso casi no anticipaba reacciones del chat; lo más fuerte del stream
+    entero sí, 3 veces más que al azar). En vivo, `VoiceDetector` con un histograma de todo lo escuchado.
   - `clip_export.py` — exportar en cola (en un hilo): lo editado o lo de por defecto, transcribe si
     falta y sube a YouTube. El editor y la pestaña Clips usan la misma cola.
   - `youtube_upload.py` — YouTube Data API v3 sin librerías: OAuth de app de escritorio (PKCE y
@@ -144,6 +148,7 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - Clipper, VODs y YouTube (9/10/2026): pestaña VODs (un VOD de Spreen de 1,6 h dio 5 clips en 2 min;
   uno de 10 h tarda unos 6 min en medirse), exportar varios clips de una vez (transcribe solo) y subir a
   YouTube Shorts (100 subidas por día; probado contra un servidor falso: falta una cuenta real).
+- Clipper, picos en la voz (9/10/2026): en vivo (canales de Kick), junto con el chat.
 
 ## 🐛 Pendiente / ideas
 - Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),
