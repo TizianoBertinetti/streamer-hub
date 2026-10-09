@@ -1834,5 +1834,35 @@
         "id": "effect_weather",
         "name": "Cambio de Clima Aleatorio",
         "enabled": true
+    },
+    {
+        "id": "effect_inflacion",
+        "name": "Inflación: la plata pierde valor",
+        "enabled": true
+    },
+    {
+        "id": "effect_dolar_blue",
+        "name": "Dólar Blue: se duplica o se parte la plata",
+        "enabled": true
+    },
+    {
+        "id": "effect_corte_de_luz",
+        "name": "Corte de Luz",
+        "enabled": true
+    },
+    {
+        "id": "effect_piquete",
+        "name": "Piquete: fuego cruzado en el camino",
+        "enabled": true
+    },
+    {
+        "id": "effect_colectivo",
+        "name": "¡Llegó el Colectivo!",
+        "enabled": true
+    },
+    {
+        "id": "effect_mate",
+        "name": "Un Matecito: te vas curando",
+        "enabled": true
     }
 ]

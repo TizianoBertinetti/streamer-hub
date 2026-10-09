@@ -91,6 +91,10 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - Sin nombres de canal fijos en el código: menciones del MultiChat y de la terminal desde
   "Resaltar menciones de" (vacío = nombres de las cuentas); emotes de la terminal desde /api/emotes.
 
+- Chaos Mod, efectos argentinos (9/10/2026): Inflación, Dólar Blue, Corte de Luz, Piquete, ¡Llegó el
+  Colectivo! y Un Matecito, en `src/gtasa/effects/custom/argentina/` del mod (hay que copiar el
+  `.asi` nuevo a la carpeta del juego) y en `assets/chaos_effects.json`.
+
 ## 🐛 Pendiente / ideas
 - Kick y YouTube (eventos):
   - YouTube emite Super Chat/Stickers y Membresías mediante `youtube-chat`; follows/subscriptores comunes y raids no son expuestos por el live chat.

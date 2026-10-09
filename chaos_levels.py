@@ -40,7 +40,7 @@ ped_rotation_continuous_z ped_size_tiny ped_size_large ped_size_super_tiny
 font_comic_sans font_mario_64 font_yakuza textures_its_morbin_time textures_counter_strike_source
 textures_custom buttsbot cj101 deforestation mist night_vision thermal_vision underwater_view
 very_big_font_scale too_much_information shuffle_blips add_random_blips fps_60 nothing _generic_empty
-ring_ring annoying_phone_calls
+ring_ring annoying_phone_calls mate corte_de_luz
 object_rotation_backwards object_rotation_flipped object_rotation_continuous_x object_rotation_continuous_y
 object_rotation_continuous_z object_size_tiny object_size_large object_size_wide object_size_super_wide
 object_size_tall object_size_long object_size_paper_thin object_size_flat
@@ -73,7 +73,7 @@ no_need_to_hurry its_rewind_time the_mirror_dimension mirrored_world freeze_vehi
 steer_bias_right swap_steering_axle insane_handling invert_vehicle_speed force_vehicle_mouse_steering
 to_the_left_to_the_right turn_vehicles_around ghost_rider pop_tires_of_all_vehicles honk_vehicle
 quintuple_timer_speed forceful_explosions invisible_fire invisible_vehicles wheels_only_please
-no_tasks_allowed portal_guns dvd_screensaver screensaver_hud
+no_tasks_allowed portal_guns dvd_screensaver screensaver_hud piquete
 """
 
 # Lo más probable es que CJ muera o pierda el control: mejor que dure poco
@@ -94,6 +94,7 @@ _RARO = """
 one_hit_ko water_is_lava acid_rain galaxy_note_7 swim_like_tommy disable_swimming walk_off random_inputs
 fps_15 pausing insane_gravity vehicle_one_hit_ko wanted_level_six_stars explode_all_cars struck_by_truck
 delete_all_vehicles random_teleport freefall millionaire health_armor_money infinite_health_player
+colectivo
 walk_on_water give_minigun give_rocket_launcher weapon_set_3 weapon_set_4 carmageddon oh_hey_tanks
 """
 
@@ -104,6 +105,7 @@ bankrupt fake_teleport freefall get_busted get_busted_fake get_wasted_fake get_w
 random_outfit random_teleport struck_by_truck switch_to_unarmed ir_con_repolz teleport_to_liberty_city
 teleport_to_marker teleport_to_zero void_warp random_stunt_jump clear_all_garages delete_all_vehicles
 delete_vehicle explode_random_vehicle autosave quicksave spawn_vehicle teleport _generic_empty
+dolar_blue colectivo
 """
 
 
