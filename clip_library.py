@@ -105,7 +105,8 @@ class ClipLibrary:
         clip = self.get(clip_id)
         if clip is None:
             return
-        clip.setdefault("exports", []).insert(0, {"file": path, "kind": kind, "at": time.time()})
+        exports = [e for e in clip.get("exports") or [] if e.get("file") != path]   # reexportar pisa el archivo
+        clip["exports"] = [{"file": path, "kind": kind, "at": time.time()}] + exports
         self.save()
 
     def prune(self, days, now=None):

@@ -1,13 +1,31 @@
-"""Tests de VODs: links, muestras del chat y picos."""
+"""Tests de VODs (links, muestras del chat, picos) y exportación en cola."""
 import os
+import subprocess
 import sys
+import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QCoreApplication  # noqa: E402
 
+import clip_export  # noqa: E402
+import clip_render as render  # noqa: E402
 import clip_vod  # noqa: E402
+from clip_library import ClipLibrary  # noqa: E402
+from clipper import Moment  # noqa: E402
 
+app = QCoreApplication.instance() or QCoreApplication(sys.argv)
+needs_ffmpeg = pytest.mark.skipif(not render.ffmpeg_bin(), reason="falta ffmpeg")
+
+
+def wait_for(cond, secs=20.0):
+    end = time.time() + secs
+    while time.time() < end and not cond():
+        app.processEvents()
+        time.sleep(0.01)
+    return cond()
 
 
 # --- VODs ---
@@ -68,3 +86,85 @@ def test_reaction_start_finds_the_rise():
     msgs += [(1040 + i / 8, f"u{i}", "JAJAJA") for i in range(80)]        # explota a los 40 s
     rise = clip_vod.reaction_start(msgs, 1045, base=0.5)
     assert 1036 <= rise <= 1041
+
+
+# --- Exportar ---
+def make_video(path, secs):
+    subprocess.run([render.ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i",
+                    f"testsrc=size=640x360:rate=30:d={secs}", "-f", "lavfi", "-i",
+                    f"sine=frequency=440:duration={secs}", "-c:v", "libx264", "-g", "15", "-c:a", "aac",
+                    "-shortest", path], check=True, creationflags=render.NO_WINDOW)
+
+
+def library_with_clip(secs=4, edit=None, source="kick:canal"):
+    lib = ClipLibrary(tempfile.mkdtemp(prefix="cliplib_"))
+    path = lib.path_for("c1.mp4")
+    make_video(path, secs)
+    m = Moment(source, time.time(), ["vod", "chat"], 3.0, "3.0× lo normal", before=3, after=1)
+    entry = lib.add_clip(path, source=source, source_name="canal", moment=m, duration=secs)
+    if edit:
+        lib.update(entry["id"], edit=edit)
+    return lib, lib.get(entry["id"])
+
+
+@needs_ffmpeg
+def test_plan_uses_defaults_and_channel_regions():
+    lib, clip = library_with_clip()
+    tmp = tempfile.mkdtemp()
+    cfg = {"editor": {"layout": "cam_top", "subs": True}, "regions": {}}
+    job, why = clip_export.plan(clip, lib, cfg, tmp)
+    assert job and not why
+    assert job["layout"] == "crop"                   # sin cámara marcada, el vertical es un recorte
+    assert job["start"] == 0 and job["end"] == pytest.approx(4, abs=0.2) and job["ass"] is None
+    cfg["regions"] = {"kick:canal": {"cam": [0, 0, 0.3, 0.3]}}
+    job, _ = clip_export.plan(clip, lib, cfg, tmp)
+    assert job["layout"] == "cam_top" and job["cam"] == [0, 0, 0.3, 0.3]
+    # Lo editado gana: recorte, título y subtítulos
+    words = [{"s": 0.5, "e": 0.9, "w": "hola"}, {"s": 1.0, "e": 1.4, "w": "gente"}]
+    lib.update(clip["id"], edit={"in": 1, "out": 3, "layout": "blur", "title": "Título", "words": words})
+    job, _ = clip_export.plan(lib.get(clip["id"]), lib, cfg, tmp)
+    assert (job["start"], job["end"], job["layout"]) == (1, 3, "blur")
+    text = open(os.path.join(tmp, job["ass"]), encoding="utf-8").read()
+    assert "Título" in text and "gente" in text
+
+
+def test_youtube_text():
+    clip = {"title": "", "name": "canal · 21:00 · VOD", "source": "kick:canal", "source_name": "Canal"}
+    title, desc = clip_export.youtube_text(clip, {"description": "Mi canal", "shorts_tag": True})
+    assert title == "canal · 21:00 · VOD"
+    assert "Mi canal" in desc and "kick.com/canal" in desc and "#Shorts" in desc
+    clip["title"] = "Qué jugada #shorts"
+    title, desc = clip_export.youtube_text(clip, {"shorts_tag": True})
+    assert title == "Qué jugada #shorts" and "#Shorts" not in desc
+
+
+class FakeYouTube:
+    connected = True
+
+    def __init__(self):
+        self.calls = []
+
+    def upload(self, path, title, description, privacy, progress=None, cancel=None):
+        self.calls.append((os.path.basename(path), title, privacy))
+        progress(0.5)
+        return "abc123"
+
+
+@needs_ffmpeg
+def test_export_queue_exports():
+    lib, clip = library_with_clip(secs=3)
+    tube = FakeYouTube()
+    cfg = {"editor": {"layout": "original", "subs": False, "quality": "media"},
+           "youtube": {"privacy": "unlisted"}}
+    q = clip_export.ExportQueue(lib, cfg, tempfile.mkdtemp(), tube)
+    got = {"exported": [], "uploaded": [], "failed": [], "idle": None}
+    q.exported.connect(lambda cid, dest, layout: got["exported"].append((cid, dest, layout)))
+    q.uploaded.connect(lambda cid, path, vid: got["uploaded"].append(vid))
+    q.failed.connect(lambda cid, why: got["failed"].append(why))
+    q.idle.connect(lambda done, errors: got.__setitem__("idle", (done, errors)))
+    q.add([clip])
+    assert wait_for(lambda: got["idle"] is not None, 60)
+    assert got["failed"] == [] and got["idle"] == (1, 0)
+    cid, dest, layout = got["exported"][0]
+    assert layout == "original" and render.probe(dest)["width"] == 640
+    assert got["uploaded"] == [] and tube.calls == []

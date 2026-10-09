@@ -1,8 +1,8 @@
 """Herramienta Clipper: vigilar canales, VODs, la biblioteca de clips y el editor.
 
 La lógica vive en clipper.py (momentos), clipper_sources.py (video y chat), clip_vod.py (VODs),
-clip_library.py, clip_render.py (ffmpeg) y clip_subs.py (subtítulos). Acá solo la interfaz (ui_kit,
-ver CLAUDE.md).
+clip_library.py, clip_render.py (ffmpeg), clip_subs.py (subtítulos) y clip_export.py (exportar en
+cola). Acá solo la interfaz (ui_kit, ver CLAUDE.md).
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QPlainTextEdit, QProgressBar, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
+import clip_export
 import clip_render as render
 import clip_subs as subs
 import clip_vod
@@ -116,7 +117,7 @@ class SourceRow(QWidget):
 
 class ClipperUI(QObject):
     """Arma las pestañas del Clipper. `hub` es la ventana principal (StreamerHub).
-    Es QObject para que las señales que llegan de otros hilos (VODs) corran acá."""
+    Es QObject para que las señales que llegan de otros hilos (VODs, exportación) corran acá."""
 
     def __init__(self, hub):
         super().__init__(hub)
@@ -129,9 +130,14 @@ class ClipperUI(QObject):
         self.current = None           # clip abierto en el editor
         self.info = {}                # probe del clip abierto
         self.tmp = tempfile.mkdtemp(prefix="clipper_")
-        self._export = None
         self.vods = []                # VODs de la lista de la pestaña VODs
         self.vod_job = None
+        self.queue = clip_export.ExportQueue(self.library, self.cfg, self.tmp, parent=self)
+        self.queue.progress.connect(self._on_q_progress)
+        self.queue.transcribed.connect(self._on_q_transcribed)
+        self.queue.exported.connect(self._on_q_exported)
+        self.queue.failed.connect(self._on_q_failed)
+        self.queue.idle.connect(self._on_q_idle)
         self.engine.changed.connect(self._refresh_live)
         self.engine.log.connect(self._log)
         self.engine.clip_ready.connect(self._on_clip_ready)
@@ -442,11 +448,27 @@ class ClipperUI(QObject):
         self.grid.setGridSize(QSize(THUMB.width() + 18, THUMB.height() + 48))
         self.grid.setWordWrap(True)
         self.grid.setUniformItemSizes(True)
-        self.grid.setMinimumHeight(380)
-        self.grid.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.grid.setMinimumHeight(340)
+        self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.grid.currentItemChanged.connect(lambda *_: self._show_clip())
+        self.grid.itemSelectionChanged.connect(self._sync_batch)
         self.grid.itemDoubleClicked.connect(lambda *_: self._edit_selected())
         lib.add(self.grid, 1)
+        self.btn_batch = ui.button("Exportar seleccionados", "primary", on_click=self._export_selected)
+        self.btn_batch_cancel = ui.button("Cancelar", on_click=self.queue.cancel)
+        self.btn_batch_cancel.hide()
+        lib.add(ui.inline(self.btn_batch, self.btn_batch_cancel))
+        self.bar_batch = QProgressBar()
+        self.bar_batch.setRange(0, 1000)
+        self.bar_batch.setTextVisible(False)
+        self.bar_batch.setFixedHeight(6)
+        self.bar_batch.hide()
+        lib.add(self.bar_batch)
+        self.lbl_batch = ui.status_text()
+        lib.add(self.lbl_batch)
+        lib.add(ui.note("Ctrl o Shift + clic para elegir varios. Cada clip sale con lo que tenga editado; si "
+                        "nunca lo abriste, con el formato por defecto, la cámara marcada de su canal y "
+                        "subtítulos automáticos."))
 
         detail = ui.Panel("Detalle", "詳細")
         self.lbl_clip = ui.label("Elegí un clip.", "muted", wrap=True)
@@ -476,6 +498,7 @@ class ClipperUI(QObject):
         self.current_lib = None
         self._fill_filter()
         self._fill_library()
+        self._sync_batch()
         return body
 
     def _fill_filter(self):
@@ -501,8 +524,10 @@ class ClipperUI(QObject):
         if not hasattr(self, "grid"):
             return
         keep = self.current_lib["id"] if self.current_lib else None
+        chosen = {it.data(Qt.UserRole) for it in self.grid.selectedItems()}
         src = self.cb_filter.currentData() or ""
         favs = self.chk_fav.isChecked()
+        self.grid.blockSignals(True)
         self.grid.clear()
         shown = 0
         for clip in self.library.sorted_clips(self.cb_order.currentData() or "new"):
@@ -521,10 +546,13 @@ class ClipperUI(QObject):
             if clip["id"] == keep:
                 self.grid.setCurrentItem(item)
             shown += 1
+        for i in range(self.grid.count()):         # la selección de varios no se pierde al refrescar
+            if self.grid.item(i).data(Qt.UserRole) in chosen:
+                self.grid.item(i).setSelected(True)
+        self.grid.blockSignals(False)
+        self._show_clip()                           # con las señales frenadas no se actualizó solo
+        self._sync_batch()
         self.lbl_count.setText(f"{shown} clip(s)")
-        if not shown:
-            self.current_lib = None
-            self._show_clip()
 
     def _selected_clip(self):
         item = self.grid.currentItem() if hasattr(self, "grid") else None
@@ -544,8 +572,12 @@ class ClipperUI(QObject):
         when = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(clip.get("t") or 0))
         why = ", ".join(REASON_NAMES.get(r, r) for r in clip.get("reasons", []))
         label = f" ({clip['label']})" if clip.get("label") else ""
+        vod = ""
+        if clip.get("vod"):
+            at = int(clip["vod"].get("at", 0))
+            vod = f"\nVOD «{clip['vod'].get('title', '')}», a las {at // 3600}:{at % 3600 // 60:02d}:{at % 60:02d}"
         self.lbl_clip.setText(f"{clip.get('source_name', '')} · {when} · {clip.get('duration', 0):.0f} s\n"
-                              f"Motivo: {why}{label}")
+                              f"Motivo: {why}{label}{vod}")
         self.inp_title.setText(clip.get("title", ""))
         self.chk_clip_fav.blockSignals(True)
         self.chk_clip_fav.setChecked(bool(clip.get("favorite")))
@@ -553,9 +585,9 @@ class ClipperUI(QObject):
         for c in clip.get("chat", []):
             self.list_clip_chat.addItem(f"{clock(c.get('t', 0), tenths=False)}  {c.get('user')}: {c.get('text')}")
         exports = clip.get("exports") or []
-        self.lbl_exports.setText(
-            "Exportado: " + ", ".join(render.LAYOUT_NAMES.get(e.get("kind"), e.get("kind")) for e in exports[:3])
-            if exports else "Todavía no se exportó.")
+        text = ("Exportado: " + ", ".join(render.LAYOUT_NAMES.get(e.get("kind"), e.get("kind")) for e in exports[:3])
+                if exports else "Todavía no se exportó.")
+        self.lbl_exports.setText(text)
 
     def _rename(self):
         if self.current_lib:
@@ -587,6 +619,98 @@ class ClipperUI(QObject):
         tabs = self.hub.tool_pages["clipper"].tabs
         if tabs is not None:
             tabs.setCurrentIndex(3)
+
+    # --- Exportar varios y subir ---
+    def _checked_clips(self):
+        if not hasattr(self, "grid"):
+            return []
+        ids = [it.data(Qt.UserRole) for it in self.grid.selectedItems()]
+        return [c for c in (self.library.get(i) for i in ids) if c]
+
+    def _sync_batch(self):
+        if not hasattr(self, "btn_batch"):
+            return
+        n = len(self.grid.selectedItems())
+        busy = self.queue.busy
+        self.btn_batch.setText(f"Exportar {n} clips" if n > 1 else "Exportar seleccionado")
+        self.btn_batch.setEnabled(n > 0)
+        self.btn_batch_cancel.setVisible(busy)
+        self.bar_batch.setVisible(busy)
+
+    def _export_selected(self):
+        clips = self._checked_clips()
+        if not clips:
+            return
+        if self.current and any(c["id"] == self.current["id"] for c in clips):
+            self._save_edit()
+        self.queue.add(clips)
+        ui.set_status_text(self.lbl_batch, "idle", "Exportando…")
+        self._sync_batch()
+
+    @Slot(str, str, float)
+    def _on_q_progress(self, cid, text, frac):
+        n, total = self.queue.position()
+        clip = self.library.get(cid)
+        name = self.clip_title(clip) if clip else cid
+        if hasattr(self, "bar_batch"):
+            self.bar_batch.show()
+            self.btn_batch_cancel.show()
+            self.bar_batch.setValue(int(((n - 1) + frac) / max(1, total) * 1000))
+            ui.set_status_text(self.lbl_batch, "idle", f"{n} de {total} · {name}: {text}")
+        if self.current and self.current["id"] == cid and hasattr(self, "bar_export"):
+            self.bar_export.show()
+            self.bar_export.setValue(int(frac * 100))
+            ui.set_status_text(self.lbl_export, "idle", text)
+            self.btn_export.setEnabled(False)
+
+    @Slot(str, object)
+    def _on_q_transcribed(self, cid, words):
+        clip = self.library.get(cid)
+        if not clip:
+            return
+        edit = dict(clip.get("edit") or {})
+        edit["words"] = words
+        self.library.update(cid, edit=edit)
+        if self.current and self.current["id"] == cid:
+            self._loading = True
+            self.txt_subs.setPlainText(subs.groups_text(subs.group_words(words)))
+            self._loading = False
+            self._subs_text_dirty = False
+            ui.set_status_text(self.lbl_subs, "ok" if words else "warn",
+                               f"{len(words)} palabras." if words else "No se escuchó a nadie hablar.")
+
+    @Slot(str, str, str)
+    def _on_q_exported(self, cid, dest, layout):
+        self.library.add_export(cid, dest, layout)
+        size = os.path.getsize(dest) / 1e6 if os.path.exists(dest) else 0
+        if self.current and self.current["id"] == cid and hasattr(self, "lbl_export"):
+            ui.set_status_text(self.lbl_export, "ok", f"Listo: {os.path.basename(dest)} ({size:.1f} MB).")
+        self._fill_library()
+
+    @Slot(str, str)
+    def _on_q_failed(self, cid, why):
+        clip = self.library.get(cid)
+        self._log(f"× {self.clip_title(clip) if clip else cid}: {why}")
+        if self.current and self.current["id"] == cid and hasattr(self, "lbl_export"):
+            ui.set_status_text(self.lbl_export, "error", why)
+        self._last_error = why
+
+    @Slot(int, int)
+    def _on_q_idle(self, done, errors):
+        if hasattr(self, "bar_batch"):
+            self.bar_batch.hide()
+            if errors:
+                state = "warn" if errors < done else "error"
+                last = getattr(self, "_last_error", "")
+                ui.set_status_text(self.lbl_batch, state, f"Listo: {done - errors} de {done}. Último error: {last}")
+            elif done:
+                ui.set_status_text(self.lbl_batch, "ok", f"Listo: {done} clip(s). Están en la carpeta exportados."
+                                   if done > 1 else "Listo. Está en la carpeta exportados.")
+        if hasattr(self, "bar_export"):
+            self.bar_export.hide()
+            self.btn_export.setEnabled(self.current is not None)
+        self._sync_batch()
+
 
     def _on_clip_ready(self, _entry):
         self._fill_filter()
@@ -948,21 +1072,10 @@ class ClipperUI(QObject):
     def _ass(self, start, end, w, h):
         """Escribe el .ass del tramo [start, end] y devuelve su nombre (None si no hay textos)."""
         edit = self._current_edit()
-        groups = []
-        words = edit.get("words")
-        if edit.get("subs") and words:
-            groups = subs.group_words(words)
-            if edit.get("subs_text") is not None or self.txt_subs.toPlainText().strip():
-                groups = subs.apply_text(groups, self.txt_subs.toPlainText())
-        title = edit.get("title", "")
-        if not groups and not title:
-            return None
-        text = subs.build_ass(groups, w, h, start=start, end=end, style=self.cb_style.currentData(),
-                              title=title, upper=self.chk_upper.isChecked())
-        name = f"subs_{int(time.time() * 1000) % 100000}.ass"
-        with open(os.path.join(self.tmp, name), "w", encoding="utf-8") as f:
-            f.write(text)
-        return name
+        typed = self.txt_subs.toPlainText()
+        text = typed if edit.get("subs_text") is not None or typed.strip() else None
+        return clip_export.write_ass(edit, start, end, w, h, self.tmp, self.cb_style.currentData(),
+                                     self.chk_upper.isChecked(), text=text)
 
     def _layout_args(self):
         layout = self.cb_layout.currentData()
@@ -991,7 +1104,7 @@ class ClipperUI(QObject):
                 self.lbl_preview.setPixmap(QPixmap(dest))
             elif self.current:
                 self.lbl_preview.setText("No se pudo armar la vista previa")
-            if self.current and self._export is None:
+            if self.current and not self.queue.busy:
                 if wanted == "cam_top" and layout != "cam_top":
                     ui.set_status_text(self.lbl_export, "warn", "Marcá la cámara sobre el cuadro: mientras "
                                                                 "tanto se usa el recorte del centro.")
@@ -1066,67 +1179,21 @@ class ClipperUI(QObject):
 
     # --- Exportar ---
     def _export_clip(self):
-        if not self.current or self._export is not None:
+        """Exporta el clip abierto por la misma cola que la pestaña Clips."""
+        if not self.current:
             return
         self._save_edit()
-        clip = self.current
+        if self.current["id"] in self.queue.pending() or self.queue.current == self.current["id"]:
+            return
         if not self.info.get("width"):
             ui.set_status_text(self.lbl_export, "error", "No se pudo leer el video del clip.")
             return
-        layout, cam, game = self._layout_args()
-        w, h = self.info["width"], self.info["height"]
-        ow, oh = render.output_size(layout, w, h)
-        start, end = self.trim.in_t, self.trim.out_t
-        ass = self._ass(start, end, ow, oh)
-        if self.chk_subs.isChecked() and not (clip.get("edit") or {}).get("words") and subs.available():
-            ui.set_status_text(self.lbl_export, "warn", "Exportando sin subtítulos: todavía no transcribiste el clip.")
-        base = f"{clip['id']}_{layout}.mp4"
-        dest = os.path.join(self.library.exports_dir(), base)
-        self._export = {"clip": clip["id"], "dest": dest, "layout": layout, "encoders": render.encoders(),
-                        "args": (self.library.file(clip), dest, start, end, layout, w, h, cam, game, ass),
-                        "total": end - start}
-        self._run_export()
-
-    def _run_export(self):
-        job = self._export
-        encoder = job["encoders"].pop(0)
-        src, dest, start, end, layout, w, h, cam, game, ass = job["args"]
-        args = render.export_args(src, dest, start, end, layout, w, h, cam, game, ass, encoder=encoder,
-                                  quality=self.cb_equality.currentData())
-        proc = QProcess()
-        job["proc"] = proc
-        proc.setWorkingDirectory(self.tmp)
-        proc.setProgram(args[0])
-        proc.setArguments(args[1:])
-        self.bar_export.setValue(0)
-        self.bar_export.show()
         self.btn_export.setEnabled(False)
-        ui.set_status_text(self.lbl_export, "idle", f"Exportando con {render.ENCODER_NAMES.get(encoder, encoder)}…")
-
-        def read():
-            for line in bytes(proc.readAllStandardOutput()).decode("utf-8", "replace").splitlines():
-                frac = render.parse_progress(line, job["total"])
-                if frac is not None:
-                    self.bar_export.setValue(int(frac * 100))
-
-        def finished(code, _status):
-            if code != 0 and job["encoders"]:
-                self._run_export()          # el codificador de la placa falló: probar el siguiente
-                return
-            self._export = None
-            self.btn_export.setEnabled(self.current is not None)
-            self.bar_export.hide()
-            if code == 0 and os.path.exists(dest):
-                self.library.add_export(job["clip"], dest, job["layout"])
-                size = os.path.getsize(dest) / 1e6
-                ui.set_status_text(self.lbl_export, "ok", f"Listo: {os.path.basename(dest)} ({size:.1f} MB).")
-                self._fill_library()
-            else:
-                err = bytes(proc.readAllStandardError()).decode("utf-8", "replace").strip().splitlines()
-                ui.set_status_text(self.lbl_export, "error", "No se pudo exportar: " + (err[-1] if err else str(code)))
-        proc.readyReadStandardOutput.connect(read)
-        proc.finished.connect(finished)
-        proc.start()
+        busy = self.queue.busy
+        self.queue.add([self.current])
+        ui.set_status_text(self.lbl_export, "idle", "En cola: primero terminan los otros clips." if busy
+                           else "Exportando…")
+        self._sync_batch()
 
     # ------------------------------------------------------------------
     # Ajustes
@@ -1310,6 +1377,12 @@ class ClipperUI(QObject):
             "podés corregir el texto antes de exportar.",
             "Lo exportado queda en la carpeta `exportados`, listo para subir.",
         ])
+        doc.heading("Exportar varios", "一括")
+        doc.bullets([
+            "En **Clips**, elegí varios con Ctrl o Shift + clic y tocá **Exportar**.",
+            "Cada uno sale con lo que tenga editado. Si nunca lo abriste: el formato por defecto, la cámara "
+            "marcada de su canal y subtítulos automáticos (los transcribe solo).",
+        ])
         doc.note("Los clips de otros canales son contenido de ese streamer: para publicarlos o monetizarlos, "
                  "pedile permiso (muchos tienen programas de clippers). La música del stream puede traer "
                  "reclamos de derechos de autor.")
@@ -1320,8 +1393,7 @@ class ClipperUI(QObject):
     def shutdown(self):
         if getattr(self, "player", None) is not None:
             self.player.stop()
-        if self._export and self._export.get("proc"):
-            self._export["proc"].kill()
+        self.queue.cancel()
         if self.vod_job is not None:
             self.vod_job.cancel()
         shutil.rmtree(self.tmp, ignore_errors=True)
