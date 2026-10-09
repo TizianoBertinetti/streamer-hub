@@ -193,7 +193,7 @@ class Moment:
 
 
 REASON_NAMES = {"chat": "Pico de chat", "manual": "A mano", "command": "!clip", "gift": "Regalo de subs",
-                "donation": "Donación", "raid": "Raid", "chaos": "Chaos Mod"}
+                "donation": "Donación", "raid": "Raid", "chaos": "Chaos Mod", "vod": "VOD"}
 
 
 def clip_id(t=None) -> str:
@@ -231,6 +231,7 @@ class ClipperEngine(QObject):
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clipper")
         self._cut_done.connect(self._on_cut_done)
         self._timer = None
+        self.vod_job = None            # análisis de un VOD (clip_vod.VodJob), uno a la vez
 
     def start_timer(self):
         self._timer = QTimer(self)
@@ -245,6 +246,8 @@ class ClipperEngine(QObject):
             stop = getattr(src, "stop", None)
             if stop:
                 stop()
+        if self.vod_job is not None:
+            self.vod_job.cancel()
         self._pool.shutdown(wait=False, cancel_futures=True)
 
     # --- Fuentes ---
@@ -329,6 +332,30 @@ class ClipperEngine(QObject):
     @Slot(str)
     def _on_source_status(self, _source_id):
         self.changed.emit()
+
+    # --- VODs ---
+    def scan_vod(self, vod, count=None):
+        """Busca los mejores momentos de un VOD (clip_vod.list_vods) y los corta. Devuelve el trabajo,
+        o None si ya hay otro VOD analizándose."""
+        from clip_vod import VodJob
+        if self.library is None or (self.vod_job is not None and self.vod_job.running):
+            return None
+        s = self.settings
+        job = VodJob(vod, self.library, int(count or s.get("vod_count", 10)), s.get("sensitivity", "normal"),
+                     s.get("quality", "best"), s.get("duration", 45), s.get("after", 10), parent=self)
+        job.clip_cut.connect(self._on_vod_clip)
+        self.vod_job = job
+        self.log.emit(f"○ {vod.get('name') or vod.get('slug')}: analizando el VOD «{vod.get('title', '')}»")
+        job.start()
+        return job
+
+    @Slot(object, str, float)
+    def _on_vod_clip(self, m, path, length):
+        job = self.vod_job
+        name = (job.vod.get("name") or job.vod.get("slug")) if job else m.source
+        entry = self.library.add_clip(path, source=m.source, source_name=name, moment=m, duration=length or None)
+        self.library.update(entry["id"], vod=getattr(m, "vod", None))
+        self.clip_ready.emit(entry)
 
     def clip_now(self, source_id=None):
         """Botón o tecla del Deck: marca un momento en una fuente (o en todas las que están en vivo)."""

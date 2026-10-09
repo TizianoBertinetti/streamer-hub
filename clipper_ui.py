@@ -1,7 +1,8 @@
-"""Herramienta Clipper: vigilar canales, la biblioteca de clips y el editor.
+"""Herramienta Clipper: vigilar canales, VODs, la biblioteca de clips y el editor.
 
-La lógica vive en clipper.py (momentos), clipper_sources.py (video y chat), clip_library.py,
-clip_render.py (ffmpeg) y clip_subs.py (subtítulos). Acá solo la interfaz (ui_kit, ver CLAUDE.md).
+La lógica vive en clipper.py (momentos), clipper_sources.py (video y chat), clip_vod.py (VODs),
+clip_library.py, clip_render.py (ffmpeg) y clip_subs.py (subtítulos). Acá solo la interfaz (ui_kit,
+ver CLAUDE.md).
 """
 from __future__ import annotations
 
@@ -21,10 +22,11 @@ from PySide6.QtWidgets import (
 
 import clip_render as render
 import clip_subs as subs
+import clip_vod
 import ui_kit as ui
-from clip_widgets import ActivityGraph, RegionPicker, TrimBar, VideoView, clock
-from clipper import REASON_NAMES, SENSITIVITY, SENSITIVITY_NAMES, default_folder
-from clipper_sources import QUALITIES, QUALITY_NAMES
+from clip_widgets import ActivityGraph, RegionPicker, TrimBar, VideoView, VodGraph, clock
+from clipper import REASON_NAMES, SENSITIVITY, SENSITIVITY_NAMES
+from clipper_sources import QUALITIES
 
 STATE = {"live": "ok", "starting": "idle", "idle": "idle", "warn": "warn", "error": "error"}
 PERMISSIONS = (("all", "Todos"), ("subs", "Subs y mods"), ("mods", "Solo mods"))
@@ -112,10 +114,12 @@ class SourceRow(QWidget):
         self.btn_clip.setEnabled(bool(getattr(src, "live", False)))
 
 
-class ClipperUI:
-    """Arma las pestañas del Clipper. `hub` es la ventana principal (StreamerHub)."""
+class ClipperUI(QObject):
+    """Arma las pestañas del Clipper. `hub` es la ventana principal (StreamerHub).
+    Es QObject para que las señales que llegan de otros hilos (VODs) corran acá."""
 
     def __init__(self, hub):
+        super().__init__(hub)
         self.hub = hub
         self.engine = hub.clipper
         self.library = self.engine.library
@@ -126,6 +130,8 @@ class ClipperUI:
         self.info = {}                # probe del clip abierto
         self.tmp = tempfile.mkdtemp(prefix="clipper_")
         self._export = None
+        self.vods = []                # VODs de la lista de la pestaña VODs
+        self.vod_job = None
         self.engine.changed.connect(self._refresh_live)
         self.engine.log.connect(self._log)
         self.engine.clip_ready.connect(self._on_clip_ready)
@@ -227,6 +233,186 @@ class ClipperUI:
     def _log(self, line):
         if hasattr(self, "list_log"):
             ui.append_log(self.list_log, line, newest_first=True)
+
+    # ------------------------------------------------------------------
+    # VODs (streams que ya terminaron)
+    # ------------------------------------------------------------------
+    def create_vod_page(self):
+        body, lay = ui.page_body()
+
+        find = ui.Panel("Buscar un VOD", "録画")
+        self.inp_vod = QLineEdit()
+        self.inp_vod.setPlaceholderText("Canal de Kick o link de un VOD")
+        self.inp_vod.returnPressed.connect(self._find_vods)
+        form = ui.FormGrid()
+        form.add_row("Canal o link", self.inp_vod)
+        find.add(form)
+        self.btn_find_vods = ui.button("Ver VODs", "primary", on_click=self._find_vods)
+        find.add(ui.button_row(self.btn_find_vods))
+        self.lbl_vods = ui.status_text()
+        find.add(self.lbl_vods)
+        self.list_vods = QListWidget()
+        self.list_vods.setMinimumHeight(260)
+        self.list_vods.setWordWrap(True)
+        self.list_vods.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list_vods.setResizeMode(QListView.Adjust)
+        self.list_vods.currentRowChanged.connect(self._on_vod_selected)
+        find.add(self.list_vods, 1)
+
+        scan = ui.Panel("Analizar", "解析")
+        self.lbl_vod_sel = ui.label("Elegí un VOD de la lista.", "muted", wrap=True)
+        self.lbl_vod_sel.setMinimumWidth(10)
+        scan.add(self.lbl_vod_sel)
+        self.cb_vod_count = QComboBox()
+        for n in clip_vod.COUNTS:
+            self.cb_vod_count.addItem(f"Los {n} mejores momentos", n)
+        self.cb_vod_count.setCurrentIndex(max(0, self.cb_vod_count.findData(int(self.cfg.get("vod_count", 10)))))
+        self.cb_vod_count.currentIndexChanged.connect(lambda *_: self._set("vod_count", self.cb_vod_count.currentData()))
+        form = ui.FormGrid()
+        form.add_row("Sacar", self.cb_vod_count,
+                     hint="Largo, sensibilidad y calidad: los de la pestaña Ajustes.")
+        scan.add(form)
+        self.btn_scan = ui.button("Buscar momentos", "primary", on_click=self._scan_vod)
+        self.btn_scan_cancel = ui.button("Cancelar", on_click=self._cancel_vod)
+        self.btn_scan_cancel.hide()
+        scan.add(ui.button_row(self.btn_scan, self.btn_scan_cancel))
+        self.bar_vod = QProgressBar()
+        self.bar_vod.setRange(0, 1000)
+        self.bar_vod.setTextVisible(False)
+        self.bar_vod.setFixedHeight(6)
+        self.bar_vod.hide()
+        scan.add(self.bar_vod)
+        self.lbl_scan = ui.status_text()
+        scan.add(self.lbl_scan)
+        scan.add(ui.label("Chat a lo largo del VOD", "fieldLabel"))
+        self.graph_vod = VodGraph()
+        scan.add(self.graph_vod)
+        self.list_vod_log = ui.log_list(150)
+        scan.add(self.list_vod_log)
+        scan.add(ui.note("Se mide el chat de todo el stream por muestras (un VOD de 10 horas tarda unos 6 "
+                         "minutos) y solo se baja el video de los momentos elegidos. Los clips aparecen en Clips."))
+
+        lay.addLayout(ui.columns([find], [scan], stretches=[2, 3]))
+        self._sync_vod_buttons()
+        return body
+
+    @staticmethod
+    def _vod_text(v):
+        when = time.strftime("%d/%m/%Y %H:%M", time.localtime(v["start"])) if v.get("start") else ""
+        h, m = divmod(int(v.get("duration", 0)) // 60, 60)
+        length = f"{h} h {m:02d} min" if h else f"{m} min"
+        views = f" · {v['views']:,} vistas".replace(",", ".") if v.get("views") else ""
+        return f"{v.get('title') or 'Sin título'}\n{when} · {length}{views}"
+
+    def _find_vods(self):
+        slug, uuid = clip_vod.parse_vod_link(self.inp_vod.text())
+        if not slug and not uuid:
+            ui.set_status_text(self.lbl_vods, "warn", "Escribí el nombre del canal o pegá el link de un VOD.")
+            return
+        self.btn_find_vods.setEnabled(False)
+        ui.set_status_text(self.lbl_vods, "idle", "Buscando…")
+
+        def done(result):
+            self.btn_find_vods.setEnabled(True)
+            if isinstance(result, Exception):
+                gone = getattr(result, "code", 0) == 404
+                ui.set_status_text(self.lbl_vods, "error", "No existe ese canal o VOD." if gone
+                                   else f"No se pudo leer Kick: {result}")
+                return
+            self.vods = result
+            self.list_vods.clear()
+            for v in result:
+                self.list_vods.addItem(self._vod_text(v))
+            if result:
+                who = result[0].get("name") or slug
+                ui.set_status_text(self.lbl_vods, "ok", f"{len(result)} VOD(s) de {who}.")
+                self.list_vods.setCurrentRow(0)
+            else:
+                ui.set_status_text(self.lbl_vods, "warn", "Ese canal no tiene VODs guardados.")
+                self._on_vod_selected(-1)
+        self.bridge.run(lambda: [clip_vod.fetch_vod(uuid)] if uuid else clip_vod.list_vods(slug), done)
+
+    def _selected_vod(self):
+        row = self.list_vods.currentRow() if hasattr(self, "list_vods") else -1
+        return self.vods[row] if 0 <= row < len(self.vods) else None
+
+    def _on_vod_selected(self, _row):
+        v = self._selected_vod()
+        if v is None:
+            self.lbl_vod_sel.setText("Elegí un VOD de la lista.")
+        else:
+            self.lbl_vod_sel.setText(f"{v.get('name', '')} · " + self._vod_text(v).replace("\n", " · "))
+        if not (self.vod_job and self.vod_job.running):
+            self.graph_vod.clear()
+            self.graph_vod.duration = v["duration"] if v else 0
+        self._sync_vod_buttons()
+
+    def _sync_vod_buttons(self):
+        running = bool(self.vod_job and self.vod_job.running)
+        self.btn_scan.setEnabled(not running and self._selected_vod() is not None)
+        self.btn_scan_cancel.setVisible(running)
+        self.bar_vod.setVisible(running)
+
+    def _scan_vod(self):
+        vod = self._selected_vod()
+        if vod is None:
+            return
+        job = self.engine.scan_vod(vod, self.cb_vod_count.currentData())
+        if job is None:
+            ui.set_status_text(self.lbl_scan, "warn", "Ya se está analizando otro VOD.")
+            return
+        self.vod_job = job
+        self._vod_marks = []
+        self.graph_vod.clear()
+        self.graph_vod.duration = vod["duration"]
+        self.list_vod_log.clear()
+        job.status.connect(self._on_vod_status)
+        job.series.connect(self._on_vod_series)
+        job.moment_found.connect(self._on_vod_moment)
+        job.clip_cut.connect(self._on_vod_clip)
+        job.finished.connect(self._on_vod_finished)
+        self._vod_started = time.time()
+        self._sync_vod_buttons()
+
+    def _cancel_vod(self):
+        if self.vod_job:
+            self.vod_job.cancel()
+            ui.set_status_text(self.lbl_scan, "idle", "Cancelando…")
+
+    @Slot(str, float)
+    def _on_vod_status(self, text, frac):
+        ui.set_status_text(self.lbl_scan, "idle", text)
+        self.bar_vod.setRange(0, 0 if frac < 0 else 1000)
+        if frac >= 0:
+            self.bar_vod.setValue(int(frac * 1000))
+
+    @Slot(object)
+    def _on_vod_series(self, values):
+        self.graph_vod.set_values(values)
+
+    @Slot(object)
+    def _on_vod_moment(self, m):
+        job = self.vod_job
+        if job and job.vod.get("duration"):
+            self._vod_marks.append(m.vod["at"] / job.vod["duration"])
+            self.graph_vod.set_marks(self._vod_marks)
+        at = int(m.vod["at"])
+        ui.append_log(self.list_vod_log, f"○ {at // 3600}:{at % 3600 // 60:02d}:{at % 60:02d} — {m.label}")
+
+    @Slot(object, str, float)
+    def _on_vod_clip(self, m, _path, _length):
+        at = int(m.vod["at"])
+        ui.append_log(self.list_vod_log, f"○ Clip listo: {at // 3600}:{at % 3600 // 60:02d}:{at % 60:02d}")
+
+    @Slot(bool, str)
+    def _on_vod_finished(self, ok, msg):
+        mins = (time.time() - getattr(self, "_vod_started", time.time())) / 60
+        if ok:
+            ui.set_status_text(self.lbl_scan, "ok", f"{msg} ({mins:.0f} min)" if mins >= 1 else msg)
+        else:
+            ui.set_status_text(self.lbl_scan, "idle" if msg == "Cancelado." else "error", msg)
+        self._log(("○ " if ok else "× ") + f"VOD: {msg}")
+        self._sync_vod_buttons()
 
     # ------------------------------------------------------------------
     # Clips (biblioteca)
@@ -400,7 +586,7 @@ class ClipperUI:
         self.open_in_editor(clip["id"])
         tabs = self.hub.tool_pages["clipper"].tabs
         if tabs is not None:
-            tabs.setCurrentIndex(2)
+            tabs.setCurrentIndex(3)
 
     def _on_clip_ready(self, _entry):
         self._fill_filter()
@@ -1107,6 +1293,14 @@ class ClipperUI:
             "Cortan clips: los picos de tu chat, `!clip` (de los mods, o de quien elijas), los regalos y "
             "donaciones grandes, las raids y la acción **Clipper: clip ahora** del Control Deck.",
         ])
+        doc.heading("VODs", "録画")
+        doc.steps([
+            "En **VODs**, escribí el canal (o pegá el link de un VOD) y tocá **Ver VODs**.",
+            "Elegí un VOD, cuántos momentos querés y tocá **Buscar momentos**.",
+            "La app mide el chat de todo el stream (un VOD de 10 horas tarda unos 6 minutos), elige los "
+            "picos más fuertes y baja solo el video de esos momentos.",
+            "Los clips aparecen en **Clips**, con el chat de ese momento y la hora del VOD.",
+        ])
         doc.heading("Editor", "編集")
         doc.bullets([
             "Arrastrá las manijas de la línea de tiempo para dejar solo lo bueno.",
@@ -1128,4 +1322,6 @@ class ClipperUI:
             self.player.stop()
         if self._export and self._export.get("proc"):
             self._export["proc"].kill()
+        if self.vod_job is not None:
+            self.vod_job.cancel()
         shutil.rmtree(self.tmp, ignore_errors=True)

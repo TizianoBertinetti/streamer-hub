@@ -65,6 +65,73 @@ class ActivityGraph(_Painted):
             p.fillRect(QRectF(x, r.bottom() - 1 - h, max(1.0, bw - 1), h), color)
 
 
+class VodGraph(_Painted):
+    """El chat a lo largo de todo un VOD: barras por tramo (lo que falta medir queda vacío) y una
+    marca bermellón en cada momento encontrado. Al pasar el mouse muestra la hora del VOD."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.values: list = []      # ritmo de cada muestra (None = todavía no se midió)
+        self.marks: list[float] = []   # momentos, en fracción del VOD
+        self.duration = 0.0
+        self.setMinimumHeight(64)
+        self.setMouseTracking(True)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def sizeHint(self):
+        return QSize(320, 64)
+
+    def set_values(self, values, duration=None):
+        self.values = list(values)
+        if duration is not None:
+            self.duration = duration
+        self.update()
+
+    def set_marks(self, marks):
+        self.marks = list(marks)
+        self.update()
+
+    def clear(self):
+        self.values, self.marks = [], []
+        self.update()
+
+    def mouseMoveEvent(self, event):
+        if self.duration and self.width() > 2:
+            frac = min(1.0, max(0.0, event.position().x() / self.width()))
+            t = int(frac * self.duration)
+            self.setToolTip(f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}")
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        r = self.rect().adjusted(0, 0, -1, -1)
+        p.fillRect(r, theme.color("field"))
+        p.setPen(QPen(theme.color("line"), 1))
+        p.drawRect(r)
+        inner = r.adjusted(1, 2, -1, -2)
+        n = len(self.values)
+        cols = max(1, int(inner.width()))
+        if n:
+            # Cada columna muestra el máximo de sus muestras (un pico corto no se pierde)
+            per = n / cols
+            col_vals = []
+            for c in range(cols):
+                chunk = [v for v in self.values[int(c * per):max(int((c + 1) * per), int(c * per) + 1)]
+                         if v is not None]
+                col_vals.append(max(chunk) if chunk else None)
+            known = sorted(v for v in col_vals if v is not None)
+            # Tope: un poco más que casi todo, para que los picos se vean pero no aplasten el resto
+            top = max(known[int(len(known) * 0.98)] * 1.15, 0.5) if known else 1.0
+            for c, v in enumerate(col_vals):
+                if not v:
+                    continue
+                h = max(1.0, inner.height() * min(1.0, v / top))
+                p.fillRect(QRectF(inner.left() + c, inner.bottom() - h, 1, h), theme.color("ink_3"))
+        p.setPen(QPen(theme.color("shu"), 2))
+        for m in self.marks:
+            x = inner.left() + m * inner.width()
+            p.drawLine(QPointF(x, inner.top()), QPointF(x, inner.bottom()))
+
+
 class TrimBar(_Painted):
     """Recorte del clip: dos manijas (entrada y salida) y el cabezal de reproducción."""
 

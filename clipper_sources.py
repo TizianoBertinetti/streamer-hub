@@ -126,6 +126,27 @@ def parse_media(text, base=""):
     return segments, target, ended
 
 
+def cut_segments(segs, start, end, dest):
+    """Pega pedazos (seq, hora de inicio, duración, archivo) seguidos y corta [start, end] (horas reales)."""
+    tmp = dest + ".ts"
+    try:
+        with open(tmp, "wb") as out:
+            for it in segs:
+                try:
+                    with open(it[3], "rb") as f:
+                        shutil.copyfileobj(f, out)
+                except OSError:
+                    pass
+        first = segs[0][1]
+        ok, err = render.cut_copy(tmp, dest, start - first, end - max(start, first))
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return ok, err or "ffmpeg no generó el archivo"
+
+
 class SegmentBuffer:
     """Los últimos minutos del stream en disco: pedazos con su hora de inicio y duración."""
 
@@ -289,23 +310,7 @@ class KickChannelSource(QObject):
         segs = self.buffer.covering(start, end)
         if not segs:
             return False, "esa parte ya no está en el buffer"
-        tmp = dest + ".ts"
-        try:
-            with open(tmp, "wb") as out:
-                for it in segs:
-                    try:
-                        with open(it[3], "rb") as f:
-                            shutil.copyfileobj(f, out)
-                    except OSError:
-                        pass
-            first = segs[0][1]
-            ok, err = render.cut_copy(tmp, dest, start - first, end - max(start, first))
-        finally:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        return ok, err or "ffmpeg no generó el archivo"
+        return cut_segments(segs, start, end, dest)
 
     # --- Ciclo de vida ---
     def start(self):

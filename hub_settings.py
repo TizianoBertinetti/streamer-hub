@@ -297,6 +297,7 @@ DEFAULTS = {
             "language": "",        # vacío = lo detecta Whisper
             "quality": "alta",
         },
+        "vod_count": 10,           # cuántos clips sacar de un VOD
     },
     "kick_profile": "",
     "dark_mode": False,
