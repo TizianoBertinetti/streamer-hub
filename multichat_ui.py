@@ -85,6 +85,8 @@ class MultiChatUI(QObject):
             "Copiá el **Link para OBS** y agregalo en OBS como *Fuente de navegador*.",
             "En **Chat en vivo** ves el mismo overlay dentro de la app, o en una ventana flotante "
             "siempre visible.",
+            "En **Escribir y moderar** conectás tu cuenta de Kick para mandar mensajes al chat y "
+            "suspender o banear usuarios sin salir de la app.",
         ])
         doc.note("El servidor local arranca solo con la app. Si todavía no estás en vivo en TikTok o YouTube, "
                  "reintenta solo; si una plataforma no conecta, el motivo aparece debajo de su estado. "

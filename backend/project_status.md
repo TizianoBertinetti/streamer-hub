@@ -153,7 +153,25 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - Clipper, picos en la voz (9/10/2026): en vivo (canales de Kick) y en VODs, junto con el chat. Los VODs
   sacan todos los momentos fuertes en vez de un número fijo (12 h de Spreen: 126 clips en 20 min).
 
+- Diagnóstico y reparto (12/10/2026): Kick reintenta solo; el motivo por el que no conecta cada
+  plataforma va en `platform_status.errors` y se ve en Inicio y MultiChat; Inicio → Requisitos
+  (`requirements_check.py`); registro en `logs/streamer_hub.log` (`hub_log.py`); ventana de primeros
+  pasos (`welcome_ui.py`); aviso de versión (`update_check.py` + archivo `VERSION`, apagado hasta
+  cargar `UPDATE_URL` con una dirección pública); `tools/empaquetar.py` arma el zip para repartir, con
+  un instalador que trae Python, Node.js y ffmpeg con winget si faltan.
+- Editor del Clipper (12/10/2026): el recorte vertical tiene su zona y acerca a lo marcado; las zonas
+  se mueven y se estiran; el reproductor arma en vivo el video como va a salir (`layout_parts`);
+  tamaño y altura de subtítulos y título; atajos de teclado; quitar tramos del medio (`cuts`);
+  volumen parejo y entrada/salida suave del sonido; la exportación lleva el nombre del clip.
+- Escribir y moderar en Kick (12/10/2026): `kick_api.py` (API oficial, OAuth con PKCE; la cuenta va en
+  `%APPDATA%\Streamer Hub\kick.json`) y `chat_mod_ui.py` (MultiChat → Escribir y moderar): mandar
+  mensajes, suspender, banear y quitar el ban. Probado contra un Kick falso: falta una app real de Kick.
+- Resumen del stream (12/10/2026): `stream_summary.py` + `summary_ui.py` (Comunidad → Resumen):
+  mensajes, personas, pico del chat, eventos, los que más escribieron y clips, para copiar o guardar.
+
 ## 🐛 Pendiente / ideas
+- Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).
+- Aviso de versión: publicar el JSON de la última versión en una dirección pública y cargar `UPDATE_URL`.
 - Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),
   TikTok (exige auditoría para publicar en público), el volumen del audio como señal extra. La fuente
   "Mi stream" se probó con un OBS simulado: falta probarla con OBS real y el replay buffer encendido.

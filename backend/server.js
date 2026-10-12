@@ -366,6 +366,7 @@ async function connectKick() {
             io.emit('chat_message', {
                 platform: 'kick',
                 username: data.sender.username,
+                userId: data.sender.id,     // para moderar desde la app
                 color: data.sender.identity.color || stringToColor(data.sender.username),
                 message: data.content,
                 badges: [...(data.sender.identity.badges || []), ...(data.sender.identity.badges_v2 || [])]

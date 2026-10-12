@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from alerts_ui import AlertsUI
 from casino import CasinoEngine
 from casino_ui import CasinoUI
+from chat_mod_ui import ChatModUI
 from chaos import ChaosEngine
 from clip_library import ClipLibrary
 from clipper import ClipperEngine
@@ -61,6 +62,7 @@ from media import MediaWatcher, NowPlaying
 from multichat_ui import MultiChatUI
 from nowplaying_ui import NowPlayingUI
 from settings_ui import SettingsUI
+from summary_ui import SummaryUI
 from tts import TtsEngine
 from tts_ui import TtsUI
 from ui_theme import JP, theme
@@ -522,6 +524,8 @@ class StreamerHub(QMainWindow):
         self.casino_ui = CasinoUI(self)
         self.community_ui = CommunityUI(self)
         self.clipper_ui = ClipperUI(self)
+        self.chat_mod_ui = ChatModUI(self)
+        self.summary_ui = SummaryUI(self)
 
         tools = [
             ("home", "00", "Inicio", "Inicio",
@@ -530,6 +534,7 @@ class StreamerHub(QMainWindow):
             ("multichat", "01", "MultiChat", "MultiChat",
              "Une los chats de Kick, TikTok, Twitch y YouTube en un solo overlay para OBS.",
              [("Panel", self.multichat_ui.create_multichat_dash), ("Chat en vivo", self.multichat_ui.create_multichat_viewer),
+              ("Escribir y moderar", self.chat_mod_ui.create_page),
               ("Información", self.multichat_ui.create_multichat_info)], None),
             ("videoshare", "02", "VideoShare", "VideoShare",
              "Tus viewers comparten videos de YouTube y TikTok desde el chat.",
@@ -567,7 +572,8 @@ class StreamerHub(QMainWindow):
             ("community", "09", "Comunidad", "Comunidad",
              "Encuestas, predicciones, metas y rankings del chat, en pantalla.",
              [("Votaciones", self.community_ui.create_votes_page), ("Metas", self.community_ui.create_goals_page),
-              ("Ranking", self.community_ui.create_board_page), ("Pantalla", self.community_ui.create_display_page),
+              ("Ranking", self.community_ui.create_board_page), ("Resumen", self.summary_ui.create_page),
+              ("Pantalla", self.community_ui.create_display_page),
               ("Información", self.community_ui.create_info_page)], None),
             ("clipper", "10", "Clipper", "Clipper",
              "Corta los mejores momentos de directos y VODs de Kick, los edita para TikTok, Shorts o Reels "
