@@ -258,7 +258,8 @@ class TtsUI(QObject):
         add_tmpl_field("other", "Otros")
         alerts_panel.add(tmpl)
 
-        lay.addLayout(ui.columns([voices, voice_cfg, dictionary], [queue, rules_panel, alerts_panel]))
+        lay.addLayout(ui.columns([voices, self.hub.neural_voices_ui.create_panel(), voice_cfg, dictionary],
+                                 [queue, rules_panel, alerts_panel]))
         return body
 
     def create_tts_viewer(self):
@@ -289,7 +290,7 @@ class TtsUI(QObject):
             self.tts_voice_list.addItem(item)
         self.tts_voice_list.blockSignals(False)
         if not voices:
-            self.tts_voice_list.addItem("No se encontraron voces SAPI instaladas")
+            self.tts_voice_list.addItem("No se encontraron voces instaladas")
 
         self.cmb_tts_default_voice.blockSignals(True)
         self.cmb_tts_default_voice.clear()

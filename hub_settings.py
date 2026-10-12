@@ -263,6 +263,27 @@ DEFAULTS = {
         },
         "stats": {},               # acumulado de siempre: {ranking: {plataforma:usuario: {name, n}}}
     },
+    "points": {
+        "enabled": True,
+        "name": "puntos",
+        "per_message": 10,         # por chatear, una vez cada `cooldown` segundos
+        "cooldown": 60,
+        "follow": 50, "sub": 500, "gift": 300, "raid": 200, "prediction": 200,
+        "casino_cost": 0,          # lo que cuesta cada partida del casino (0 = gratis)
+        "casino_win": 100,
+        "command": "!puntos",
+        "give_command": "!dar",
+        "announce": True,          # contestar en el chat de Kick (si hay cuenta conectada)
+        "ignore": ["nightbot", "botrix", "streamelements", "fossabot", "kickbot"],
+    },
+    "giveaway": {
+        "keyword": "!sorteo",
+        "who": "all",              # all / subs
+        "sub_tickets": 2,          # chances de un sub
+        "cost": 0,                 # entrada en puntos
+        "alert": True,             # mostrar al ganador como alerta en OBS
+        "announce": True,          # avisar en el chat de Kick
+    },
     "clipper": {
         "folder": "",              # vacío = Videos\Streamer Hub\Clips
         "channels": [],            # canales de Kick vigilados: [{"slug", "quality"}]

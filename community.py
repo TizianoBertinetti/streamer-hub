@@ -85,6 +85,7 @@ class CommunityEngine(QObject):
     state_changed = Signal()
     log = Signal(str, bool)
     goal_reached = Signal(dict)
+    prediction_hit = Signal(str, str)   # plataforma, usuario que acertó
 
     def __init__(self, settings, parent=None, save=None, numbers_blocked=None):
         super().__init__(parent)
@@ -237,6 +238,7 @@ class CommunityEngine(QObject):
         for voter in hits:
             platform, _, user = voter.partition(":")
             self._bump("predictions", platform, user, 1)
+            self.prediction_hit.emit(platform, user)
         self.pred["hits"] = len(hits)
         self.log.emit(f"Predicción resuelta: «{self.pred['options'][winner]}», acertaron {len(hits)}.", True)
         self._emit_now()

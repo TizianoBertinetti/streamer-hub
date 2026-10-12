@@ -5,6 +5,7 @@ conecta sus señales. Cada herramienta dibuja sus pestañas en su propio `*_ui.p
 recibe esta ventana como `hub`); la base (servidor Node, Socket.IO, puertos) está en hub_server.py.
 """
 import sys
+import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import QColor, QDesktopServices
@@ -40,6 +41,7 @@ from deck_ui import WinHotKeyFilter, OBSWorker, DeckUI
 from emotes import EmoteLibrary, EmoteTracker
 from emotes_ui import EmotesUI
 from games_ui import GamesUI
+from giveaway import Giveaway
 from hub_server import (
     TOOLS,
     tool_url,
@@ -62,9 +64,12 @@ from kickplays import KickPlaysEngine
 from media import MediaWatcher, NowPlaying
 from multichat_ui import MultiChatUI
 from nowplaying_ui import NowPlayingUI
+from points import PointsEngine
+from rewards_ui import RewardsUI
 from settings_ui import SettingsUI
 from summary_ui import SummaryUI
 from tts import TtsEngine
+from tts_neural_ui import NeuralVoicesUI
 from tts_ui import TtsUI
 from ui_theme import JP, theme
 from videoshare import VideoShareManager
@@ -102,6 +107,7 @@ class StreamerHub(QMainWindow):
         self.multichat_ui = MultiChatUI(self)
         self.videoshare_ui = VideoShareUI(self)
         self.tts_ui = TtsUI(self)
+        self.neural_voices_ui = NeuralVoicesUI(self)
         self.settings_ui = SettingsUI(self)
         self.deck_ui = DeckUI(self)
         self.alerts_ui = AlertsUI(self)
@@ -160,6 +166,22 @@ class StreamerHub(QMainWindow):
         self.community = CommunityEngine(self.settings["community"], self, save=self.schedule_settings_save,
                                          numbers_blocked=lambda: self.chaos.phase == "voting")
         sio_signals.chat_received.connect(self.community.handle_chat)
+
+        # --- Puntos del canal y sorteos ---
+        pts = self.settings["points"]
+        self.points = PointsEngine(pts, parent=self,
+                                   say=lambda text: pts.get("announce", True) and self.say_in_chat(text))
+        sio_signals.chat_received.connect(self.points.handle_chat)
+        sio_signals.alert_received.connect(self.points.handle_alert)
+        self.community.prediction_hit.connect(
+            lambda platform, user: self.points.enabled and self.points.add(platform, user, pts.get("prediction", 0)))
+        self.casino.charge = lambda user, platform: self.points.spend(platform, user, pts.get("casino_cost", 0))
+        self.casino.won.connect(lambda user: self.points.add_by_name(user, pts.get("casino_win", 0)))
+        self.points.start_timer()
+        gcfg = self.settings["giveaway"]
+        self.giveaway = Giveaway(gcfg, self, charge=self.points.spend,
+                                 say=lambda text: gcfg.get("announce", True) and self.say_in_chat(text))
+        sio_signals.chat_received.connect(self.giveaway.handle_chat)
         sio_signals.alert_received.connect(self.community.handle_alert)
         self.community.state_changed.connect(
             lambda: self.emit_socket("community_state", self.community.overlay_state()))
@@ -271,6 +293,19 @@ class StreamerHub(QMainWindow):
         self.btn_update.setVisible(self._update_url.startswith("https://"))
         self.update_panel.show()
 
+    def say_in_chat(self, text):
+        """Escribe en el chat de Kick con la cuenta conectada en MultiChat → Escribir y moderar (si hay)."""
+        mod = getattr(self, "chat_mod_ui", None)
+        if mod is None or not mod.account.connected or not mod.broadcaster_id:
+            return
+
+        def job():
+            try:
+                mod.account.send(mod.broadcaster_id, text)
+            except Exception as e:  # noqa: BLE001 - un aviso que no sale no tiene que romper nada
+                hub_log.write(f"[Kick] No se pudo escribir en el chat: {e}")
+        threading.Thread(target=job, daemon=True, name="kick-say").start()
+
     def schedule_settings_save(self):
         self._settings_save_timer.start()
 
@@ -291,6 +326,7 @@ class StreamerHub(QMainWindow):
         self.clipper.shutdown()
         self.clipper_ui.shutdown()
         self.alert_sources_ui.sources.shutdown()
+        self.points.save()
         self.kickplays.release_all()
         self.chaos.stop()
         self.media_watcher.stop()
@@ -529,6 +565,7 @@ class StreamerHub(QMainWindow):
         self.clipper_ui = ClipperUI(self)
         self.chat_mod_ui = ChatModUI(self)
         self.alert_sources_ui = AlertSourcesUI(self)
+        self.rewards_ui = RewardsUI(self)
         self.summary_ui = SummaryUI(self)
 
         tools = [
@@ -577,7 +614,8 @@ class StreamerHub(QMainWindow):
             ("community", "09", "Comunidad", "Comunidad",
              "Encuestas, predicciones, metas y rankings del chat, en pantalla.",
              [("Votaciones", self.community_ui.create_votes_page), ("Metas", self.community_ui.create_goals_page),
-              ("Ranking", self.community_ui.create_board_page), ("Resumen", self.summary_ui.create_page),
+              ("Ranking", self.community_ui.create_board_page), ("Sorteos", self.rewards_ui.create_giveaway_page),
+              ("Puntos", self.rewards_ui.create_points_page), ("Resumen", self.summary_ui.create_page),
               ("Pantalla", self.community_ui.create_display_page),
               ("Información", self.community_ui.create_info_page)], None),
             ("clipper", "10", "Clipper", "Clipper",

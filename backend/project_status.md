@@ -175,7 +175,17 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   van en `%APPDATA%\Streamer Hub\alert_sources.json`. Probado con conexiones simuladas: falta una
   cuenta real de cada una.
 
+- Voces neuronales del TTS (12/10/2026): `tts_neural.py` + `tts_neural_ui.py`. Piper (opcional, se
+  instala desde la app) como un worker más del motor: las voces bajadas (a `%APPDATA%/Streamer Hub/voces`)
+  aparecen en la lista con las de Windows. Probado con la voz argentina.
+- Puntos y sorteos (12/10/2026): `points.py` (saldos en `points.json`, que entra en la copia; se ganan
+  por chatear, seguir, suscribirse, regalar, raids y predicciones; `!puntos` y `!dar`; el casino puede
+  cobrar y pagar en puntos) y `giveaway.py` (palabra clave, solo subs, más chances para subs, entrada en
+  puntos). Pantallas en `rewards_ui.py` (Comunidad → Sorteos y Puntos). Las respuestas en el chat salen
+  por `say_in_chat`, que usa la cuenta de Kick de «Escribir y moderar».
+
 ## 🐛 Pendiente / ideas
+- Puntos: un ranking de puntos en el overlay de Comunidad y apuestas con puntos en las predicciones.
 - Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).
 - Aviso de versión: publicar el JSON de la última versión en una dirección pública y cargar `UPDATE_URL`.
 - Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),

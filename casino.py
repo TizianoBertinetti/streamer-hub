@@ -109,6 +109,8 @@ class CasinoEngine(QObject):
     state_changed = Signal(dict)     # lo que se manda al overlay
     queue_changed = Signal(list)
     winners_changed = Signal()
+    won = Signal(str)                # usuario que ganó una partida
+    charge = None                    # función (usuario, plataforma) -> bool que cobra la partida en puntos
     log = Signal(str, bool)
 
     def __init__(self, settings: dict, parent=None, rng: random.Random | None = None, clock=time.monotonic,
@@ -202,6 +204,10 @@ class CasinoEngine(QObject):
         if len(self.queue) >= int(self.settings.get("max_queue", 5)) and not test:
             self._log(f"△ Mesa llena: no entró la partida de @{user}", False)
             return False
+        # Si jugar cuesta puntos, se cobra recién acá: cuando ya se sabe que la partida entra
+        if not test and self.charge is not None and not self.charge(user, platform):
+            self._log(f"△ @{user} no tiene puntos suficientes para jugar", False)
+            return False
         self._last_play[key] = self.clock()
         item = {"game": game, "user": user, "platform": platform, "key": key}
         if game == "roulette":
@@ -267,6 +273,7 @@ class CasinoEngine(QObject):
     def _win(self, user: str):
         self.wins[user] = self.wins.get(user, 0) + 1
         self.winners_changed.emit()
+        self.won.emit(user)
 
     def top_winners(self, n=8):
         return sorted(self.wins.items(), key=lambda kv: -kv[1])[:n]

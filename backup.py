@@ -22,7 +22,7 @@ import zipfile
 
 APP_ID = "streamer-hub"
 FORMAT_VERSION = 1
-FILES = ("hub_settings.json", "backend/config.json", "emotes_cache.json")
+FILES = ("hub_settings.json", "backend/config.json", "emotes_cache.json", "points.json")
 CUSTOM_DIR = "backend/public_alerts/custom"
 MANIFEST = "manifest.json"
 

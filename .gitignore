@@ -24,6 +24,10 @@ logs/
 hub_settings.json
 hub_settings.json.tmp
 
+# Puntos del canal de cada usuario
+points.json
+points.json.tmp
+
 # Emotes de 7TV descargados por la app (se regeneran solos)
 emotes_cache.json
 emotes_cache.json.tmp

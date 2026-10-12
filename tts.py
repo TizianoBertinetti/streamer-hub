@@ -31,14 +31,21 @@ REPEAT_RE = re.compile(r"(.)\1{3,}")
 SPACES_RE = re.compile(r"\s+")
 
 
+from tts_neural import PREFIX as NEURAL_PREFIX, NeuralWorker  # noqa: E402
+
+
 def default_command_for(voice_name):
     """'Microsoft Helena Desktop - Spanish (Spain)' -> '!helena'."""
+    if voice_name.startswith(NEURAL_PREFIX):
+        voice_name = voice_name[len(NEURAL_PREFIX):]
     words = [w for w in re.split(r"[\s\-_]+", voice_name) if w and w.lower() not in VENDOR_WORDS]
     first = re.sub(r"[^a-z0-9]", "", (words[0] if words else voice_name).lower())
     return f"!{first or 'voz'}"
 
 
 def short_voice_name(voice_name):
+    if voice_name.startswith(NEURAL_PREFIX):       # "Neural · Daniela (Argentina)" -> "Daniela (neuronal)"
+        return voice_name[len(NEURAL_PREFIX):].split(" (")[0] + " (neuronal)"
     words = [w for w in voice_name.split() if w.lower() not in VENDOR_WORDS]
     return words[0] if words else voice_name
 
@@ -222,6 +229,21 @@ class TtsEngine(QObject):
             worker.finished_job.connect(self._on_job_finished)
             worker.crashed.connect(lambda msg: self._log(f"⚠️ {msg}"))
             self.workers[arch] = worker
+        # Las voces neuronales (Piper) son un worker más: el resto del motor no las distingue
+        neural = NeuralWorker(self)
+        neural.voices_listed.connect(self._on_voices_listed)
+        neural.ready.connect(self._pump)
+        neural.finished_job.connect(self._on_job_finished)
+        self.workers["neural"] = neural
+
+    def forget_voice(self, name):
+        """Una voz dejó de existir (se borró una neuronal): sale de las listas."""
+        if self.voices.pop(name, None) is None:
+            return
+        if self.settings.get("default_voice") == name:
+            self.settings["default_voice"] = next(iter(self.voices), "")
+        self.voices_changed.emit(self.voice_list())
+        self.settings_updated.emit()
 
     def start(self):
         for worker in self.workers.values():
@@ -243,7 +265,7 @@ class TtsEngine(QObject):
                 self.settings["voices"][name] = {
                     "enabled": True, "command": default_command_for(name), "volume": 100, "rate": 0,
                 }
-        if arch == "64" or not self.outputs:
+        if arch == "64" or (arch != "neural" and not self.outputs):
             self.outputs = outputs
             self.outputs_changed.emit(outputs)
 
