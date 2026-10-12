@@ -34,7 +34,7 @@ class SettingsUI(QObject):
     def create_settings_page(self):
         body, lay = ui.page_body()
 
-        profile = ui.Panel("Perfil de Kick", "プロフィール")
+        profile = ui.Panel("Perfil de Kick")
         profile.add(ui.label("Tu usuario de Kick: se usa para la foto y el nombre de la barra lateral.", "muted",
                              wrap=True))
         self.input_userid = QLineEdit()
@@ -49,11 +49,11 @@ class SettingsUI(QObject):
         self.lbl_status = ui.status_text()
         profile.add(self.lbl_status)
 
-        appearance = ui.Panel("Apariencia", "外観")
+        appearance = ui.Panel("Apariencia")
         appearance.add(ui.label("Claro: papel y tinta. Oscuro: laca negra y bermellón.", "muted", wrap=True))
         appearance.add(ui.inline(ui.field_label("Tema"), self.hub.theme_selector()))
 
-        backup = ui.Panel("Copia de seguridad", "バックアップ")
+        backup = ui.Panel("Copia de seguridad")
         backup.add(ui.label("Guarda en un .zip tus ajustes de todas las herramientas, los usuarios de cada "
                             "plataforma, los emotes de 7TV y los sonidos e imágenes propios de las alertas. "
                             "Sirve para no perderlos o para pasarlos a otra PC.", "muted", wrap=True))
@@ -112,7 +112,7 @@ class SettingsUI(QObject):
 
     def create_ports_window(self):
         """Un puerto por herramienta con fuente de navegador (las de backend/tools.json)."""
-        panel = ui.Panel("Puertos locales", "ローカルポート")
+        panel = ui.Panel("Puertos locales")
         panel.add(ui.label("Cada herramienta usa su propio puerto local. Si cambiás uno, "
                            "actualizá también el link de esa fuente en OBS.", "muted", wrap=True))
 

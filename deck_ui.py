@@ -228,7 +228,7 @@ class KeyCaptureDialog(QDialog):
         self.captured_key: Optional[str] = None
 
         layout = _dialog_layout(self)
-        layout.addWidget(ui.dialog_header("Capturar hotkey", "キー入力"))
+        layout.addWidget(ui.dialog_header("Capturar hotkey"))
         lbl_info = ui.label("Presioná la tecla o la combinación que querés usar (ej.: F10, Ctrl+Alt+1).",
                             "muted", wrap=True)
         layout.addWidget(lbl_info)
@@ -333,7 +333,7 @@ class DeckButtonDialog(QDialog):
 
     def _build_ui(self):
         layout = _dialog_layout(self)
-        layout.addWidget(ui.dialog_header(f"Configurar botón #{self.button_data.get('id', 0) + 1}", "ボタン設定"))
+        layout.addWidget(ui.dialog_header(f"Configurar botón #{self.button_data.get('id', 0) + 1}"))
 
         form = ui.FormGrid()
         # 1. Etiqueta / Nombre
@@ -553,7 +553,7 @@ class EventRuleDialog(QDialog):
 
     def _build_ui(self):
         layout = _dialog_layout(self)
-        layout.addWidget(ui.dialog_header("Regla por evento", "自動化ルール"))
+        layout.addWidget(ui.dialog_header("Regla por evento"))
         grid = ui.FormGrid()
 
         # Nombre
@@ -985,7 +985,7 @@ class DeckUI(QObject):
         top_bar.addWidget(cb_sound)
         lay.addLayout(top_bar)
 
-        keys = ui.Panel("Botonera", "操作盤")
+        keys = ui.Panel("Botonera")
         grid_host = QWidget()
         grid_layout = QGridLayout(grid_host)
         grid_layout.setContentsMargins(0, 0, 0, 0)
@@ -1014,7 +1014,7 @@ class DeckUI(QObject):
 
         self.list_deck_log = ui.log_list()
         self.list_deck_log.setMinimumHeight(130)
-        log_panel = ui.Panel("Registro de acciones", "実行履歴", grow=True, actions=[
+        log_panel = ui.Panel("Registro de acciones", grow=True, actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_deck_log.clear),
         ])
         log_panel.add(self.list_deck_log, 1)
@@ -1025,7 +1025,7 @@ class DeckUI(QObject):
     def create_deck_obs_dash(self):
         body, lay = ui.page_body()
 
-        conn = ui.Panel("Conexión WebSocket", "接続設定")
+        conn = ui.Panel("Conexión WebSocket")
         form = ui.FormGrid()
         inp_host = QLineEdit(self.hub.settings.get("obs_host", "localhost"))
         form.add_row("Host", inp_host)
@@ -1062,14 +1062,14 @@ class DeckUI(QObject):
         conn.add(ui.note("Habilitá el WebSocket en OBS: Herramientas → Ajustes del servidor WebSocket "
                          "(puerto predeterminado 4455, OBS 28 o posterior)."))
 
-        scenes = ui.Panel("Escenas", "シーン")
+        scenes = ui.Panel("Escenas")
         self.list_obs_scenes = QListWidget()
         self.list_obs_scenes.setMinimumHeight(150)
         for s in getattr(self, "known_scenes", []):
             self.list_obs_scenes.addItem(s)
         scenes.add(self.list_obs_scenes)
 
-        inputs = ui.Panel("Fuentes de audio", "音声ソース")
+        inputs = ui.Panel("Fuentes de audio")
         self.list_obs_inputs = QListWidget()
         self.list_obs_inputs.setMinimumHeight(150)
         for i in getattr(self, "known_inputs", []):
@@ -1109,7 +1109,7 @@ class DeckUI(QObject):
 
         self.lbl_rules_empty = ui.empty_state("Todavía no hay reglas. Creá una con «Nueva regla»: por ejemplo, "
                                               "cambiar de escena cuando llega una raid.")
-        panel = ui.Panel("Reglas", "自動化ルール", grow=True)
+        panel = ui.Panel("Reglas", grow=True)
         panel.add(self.lbl_rules_empty)
         panel.add(self.tbl_deck_rules, 1)
         lay.addWidget(panel, 1)

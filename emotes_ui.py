@@ -77,7 +77,7 @@ class EmotesUI:
         body, lay = ui.page_body()
 
         # Estado general
-        general = ui.Panel("Efectos en pantalla", "演出")
+        general = ui.Panel("Efectos en pantalla")
         form = ui.FormGrid()
         self.cb_enabled = QCheckBox("Mostrar combos y lluvia de emotes en OBS")
         self.cb_enabled.setChecked(bool(cfg.get("enabled", True)))
@@ -107,7 +107,7 @@ class EmotesUI:
         general.add(self.lbl_test)
 
         # Combos
-        combo = ui.Panel("Combos", "コンボ")
+        combo = ui.Panel("Combos")
         form = ui.FormGrid()
         form.add_full(self._check("Mostrar combos", "combo_enabled"))
         form.add_row("Aparece desde", self._spin("combo_min", 2, 100, " usuarios"))
@@ -125,7 +125,7 @@ class EmotesUI:
                           "en pantalla se ve el emote con la cuenta (×12)."))
 
         # Lluvia
-        rain = ui.Panel("Lluvia de emotes", "エモートの雨")
+        rain = ui.Panel("Lluvia de emotes")
         form = ui.FormGrid()
         form.add_full(self._check("Hacer llover un emote cuando se usa mucho", "rain_enabled"))
         form.add_row("Cuando lo usan", self._spin("rain_threshold", 2, 200, " usuarios"))
@@ -138,7 +138,7 @@ class EmotesUI:
         rain.add(form)
 
         # Link para OBS
-        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("emotes"))
         obs.add(ui.note("Fuente de navegador de pantalla completa (1920×1080), arriba de todo."))
 
@@ -147,14 +147,14 @@ class EmotesUI:
         self.list_top.setIconSize(QSize(28, 28))
         self.list_top.setMinimumHeight(170)
         self.list_top.setSelectionMode(QAbstractItemView.NoSelection)
-        top = ui.Panel("Más usados", "人気", actions=[
+        top = ui.Panel("Más usados", actions=[
             ui.button("Reiniciar", "ghost", "small", on_click=self.tracker.reset_stats),
         ])
         top.add(self.list_top)
         top.add(ui.note("Cuenta desde que se abrió la app."))
 
         self.list_log = ui.log_list(130)
-        log = ui.Panel("Actividad", "履歴", actions=[
+        log = ui.Panel("Actividad", actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
         ])
         log.add(self.list_log)
@@ -207,7 +207,7 @@ class EmotesUI:
     def create_library_page(self):
         body, lay = ui.page_body()
 
-        add = ui.Panel("Cargar desde 7TV", "7TVから追加", actions=[
+        add = ui.Panel("Cargar desde 7TV", actions=[
             ui.button("Actualizar todo", "ghost", "small", on_click=self.library.refresh),
         ])
         self.inp_link = QLineEdit()
@@ -225,7 +225,7 @@ class EmotesUI:
                                              self.library.refresh()))
         add.add(cb_global)
 
-        sources = ui.Panel("Fuentes", "読み込み元")
+        sources = ui.Panel("Fuentes")
         self.tbl_sources = QTableWidget(0, 5)
         self.tbl_sources.setHorizontalHeaderLabels(["Usar", "Tipo", "Nombre", "Emotes", ""])
         self.tbl_sources.verticalHeader().setVisible(False)
@@ -239,7 +239,7 @@ class EmotesUI:
         sources.add(self.tbl_sources)
         sources.add(ui.note("Si dos fuentes tienen un emote con el mismo nombre, gana la de más abajo."))
 
-        grid = ui.Panel("Biblioteca", "ライブラリ")
+        grid = ui.Panel("Biblioteca")
         self.inp_search = QLineEdit()
         self.inp_search.setPlaceholderText("Buscar emote…")
         self.inp_search.textChanged.connect(self._fill_grid)
@@ -385,14 +385,14 @@ class EmotesUI:
     def create_info_page(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Cómo se usa", "使い方")
+        doc.heading("Cómo se usa")
         doc.steps([
             "En **Emotes 7TV**, pegá el link de tu set de emotes (o de tu usuario de 7TV) y tocá *Agregar*. "
             "Podés sumar varios links y apagar los que no uses.",
             "Esos emotes se ven en el **MultiChat** y cuentan para los efectos.",
             "En OBS: agregá una *Fuente de navegador* de pantalla completa con el link del **Panel**.",
         ])
-        doc.heading("Efectos", "演出")
+        doc.heading("Efectos")
         doc.bullets([
             "**Combo**: cuando varios usuarios mandan el mismo emote seguido, aparece el emote con la "
             "cuenta. Se corta cuando pasan unos segundos sin que nadie lo use.",

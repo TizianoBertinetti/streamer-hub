@@ -84,7 +84,7 @@ class GamesUI:
         body, lay = ui.page_body()
 
         # Ronda actual
-        rnd = ui.Panel("Ronda actual", "投票")
+        rnd = ui.Panel("Ronda actual")
         top = QHBoxLayout()
         top.setSpacing(12)
         self.lbl_phase = ui.caption("Detenido")
@@ -138,12 +138,12 @@ class GamesUI:
         # Historial
         self.list_chaos_log = ui.log_list()
         self.list_chaos_log.setMinimumHeight(160)
-        hist = ui.Panel("Historial", "履歴", grow=True, actions=[
+        hist = ui.Panel("Historial", grow=True, actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_chaos_log.clear)])
         hist.add(self.list_chaos_log, 1)
 
         # Conexión con el juego
-        conn = ui.Panel("Conexión con el juego", "接続")
+        conn = ui.Panel("Conexión con el juego")
         row = QHBoxLayout()
         row.addWidget(ui.field_label("Juego"))
         row.addWidget(self.hub.status_badge("chaos.game"))
@@ -155,7 +155,7 @@ class GamesUI:
                          "mismo puerto."))
 
         # Configuración
-        conf = ui.Panel("Configuración", "設定")
+        conf = ui.Panel("Configuración")
         form = ui.FormGrid()
         form.add_row("Puerto del mod", self._spin(cfg, "port", 1025, 65535, ""))
         form.add_row("Votación", self._spin(cfg, "interval", 10, 600, " s"))
@@ -308,7 +308,7 @@ class GamesUI:
         ov = cfg.setdefault("overlay", {})
         body, lay = ui.page_body()
 
-        look = ui.Panel("Overlay para OBS", "表示")
+        look = ui.Panel("Overlay para OBS")
         look.add(self.hub.obs_link("chaos"))
         form = ui.FormGrid()
         seg_style = ui.Segmented([("lacquer", "Laca"), ("paper", "Papel")], ov.get("style", "lacquer"))
@@ -338,7 +338,7 @@ class GamesUI:
         look.add(ui.button_row(ui.button("Probar con una ronda de ejemplo", on_click=self._overlay_demo,
                                          tooltip="Manda una votación y un efecto de mentira al overlay")))
 
-        game = ui.Panel("En el juego", "ゲーム画面")
+        game = ui.Panel("En el juego")
         cb_game = QCheckBox("Mostrar la votación en el juego")
         cb_game.setChecked(self.chaos.game_voting)
         cb_game.toggled.connect(lambda v: (self.chaos.set_game_voting(v), self._save()))
@@ -347,7 +347,7 @@ class GamesUI:
                          "el juego aparece «?%» hasta que cierra la votación. La lista de efectos activos "
                          "la dibuja siempre el mod."))
 
-        modcfg = ui.Panel("Archivo del mod", "設定ファイル")
+        modcfg = ui.Panel("Archivo del mod")
         self.inp_mod_path = QLineEdit(cfg.get("mod_config_path", ""))
         self.inp_mod_path.setPlaceholderText("TrilogyChaosMod.SA.toml (carpeta del GTA SA)")
         self.inp_mod_path.setReadOnly(True)
@@ -433,7 +433,7 @@ class GamesUI:
         cfg = self.chaos.settings
         body, lay = ui.page_body()
 
-        dur = ui.Panel("Duración por gravedad", "重さ")
+        dur = ui.Panel("Duración por gravedad")
         form = ui.FormGrid()
         secs = cfg.setdefault("severity_seconds", {})
         hints = {"suave": "Visuales y graciosos: peatones girando, autos chiquitos, letras raras.",
@@ -449,7 +449,7 @@ class GamesUI:
         dur.add(ui.note("La gravedad de cada efecto se cambia en la pestaña Efectos. Los efectos "
                         "instantáneos (muerte, teletransportes, dinero) no usan la duración."))
 
-        vote = ui.Panel("Votación", "投票")
+        vote = ui.Panel("Votación")
         form = ui.FormGrid()
         cmb_mode = QComboBox()
         cmb_mode.addItem("Gana el más votado", "most")
@@ -467,7 +467,7 @@ class GamesUI:
         vote.add(ui.note("La frecuencia de cada efecto (común, raro, muy raro) también se cambia en Efectos: "
                          "un efecto común sale unas 10 veces más que uno muy raro."))
 
-        meta = ui.Panel("Metaefectos", "メタ")
+        meta = ui.Panel("Metaefectos")
         form = ui.FormGrid()
         form.add_row("Aparecen en", self._spin(cfg, "meta_chance", 0, 100, " % de las rondas"))
         meta.add(form)
@@ -482,7 +482,7 @@ class GamesUI:
                          "votación siguiente. Solo funcionan cuando la app cuenta los votos."))
 
         ev_cfg = cfg.setdefault("events", {})
-        events = ui.Panel("Eventos del stream", "イベント")
+        events = ui.Panel("Eventos del stream")
         cb_on = QCheckBox("Subs, donaciones y raids lanzan caos")
         cb_on.setChecked(bool(ev_cfg.get("enabled", True)))
         events.add(cb_on)
@@ -631,7 +631,7 @@ class GamesUI:
         self.lbl_fx_count = ui.label("", "muted")
         self.btn_fx_fire = ui.button("Lanzar el elegido ahora", "primary", on_click=self._fire_selected,
                                      tooltip="Manda el efecto al juego sin votación")
-        panel = ui.Panel("Efectos del Chaos Mod", "効果一覧", grow=True, actions=[self.lbl_fx_count])
+        panel = ui.Panel("Efectos del Chaos Mod", grow=True, actions=[self.lbl_fx_count])
         panel.add(self.tbl_fx, 1)
         panel.add(editor)
         panel.add(ui.note("Tildá los efectos que pueden salir en las votaciones. La gravedad define cuánto "
@@ -746,7 +746,7 @@ class GamesUI:
         cfg = self.kp.settings
         body, lay = ui.page_body()
 
-        state = ui.Panel("Estado", "状態")
+        state = ui.Panel("Estado")
         self.cb_kp_enabled = QCheckBox("Kick Plays activo: el chat manda teclas al juego")
         self.cb_kp_enabled.setChecked(self.kp.enabled)
         self.cb_kp_enabled.toggled.connect(self._kp_toggle)
@@ -769,7 +769,7 @@ class GamesUI:
         state.add(ui.note("Por seguridad, las teclas solo se mandan si la ventana activa es la del juego: "
                           "si estás en OBS o en el chat, no se escribe nada."))
 
-        rules = ui.Panel("Reglas", "ルール")
+        rules = ui.Panel("Reglas")
         rform = ui.FormGrid()
         inp_prefix = QLineEdit(cfg.get("prefix", ""))
         inp_prefix.setPlaceholderText("vacío = el comando solo, ej.: arriba")
@@ -781,11 +781,11 @@ class GamesUI:
         rform.add_row("Plataformas", self._platform_checks(cfg))
         rules.add(rform)
 
-        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("kickplays"))
         obs.add(ui.note("Fuente de navegador con los comandos en pantalla (sugerido 400×600)."))
 
-        cmds = ui.Panel("Comandos", "コマンド")
+        cmds = ui.Panel("Comandos")
         prow = QHBoxLayout()
         self.cmb_kp_preset = QComboBox()
         for name in PRESETS:
@@ -812,7 +812,7 @@ class GamesUI:
         cmds.add(ui.note("Teclas: letras, números, SPACE, ENTER, SHIFT, CTRL, ALT, UP/DOWN/LEFT/RIGHT, F1–F12, "
                          "NUM0–NUM9. Varias juntas con +, ej.: W+SPACE."))
 
-        live = ui.Panel("En vivo", "実況", grow=True)
+        live = ui.Panel("En vivo", grow=True)
         self.kp_now = ui.NowPlaying("Último comando", "Último comando", "Todavía no hubo comandos")
         live.add(self.kp_now)
         self.lbl_kp_votes = ui.label("", "muted", wrap=True)
@@ -980,7 +980,7 @@ class GamesUI:
     def create_info_page(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Chaos Mod · GTA San Andreas", "カオス")
+        doc.heading("Chaos Mod · GTA San Andreas")
         doc.paragraph("La app reemplaza a la KickChaosGUI: el mod del juego se conecta a la app y el chat "
                       "vota cada ronda entre tres efectos.")
         doc.steps([
@@ -995,7 +995,7 @@ class GamesUI:
             "En **Efectos** elegís cuáles pueden salir, su gravedad y su frecuencia, y podés lanzar uno a mano.",
         ])
         doc.note("El canje de fuego rápido (por defecto «Rapid Fire») dispara 15 segundos de efectos al azar.")
-        doc.heading("Reglas", "規則")
+        doc.heading("Reglas")
         doc.bullets([
             "**Gravedad:** cada efecto es suave, normal, fuerte o extremo, y dura según eso (por defecto "
             "60, 45, 30 y 20 segundos). Unos peatones girando duran un minuto; que todos ataquen a CJ, "
@@ -1007,7 +1007,7 @@ class GamesUI:
             "**Eventos del stream:** un sub, una donación o un raid pueden lanzar un efecto (suave, al azar "
             "o heavy) o el fuego rápido, con un mínimo por tipo.",
         ])
-        doc.heading("Kick Plays", "チャットで操作")
+        doc.heading("Kick Plays")
         doc.paragraph("El chat juega: cada comando del chat aprieta teclas en el juego, como Twitch Plays.")
         doc.bullets([
             "**Anarquía:** se ejecuta cada comando que llega, con un máximo por segundo y cooldown por usuario.",
@@ -1020,9 +1020,9 @@ class GamesUI:
         ])
         doc.note("Algunos juegos que corren como administrador no aceptan teclas de programas comunes: "
                  "en ese caso abrí la app como administrador.")
-        doc.heading("Casino", "カジノ")
+        doc.heading("Casino")
         doc.bullets([
-            "`!slots`: tragamonedas. Tres iguales gana; tres 七 es el premio mayor.",
+            "`!slots`: tragamonedas. Tres iguales gana; tres 7 es el premio mayor.",
             "`!ruleta rojo` (negro, par, impar, verde o un número): abre una ronda; durante unos segundos "
             "se suman todos los que apuesten y después gira una vez para todos.",
             "`!bj`: una mano de blackjack contra la banca. Solo el que la empezó juega con `!pedir` y "

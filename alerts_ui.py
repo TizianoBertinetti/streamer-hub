@@ -37,25 +37,25 @@ IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 # Tipo -> (nombre, sello y color por defecto). Mismos valores que backend/public_alerts/script.js
 TYPES = [
-    ("follow", "Follow", "縁", "ai"),
-    ("sub", "Suscripción", "祝", "shu"),
-    ("resub", "Resub", "継", "beni"),
-    ("gift", "Regalo", "贈", "kin"),
-    ("bits", "Bits", "銭", "tokiwa"),
-    ("donation", "Donación (Super Chat)", "投", "murasaki"),
-    ("raid", "Raid", "援", "shu"),
-    ("other", "Otros / canjes", "報", "sumi"),
+    ("follow", "Follow", "F", "ai"),
+    ("sub", "Suscripción", "S", "shu"),
+    ("resub", "Resub", "R", "beni"),
+    ("gift", "Regalo", "G", "kin"),
+    ("bits", "Bits", "B", "tokiwa"),
+    ("donation", "Donación (Super Chat)", "D", "murasaki"),
+    ("raid", "Raid", "A", "shu"),
+    ("other", "Otros / canjes", "i", "sumi"),
 ]
 TYPE_NAMES = {k: n for k, n, _, _ in TYPES}
 # Colores tradicionales del overlay (son datos de la tarjeta de OBS, no de la interfaz)
 COLORS = [
-    ("shu", "Bermellón · 朱", "#C8402B"),
-    ("beni", "Carmín · 紅", "#9E311E"),
-    ("ai", "Índigo · 藍", "#2D4C74"),
-    ("tokiwa", "Verde pino · 常磐", "#2E6B45"),
-    ("kin", "Oro · 金", "#A8741A"),
-    ("murasaki", "Violeta · 紫", "#5E4A86"),
-    ("sumi", "Tinta · 墨", "#23211D"),
+    ("shu", "Bermellón", "#C8402B"),
+    ("beni", "Carmín", "#9E311E"),
+    ("ai", "Índigo", "#2D4C74"),
+    ("tokiwa", "Verde pino", "#2E6B45"),
+    ("kin", "Oro", "#A8741A"),
+    ("murasaki", "Violeta", "#5E4A86"),
+    ("sumi", "Tinta", "#23211D"),
 ]
 WITH_MIN = {"gift": "regalos", "bits": "bits", "donation": ""}   # unidad del mínimo
 EXAMPLES = {
@@ -145,7 +145,7 @@ class AlertsUI(QObject):
         body, lay = ui.page_body()
 
         # Tarjeta (para todas las alertas)
-        card = ui.Panel("Tarjeta", "札")
+        card = ui.Panel("Tarjeta")
         form = ui.FormGrid()
         style = ui.Segmented([("washi", "Papel"), ("urushi", "Laca")], cfg.get("style", "washi"))
         style.changed.connect(lambda v: self.save("style", v))
@@ -188,7 +188,7 @@ class AlertsUI(QObject):
         self._refresh_general_sound()
 
         # Por tipo
-        per = ui.Panel("Cada tipo de evento", "種類ごと")
+        per = ui.Panel("Cada tipo de evento")
         self.list_types = QListWidget()
         self.list_types.setFixedWidth(190)
         self.list_types.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -254,7 +254,7 @@ class AlertsUI(QObject):
         per.add(row)
 
         # Vista previa en vivo
-        preview = ui.Panel("Vista previa", "プレビュー", grow=True)
+        preview = ui.Panel("Vista previa", grow=True)
         self.view = self.hub.make_preview_view(autoplay=True)
         self.view.setMinimumHeight(420)
         self.hub.register_preview(self.view, "alerts")
@@ -396,17 +396,17 @@ class AlertsUI(QObject):
     def create_alerts_info(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Qué es", "概要")
+        doc.heading("Qué es")
         doc.paragraph("Una fuente de navegador animada para OBS que muestra en pantalla los eventos en vivo "
                       "de Twitch, TikTok, Kick y YouTube.")
-        doc.heading("Cómo se usa en OBS", "使い方")
+        doc.heading("Cómo se usa en OBS")
         doc.steps([
             "Agregá una *Fuente de navegador* en tu escena de OBS.",
             "Pegá el link que aparece en el **Panel** de Alertas.",
             "Resolución recomendada: **1920×1080** (o el tamaño de tu lienzo).",
             "Tildá *Controlar audio a través de OBS* para escuchar los efectos de sonido.",
         ])
-        doc.heading("Características", "特長")
+        doc.heading("Características")
         doc.bullets([
             "**Cola:** las alertas salen de a una, sin superponerse en pantalla.",
             "**Por tipo** (follow, sub, resub, regalo, bits, donación, raid y otros): mostrar u ocultar, "
@@ -416,7 +416,7 @@ class AlertsUI(QObject):
             "**Regalos masivos de Twitch:** sale una sola alerta con el total, no una por sub.",
             "**Sincronización:** los cambios de la app llegan a OBS al instante, sin recargar.",
         ])
-        doc.heading("Mensajes propios", "メッセージ")
+        doc.heading("Mensajes propios")
         doc.paragraph("En **Personalización** podés escribir el mensaje de cada tipo con variables: "
                       "`{user}` (quién), `{amount}` (cantidad o monto), `{platform}` y `{message}` "
                       "(lo que escribió). Los sonidos e imágenes que elijas se copian a la carpeta del "
@@ -442,7 +442,7 @@ class AlertsUI(QObject):
                 sio.emit('update_alerts_config', cfg)
 
         # 1. Configuración general
-        general = ui.Panel("Configuración general", "基本設定")
+        general = ui.Panel("Configuración general")
         form = ui.FormGrid()
 
         self.cb_alerts_enabled = QCheckBox("Overlay de alertas habilitado")
@@ -480,7 +480,7 @@ class AlertsUI(QObject):
         general.add(ui.note("Qué tipos se muestran, sus mínimos, sonidos e imágenes: pestaña Personalización."))
 
         # 3. Plataformas
-        plats = ui.Panel("Plataformas", "配信先")
+        plats = ui.Panel("Plataformas")
         plat_checks = []
         for pkey, pname in (("twitch", "Twitch"), ("tiktok", "TikTok"), ("kick", "Kick"), ("youtube", "YouTube")):
             cb = QCheckBox(pname)
@@ -490,12 +490,12 @@ class AlertsUI(QObject):
         plats.add(ui.inline(*plat_checks, spacing=18))
 
         # 4. Link para OBS
-        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("alerts"))
         obs.add(ui.note("Fuente de navegador en OBS (1920×1080)."))
 
         # Columna derecha: probar alerta y actividad
-        test = ui.Panel("Probar alerta", "テスト送信")
+        test = ui.Panel("Probar alerta")
         test_form = ui.FormGrid()
         self.cmb_test_type = QComboBox()
         self.cmb_test_type.addItem("Suscripción", "sub")
@@ -532,7 +532,7 @@ class AlertsUI(QObject):
 
         self.list_alerts_log = ui.log_list()
         self.list_alerts_log.setMinimumHeight(220)
-        activity = ui.Panel("Actividad", "通知履歴", grow=True, actions=[
+        activity = ui.Panel("Actividad", grow=True, actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_alerts_log.clear),
         ])
         activity.add(self.list_alerts_log, 1)

@@ -48,7 +48,7 @@ class CommunityUI:
         body, lay = ui.page_body()
 
         # Encuesta
-        poll = ui.Panel("Encuesta", "投票")
+        poll = ui.Panel("Encuesta")
         self.poll_status = ui.NowPlaying("Sin encuesta", "Encuesta", "No hay ninguna abierta")
         poll.add(self.poll_status)
         self.inp_poll_q = QLineEdit()
@@ -76,7 +76,7 @@ class CommunityUI:
                          "«!encuesta ¿Qué jugamos? | Opción A | Opción B»."))
 
         # Predicción
-        pred = ui.Panel("Predicción", "予想")
+        pred = ui.Panel("Predicción")
         self.pred_status = ui.NowPlaying("Sin predicción", "Predicción", "No hay ninguna abierta")
         pred.add(self.pred_status)
         self.inp_pred_q = QLineEdit()
@@ -113,7 +113,7 @@ class CommunityUI:
 
         # Actividad
         self.list_log = ui.log_list(150)
-        log = ui.Panel("Actividad", "履歴", actions=[
+        log = ui.Panel("Actividad", actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
         ])
         log.add(self.list_log)
@@ -191,7 +191,7 @@ class CommunityUI:
     def create_goals_page(self):
         body, lay = ui.page_body()
 
-        new = ui.Panel("Nueva meta", "目標")
+        new = ui.Panel("Nueva meta")
         self.inp_goal_label = QLineEdit()
         self.inp_goal_label.setPlaceholderText("Ej.: 500 seguidores")
         self.cmb_goal_kind = QComboBox()
@@ -215,7 +215,7 @@ class CommunityUI:
         self.list_goals.setMinimumHeight(190)
         self.list_goals.setSelectionMode(QAbstractItemView.SingleSelection)
         self.list_goals.currentRowChanged.connect(lambda _: self._sync_goal_buttons())
-        goals = ui.Panel("Metas activas", "進行中")
+        goals = ui.Panel("Metas activas")
         goals.add(self.list_goals)
         self.btn_goal_buttons = [
             ui.button("+1", size="small", on_click=lambda: self._bump_goal(1)),
@@ -279,7 +279,7 @@ class CommunityUI:
             self.list_goals.item(0).setFlags(Qt.NoItemFlags)
         for g in self.community.goals:
             pct = round(100 * g["current"] / g["target"]) if g["target"] else 0
-            mark = "○" if g.get("done") else "　"
+            mark = "○" if g.get("done") else " "
             item = QListWidgetItem(f"{mark} {g['label']}  —  {g['current']} / {g['target']}  ({pct}%)  ·  "
                                    f"{GOAL_KIND_NAMES.get(g['kind'], g['kind'])}")
             item.setData(Qt.UserRole, g["id"])
@@ -296,7 +296,7 @@ class CommunityUI:
         body, lay = ui.page_body()
         lb = self.cfg["leaderboard"]
 
-        show = ui.Panel("Qué se muestra", "表示")
+        show = ui.Panel("Qué se muestra")
         form = ui.FormGrid()
         checks = []
         for key, name, _unit in BOARDS:
@@ -334,7 +334,7 @@ class CommunityUI:
         for key, name, _unit in BOARDS:
             self.cmb_board.addItem(name, key)
         self.cmb_board.currentIndexChanged.connect(self._refresh_board)
-        now = ui.Panel("Puestos ahora", "現在")
+        now = ui.Panel("Puestos ahora")
         now.add(self.cmb_board)
         now.add(self.list_board)
         self.lbl_board = ui.status_text()
@@ -389,7 +389,7 @@ class CommunityUI:
         body, lay = ui.page_body()
         cfg = self.cfg
 
-        general = ui.Panel("General", "全般")
+        general = ui.Panel("General")
         form = ui.FormGrid()
         self.cb_enabled = QCheckBox("Comunidad activa (cuenta chat, votos y eventos)")
         self.cb_enabled.setChecked(bool(cfg.get("enabled", True)))
@@ -408,7 +408,7 @@ class CommunityUI:
         form.add_row("Estilo", seg)
         general.add(form)
 
-        sources = ui.Panel("Fuentes para OBS", "表示")
+        sources = ui.Panel("Fuentes para OBS")
         sources.add(ui.note("Cada una es una fuente de navegador de pantalla completa (1920×1080)."))
         for path, name in PAGES:
             sources.add(ui.label(name, "muted"))
@@ -424,7 +424,7 @@ class CommunityUI:
         self.view.setMinimumHeight(300)
         self.preview_entry = self.hub.register_preview(self.view, "community", PAGES[0][0])
         self.cmb_preview.currentIndexChanged.connect(self._change_preview)
-        preview = ui.Panel("Vista previa", "試写")
+        preview = ui.Panel("Vista previa")
         preview.add(self.cmb_preview)
         preview.add(self.hub.preview_frame(self.view))
         self.lbl_demo = ui.status_text()
@@ -464,7 +464,7 @@ class CommunityUI:
     def create_info_page(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Comunidad", "コミュニティ")
+        doc.heading("Comunidad")
         doc.paragraph("Encuestas, predicciones, metas y rankings con los datos del chat y de las alertas, "
                       "para mostrar en OBS.")
         doc.steps([
@@ -475,7 +475,7 @@ class CommunityUI:
             "En **Metas** creá barras que avanzan solas con follows, subs, regalos, donaciones o bits.",
             "En **Ranking** elegí qué se muestra: los que más chatean, regalan subs, donan o aciertan.",
         ])
-        doc.heading("Desde el chat", "チャット")
+        doc.heading("Desde el chat")
         doc.bullets([
             "`!encuesta ¿Pregunta? | Opción A | Opción B` abre una encuesta (solo mods).",
             "`!encuesta cerrar` y `!encuesta cancelar` la terminan.",

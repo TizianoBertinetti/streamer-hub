@@ -112,8 +112,8 @@ DEFAULTS = {
         # Por tipo de evento. Tipos: follow, sub, resub, gift, bits, donation, raid, other
         "texts": {},            # mensaje propio ({user} {amount} {platform} {message}); vacío = el del evento
         "seals": {              # carácter del sello (hanko)
-            "follow": "縁", "sub": "祝", "resub": "継", "gift": "贈", "bits": "銭", "donation": "投",
-            "raid": "援", "other": "報",
+            "follow": "F", "sub": "S", "resub": "R", "gift": "G", "bits": "B", "donation": "D",
+            "raid": "A", "other": "i",
         },
         "colors": {},           # color de la franja y el sello (shu, beni, ai, tokiwa, kin, murasaki, sumi)
         "sounds": {},           # "" = el general, "none" = sin sonido, "custom/archivo" = propio
@@ -288,12 +288,16 @@ DEFAULTS = {
             "chaos": False,        # cada efecto del Chaos Mod
             "delete_replay": True,
         },
-        "regions": {},             # fuente -> {"cam": [x, y, w, h], "game": [...]} (fracciones del cuadro)
+        "regions": {},             # fuente -> {"cam": [x, y, w, h], "game": [...], "crop": [...]} (fracciones del cuadro)
         "editor": {
             "layout": "cam_top",
             "subs": True,
             "style": "karaoke",
             "upper": False,
+            "sub_size": 100,       # tamaño de los subtítulos y del título, en % de lo normal
+            "title_size": 100,
+            "sub_pos": None,       # altura de los subtítulos: % del alto desde abajo (None = lo normal del formato)
+            "title_pos": None,     # altura del título: % del alto desde arriba
             "model": "small",
             "language": "",        # vacío = lo detecta Whisper
             "quality": "alta",

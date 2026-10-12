@@ -69,7 +69,7 @@ class NowPlayingUI:
         body, lay = ui.page_body()
 
         # Sonando ahora
-        now = ui.Panel("Sonando ahora", "再生中")
+        now = ui.Panel("Sonando ahora")
         row = QHBoxLayout()
         row.setSpacing(14)
         self.lbl_cover = QLabel()
@@ -96,7 +96,7 @@ class NowPlayingUI:
         now.add(self.lbl_show)
 
         # Sesiones detectadas
-        sessions = ui.Panel("Detectado en Windows", "検出")
+        sessions = ui.Panel("Detectado en Windows")
         self.list_sessions = QListWidget()
         self.list_sessions.setMinimumHeight(120)
         self.list_sessions.setSelectionMode(QAbstractItemView.NoSelection)
@@ -105,7 +105,7 @@ class NowPlayingUI:
                              "Spotify, YouTube en el navegador, YouTube Music y otros reproductores."))
 
         # Cuándo aparece
-        when = ui.Panel("Cuándo aparece", "表示のタイミング")
+        when = ui.Panel("Cuándo aparece")
         form = ui.FormGrid()
         self.cb_enabled = QCheckBox("Detectar lo que suena y mostrarlo en OBS")
         self.cb_enabled.setChecked(bool(cfg.get("enabled", True)))
@@ -148,7 +148,7 @@ class NowPlayingUI:
         when.add(ui.note("Los comandos muestran el overlay en cualquier modo; los mods no tienen cooldown."))
 
         # Fuentes
-        src = ui.Panel("Qué se muestra", "対象")
+        src = ui.Panel("Qué se muestra")
         form = ui.FormGrid()
         sources = cfg.setdefault("sources", {})
         checks = [self._check(name, key, parent=sources)
@@ -159,7 +159,7 @@ class NowPlayingUI:
         src.add(form)
 
         # Diseño
-        look = ui.Panel("Diseño", "デザイン")
+        look = ui.Panel("Diseño")
         form = ui.FormGrid()
         seg_style = ui.Segmented([("paper", "Papel"), ("lacquer", "Laca")], cfg.get("style", "paper"))
         seg_style.changed.connect(lambda v: (cfg.__setitem__("style", v), self._save()))
@@ -175,12 +175,12 @@ class NowPlayingUI:
         form.add_full(self._check("Mostrar la barra de progreso", "show_progress"))
         look.add(form)
 
-        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("nowplaying"))
         obs.add(ui.note("Fuente de navegador de pantalla completa (1920×1080)."))
 
         self.list_log = ui.log_list(110)
-        log = ui.Panel("Actividad", "履歴", actions=[
+        log = ui.Panel("Actividad", actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
         ])
         log.add(self.list_log)
@@ -267,7 +267,7 @@ class NowPlayingUI:
     def _apply_cover(self, pix):
         if pix is None or pix.isNull():
             self.lbl_cover.setPixmap(QPixmap())
-            self.lbl_cover.setText("音")
+            self.lbl_cover.setText("M")
             return
         self.lbl_cover.setText("")
         self.lbl_cover.setPixmap(pix.scaled(COVER, COVER, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
@@ -315,13 +315,13 @@ class NowPlayingUI:
     def create_info_page(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Cómo se usa", "使い方")
+        doc.heading("Cómo se usa")
         doc.steps([
             "Reproducí música en Spotify, YouTube (en el navegador), YouTube Music u otro reproductor.",
             "La app lo detecta sola: no hace falta iniciar sesión ni conectar cuentas.",
             "En OBS: agregá una *Fuente de navegador* de pantalla completa con el link del **Panel**.",
         ])
-        doc.heading("Cuándo aparece", "表示のタイミング")
+        doc.heading("Cuándo aparece")
         doc.bullets([
             "**Fijo**: queda en pantalla mientras suena algo.",
             "**Al cambiar de tema**: aparece unos segundos con cada tema nuevo.",

@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication
 # shu (bermellón de los sellos), ai (índigo), tokiwa (verde), yamabuki (ámbar).
 
 PALETTES: dict[str, dict[str, str]] = {
-    # 和紙 — papel, tinta y sello
+    # papel, tinta y sello
     "light": {
         "paper": "#F2EEE6",        # fondo de las páginas
         "sidebar": "#E8E2D6",      # barra lateral, barra de estado, pestañas inactivas
@@ -68,7 +68,7 @@ PALETTES: dict[str, dict[str, str]] = {
         "preview_bg": "#1D1C1A",   # fondo de las vistas previas de OBS
         "preview_ink": "#E6DFD2",
     },
-    # 漆 — laca negra con bermellón
+    # laca negra con bermellón
     "dark": {
         "paper": "#1B1A18",
         "sidebar": "#151413",
@@ -122,7 +122,7 @@ FONT_STACKS: dict[str, list[str]] = {
     "jp": ["Yu Gothic UI", "Yu Gothic", "Meiryo UI", "Meiryo", "MS UI Gothic", "MS Gothic"],
     "mono": ["Consolas", "Cascadia Mono", "Courier New"],
     # Registros y consola: MS Gothic, la monoespaciada de las PC japonesas de los 90
-    # (dibuja ○ △ × ＋ a ancho completo y parejos)
+    # (dibuja ○ △ × + a ancho completo y parejos)
     "terminal": ["MS Gothic", "Consolas", "Courier New"],
     # Símbolos monocromos (⚙, ▶...): sin esto Windows los dibuja como emoji a color
     "symbol": ["Segoe UI Symbol", "Segoe UI"],
@@ -132,18 +132,18 @@ BASE_FONT_PX = 13
 
 # Rótulo japonés de cada sección (se muestran chicos, al lado del título en español)
 JP = {
-    "home": "ホーム",
-    "multichat": "マルチチャット",
-    "videoshare": "ビデオシェア",
-    "tts": "読み上げ",
-    "alerts": "通知",
-    "deck": "操作盤",
-    "emotes": "エモート",
-    "nowplaying": "再生中",
-    "community": "コミュニティ",
-    "clipper": "切り抜き",
-    "games": "ゲーム",
-    "settings": "設定",
+    "home": "",
+    "multichat": "",
+    "videoshare": "",
+    "tts": "",
+    "alerts": "",
+    "deck": "",
+    "emotes": "",
+    "nowplaying": "",
+    "community": "",
+    "clipper": "",
+    "games": "",
+    "settings": "",
 }
 
 STATES = ("ok", "warn", "error", "idle")
@@ -197,13 +197,8 @@ class Theme(QObject):
 
     @property
     def has_jp(self) -> bool:
-        """Hay una fuente con japonés: si no, los rótulos japoneses se ocultan."""
-        if self._has_jp is None:
-            self._has_jp = any(
-                QFontDatabase.Japanese in QFontDatabase.writingSystems(fam)
-                for fam in self.families("jp")
-            )
-        return self._has_jp
+        """Rótulos japoneses desactivados: la interfaz va solo en español."""
+        return False
 
     # --- Colores ---
     def color(self, name: str) -> QColor:
@@ -295,9 +290,9 @@ def icon_path(name: str, color: str) -> str:
 # ---------------------------------------------------------------------------
 # Sello (hanko): marca de la app
 # ---------------------------------------------------------------------------
-# 上 ("arriba", por *Uplifto*) en blanco sobre bermellón, como un sello de tinta.
+# "U" (por *Uplifto*) en blanco sobre bermellón, como un sello de tinta.
 
-SEAL_CHAR = "上"
+SEAL_CHAR = "U"
 
 
 def paint_seal(p: QPainter, rect: QRectF, fill: QColor, ink: QColor, char: str = SEAL_CHAR):

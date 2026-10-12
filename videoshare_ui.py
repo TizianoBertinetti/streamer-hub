@@ -18,7 +18,7 @@ class VideoShareUI(QObject):
     def create_videoshare_info(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Cómo se usa", "使い方")
+        doc.heading("Cómo se usa")
         doc.steps([
             "En el chat: `!play <link>` (YouTube, Shorts, YouTube Music, TikTok y links cortos vm.tiktok.com).",
             "En OBS: agregá una *Fuente de navegador* con el link del **Panel** y tildá "
@@ -26,7 +26,7 @@ class VideoShareUI(QObject):
             "Con *Reproducción automática*, cuando termina un video arranca el siguiente de la cola.",
             "La pestaña **Reproductor** es una vista previa sin sonido de lo que se ve en OBS.",
         ])
-        doc.heading("Duración por tipo", "再生時間")
+        doc.heading("Duración por tipo")
         doc.paragraph("Antes de entrar a la cola, la app busca el título y la duración de cada video. "
                       "Así sabe si es un **corto** (Shorts y TikTok), **música** (videos de la categoría "
                       "Música de YouTube) o un **video** común, y cada tipo se reproduce entero o "
@@ -37,7 +37,7 @@ class VideoShareUI(QObject):
             "Los directos y los videos que el autor no deja reproducir fuera de YouTube se rechazan.",
         ])
         doc.note("Si YouTube o TikTok no responden, el video entra igual como *video* común.")
-        doc.heading("Saltar y moderación", "スキップ")
+        doc.heading("Saltar y moderación")
         doc.bullets([
             "`!skip`: los mods y el streamer saltan el video al instante; el que lo pidió puede saltar el suyo.",
             "El resto del chat vota: al llegar a los votos configurados, se pasa al siguiente.",
@@ -79,7 +79,7 @@ class VideoShareUI(QObject):
         body, lay = ui.page_body()
 
         # Pedidos
-        req = ui.Panel("Pedidos", "リクエスト")
+        req = ui.Panel("Pedidos")
         form = ui.FormGrid()
         self.cb_vs_enabled = QCheckBox("Aceptar pedidos de videos por chat")
         self.cb_vs_enabled.setChecked(bool(cfg.get("enabled", True)))
@@ -113,7 +113,7 @@ class VideoShareUI(QObject):
         req.add(form)
 
         # Duración por tipo
-        dur = ui.Panel("Duración", "再生時間")
+        dur = ui.Panel("Duración")
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(8)
@@ -180,7 +180,7 @@ class VideoShareUI(QObject):
         dur.add(form)
 
         # Saltar y moderación
-        mod = ui.Panel("Saltar y moderación", "スキップ・管理")
+        mod = ui.Panel("Saltar y moderación")
         form = ui.FormGrid()
         inp_skip = QLineEdit(cfg.get("skip_command", "!skip"))
         inp_skip.setPlaceholderText("vacío = desactivado")
@@ -195,7 +195,7 @@ class VideoShareUI(QObject):
         mod.add(form)
 
         # En pantalla
-        screen = ui.Panel("En pantalla", "表示")
+        screen = ui.Panel("En pantalla")
         form = ui.FormGrid()
         seg_tag = ui.Segmented([("always", "Siempre"), ("start", "Al empezar"), ("never", "Nunca")],
                                cfg.get("tag_mode", "always"))
@@ -221,7 +221,7 @@ class VideoShareUI(QObject):
         body, lay = ui.page_body()
 
         # Reproducción
-        queue = ui.Panel("Cola de reproducción", "再生待ち")
+        queue = ui.Panel("Cola de reproducción")
         self.vs_now = ui.NowPlaying("Detenido", "Reproduciendo", "Nada en reproducción")
         queue.add(self.vs_now)
         self.btn_vs_pause = ui.button("Pausar", on_click=self.hub.videoshare.toggle_pause)
@@ -262,7 +262,7 @@ class VideoShareUI(QObject):
         ))
 
         # Agregar un video a mano (sin límites, como un mod)
-        add = ui.Panel("Agregar un video", "追加")
+        add = ui.Panel("Agregar un video")
         inp_url = QLineEdit()
         inp_url.setPlaceholderText("Link de YouTube o TikTok")
 
@@ -276,12 +276,12 @@ class VideoShareUI(QObject):
         add.add(ui.note("Pasa los mismos filtros de duración, sin límite de cola."))
 
         # Link para OBS
-        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("videoshare"))
         obs.add(ui.note("Fuente de navegador en OBS (sugerido 1280×720)."))
 
         self.list_vs_log = ui.log_list(150)
-        log = ui.Panel("Actividad", "履歴", actions=[
+        log = ui.Panel("Actividad", actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_vs_log.clear),
         ])
         log.add(self.list_vs_log)

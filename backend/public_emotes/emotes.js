@@ -22,11 +22,11 @@ function buildCombo(data) {
     el.innerHTML = `
         <div class="pic"><img alt=""></div>
         <div class="body">
-            <div class="label"><span class="tag-ink">Combo</span><span class="jp-caption">コンボ</span></div>
+            <div class="label"><span class="tag-ink">Combo</span></div>
             <div class="count"><span class="x">×</span><span class="n"></span></div>
             <div class="name"></div>
         </div>
-        <span class="seal">連</span>`;
+        <span class="seal">x</span>`;
     el.querySelector('img').src = data.url;
     el.querySelector('.name').textContent = data.name;
     return el;

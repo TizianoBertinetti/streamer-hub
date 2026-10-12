@@ -154,7 +154,7 @@ socket.on('platform_status', (status) => {
         welcomeShown = true;
         const msg = document.createElement('div');
         msg.classList.add('chat-welcome', 'animate-slide-in');
-        msg.innerHTML = `<span class="seal">上</span><span>MultiChat conectado, esperando mensajes…</span><span class="jp-caption">接続完了</span>`;
+        msg.innerHTML = `<span class="seal">U</span><span>MultiChat conectado, esperando mensajes…</span>`;
         chatContainer.appendChild(msg);
         if (isOBS) {
             setTimeout(() => {
@@ -172,8 +172,8 @@ socket.on('chat_alert', (data) => {
     const safeTitle = escapeHtml(data.title || '');
     const safeUser = escapeHtml(data.username || '');
     // Mismo sello que el overlay de Alertas para cada tipo de evento
-    const SEALS = { follow: '縁', sub: '祝', resub: '継', gift: '贈', bits: '銭', donation: '投', raid: '援', other: '報' };
-    const seal = SEALS[data.type] || '祝';
+    const SEALS = { follow: 'F', sub: 'S', resub: 'R', gift: 'G', bits: 'B', donation: 'D', raid: 'A', other: 'i' };
+    const seal = SEALS[data.type] || 'S';
     const imgHtml = data.imageUrl ? `<img src="${escapeHtml(data.imageUrl)}" alt="">` : `<span class="seal">${seal}</span>`;
     alertEl.innerHTML = `
         ${imgHtml}

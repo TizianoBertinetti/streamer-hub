@@ -26,7 +26,7 @@ from tts import is_mod
 GAMES = {"slots": "Tragamonedas", "roulette": "Ruleta", "blackjack": "Blackjack"}
 
 # --- Tragamonedas ---
-KANJI_SYMBOLS = ["七", "桜", "鶴", "福", "鯉", "富"]   # 七 = el siete: triple de 七 es el premio mayor
+KANJI_SYMBOLS = ["7", "B", "C", "D", "E", "F"]   # 7 = el siete: triple de 7 es el premio mayor
 SPIN_SECONDS = 3.4
 SLOTS_RESULT_SECONDS = 4.0
 

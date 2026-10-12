@@ -568,7 +568,7 @@ class StreamerHub(QMainWindow):
         names.setSpacing(1)
         title = QLabel("MultiChat de Uplifto")
         title.setObjectName("brandTitle")
-        sub = QLabel("Streamer Hub · 配信ツール" if theme.has_jp else "Streamer Hub")
+        sub = QLabel("Streamer Hub")
         sub.setObjectName("brandSub")
         names.addWidget(title)
         names.addWidget(sub)
@@ -673,14 +673,14 @@ class StreamerHub(QMainWindow):
     def create_home_page(self):
         body, lay = ui.page_body()
 
-        status = ui.Panel("Estado general", "接続状況")
+        status = ui.Panel("Estado general")
         status.add(self.status_rows(
             [("server", "Servidor local", None)]
             + [(key, name, icon) for key, name, icon in PLATFORMS]
             + [("obs", "OBS Studio", None)]
         ))
 
-        sources = ui.Panel("Fuentes para OBS", "OBS用ソース")
+        sources = ui.Panel("Fuentes para OBS")
         form = ui.FormGrid()
         for tool_id, tool in TOOLS.items():
             form.add_row(tool["name"], self.obs_link(tool_id))
@@ -693,7 +693,6 @@ class StreamerHub(QMainWindow):
         heading = QHBoxLayout()
         heading.setSpacing(8)
         heading.addWidget(ui.caption("Herramientas"))
-        heading.addWidget(ui.jp_label("道具", "panelJp"))
         heading.addStretch(1)
         lay.addSpacing(4)
         lay.addLayout(heading)

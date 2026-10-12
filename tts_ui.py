@@ -29,7 +29,7 @@ class TtsUI(QObject):
     def create_tts_info(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Cómo se usa", "使い方")
+        doc.heading("Cómo se usa")
         doc.bullets([
             "En el chat: `!tts hola` lee con la voz por defecto (o con tu voz personal).",
             "Cada voz tiene su propio comando (ej.: `!helena hola`), editable en el **Panel**.",
@@ -40,10 +40,10 @@ class TtsUI(QObject):
             "Canjes de Kick: poné el título exacto del canje en **Reglas** y se lee el texto del viewer.",
             "Alertas del stream: activá **Lectura de alertas** para escuchar follows, subs, bits, etc.",
         ])
-        doc.heading("Voces", "音声")
+        doc.heading("Voces")
         doc.paragraph("Usa las voces SAPI instaladas en Windows. Las voces viejas de 32 bits (Loquendo: Jorge, "
                       "Carmen…) también funcionan: instalalas y reiniciá la app.")
-        doc.heading("Audio en OBS", "OBSの音声")
+        doc.heading("Audio en OBS")
         doc.paragraph("Por defecto suena por la salida predeterminada (OBS la captura como *Audio del escritorio*). "
                       "En **Salida de audio** podés mandarlo a otro dispositivo para tenerlo en su propio canal.")
         lay.addWidget(doc)
@@ -55,7 +55,7 @@ class TtsUI(QObject):
         body, lay = ui.page_body()
 
         # Columna izquierda: voces
-        voices = ui.Panel("Voces disponibles", "音声一覧")
+        voices = ui.Panel("Voces disponibles")
         self.tts_voice_list = QListWidget()
         self.tts_voice_list.setFixedHeight(150)
         self.tts_voice_list.addItem("Buscando voces instaladas…")
@@ -64,7 +64,7 @@ class TtsUI(QObject):
         voices.add(self.tts_voice_list)
         voices.add(ui.note("Tildá las voces que se pueden usar desde el chat y elegí una para editarla."))
 
-        voice_cfg = ui.Panel("Configuración de voz", "音声設定")
+        voice_cfg = ui.Panel("Configuración de voz")
         self.lbl_tts_editing = ui.label("Elegí una voz de la lista.", "muted", wrap=True)
         voice_cfg.add(self.lbl_tts_editing)
         form = ui.FormGrid()
@@ -97,7 +97,7 @@ class TtsUI(QObject):
         for w in self._tts_voice_editor:
             w.setEnabled(False)
 
-        dictionary = ui.Panel("Diccionario de pronunciación", "読み方辞書")
+        dictionary = ui.Panel("Diccionario de pronunciación")
         dictionary.add(ui.label("Un reemplazo por línea, con el formato origen=reemplazo.", "muted", wrap=True))
         rep_lines = "\n".join(f"{k}={v}" for k, v in cfg.get("replacements", {}).items())
         txt_rep = QPlainTextEdit(rep_lines)
@@ -117,7 +117,7 @@ class TtsUI(QObject):
         dictionary.add(txt_rep)
 
         # Columna derecha: cola + reglas
-        queue = ui.Panel("Cola de mensajes", "読み上げ待ち")
+        queue = ui.Panel("Cola de mensajes")
         self.tts_now = ui.NowPlaying("En silencio", "Leyendo", "Nada en lectura")
         queue.add(self.tts_now)
         self.tts_queue_list = QListWidget()
@@ -151,7 +151,7 @@ class TtsUI(QObject):
             inp.editingFinished.connect(lambda: self._set_tts(key, inp.text().strip()))
             return inp
 
-        rules_panel = ui.Panel("Reglas", "ルール")
+        rules_panel = ui.Panel("Reglas")
         rules = ui.FormGrid()
         self.cb_tts_enabled = bind_check("TTS activado", "enabled")
         self.cb_tts_enabled.toggled.connect(lambda _: self.hub.update_deck_grid_states())
@@ -226,7 +226,7 @@ class TtsUI(QObject):
             combo.setMinimumContentsLength(12)
         rules_panel.add(rules)
 
-        alerts_panel = ui.Panel("Lectura de alertas", "通知の読み上げ")
+        alerts_panel = ui.Panel("Lectura de alertas")
         cb_alerts = QCheckBox("Leer las alertas del stream en voz alta")
         cb_alerts.setChecked(cfg.get("read_alerts", False))
         cb_alerts.toggled.connect(lambda v: (self._set_tts("read_alerts", v), self.hub.update_deck_grid_states()))
@@ -264,7 +264,7 @@ class TtsUI(QObject):
     def create_tts_viewer(self):
         body, lay = ui.page_body(scroll=False)
         self.tts_log_list = ui.log_list()
-        panel = ui.Panel("Registro en vivo", "ログ", grow=True, actions=[
+        panel = ui.Panel("Registro en vivo", grow=True, actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.tts_log_list.clear),
         ])
         panel.add(self.tts_log_list, 1)

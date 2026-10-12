@@ -635,7 +635,7 @@ class NowPlaying(QFrame):
 # ---------------------------------------------------------------------------
 
 class SealMark(QWidget):
-    """Sello bermellón con 上 (marca de la app)."""
+    """Sello bermellón con U (marca de la app)."""
 
     def __init__(self, size: int = 34, parent=None):
         super().__init__(parent)

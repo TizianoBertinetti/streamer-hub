@@ -59,11 +59,11 @@ class MultiChatUI(QObject):
     def create_multichat_info(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Qué hace", "概要")
+        doc.heading("Qué hace")
         doc.paragraph("Junta en un solo chat los mensajes de **Kick**, **TikTok**, **Twitch** y **YouTube**, "
                       "con badges y emotes de Kick y 7TV. El servidor local lo publica como fuente de "
                       "navegador para OBS.")
-        doc.heading("Cómo se usa", "使い方")
+        doc.heading("Cómo se usa")
         doc.steps([
             "En **Panel**, cargá tu usuario de cada plataforma. En YouTube va el `@canal` o el ID del canal.",
             "Tocá **Guardar y conectar**: el servidor reconecta las plataformas sin reiniciarse.",
@@ -80,7 +80,7 @@ class MultiChatUI(QObject):
     def create_multichat_dash(self):
         body, lay = ui.page_body()
 
-        accounts = ui.Panel("Cuentas", "アカウント")
+        accounts = ui.Panel("Cuentas")
         form = ui.FormGrid()
         placeholders = {
             "kick": "usuario de Kick",
@@ -103,10 +103,10 @@ class MultiChatUI(QObject):
         accounts.add(ui.button_row(
             ui.button("Guardar y conectar", "primary", on_click=self.save_and_connect_multichat), align="right"))
 
-        status = ui.Panel("Estado en vivo", "接続状況")
+        status = ui.Panel("Estado en vivo")
         status.add(self.hub.status_rows([("server", "Servidor local", None)] + PLATFORMS))
 
-        obs = ui.Panel("Link para OBS", "OBS用URL")
+        obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("multichat"))
         obs.add(ui.note("Agregalo en OBS como Fuente de navegador."))
 
@@ -114,7 +114,7 @@ class MultiChatUI(QObject):
 
         self.server_console = ui.console()
         self.server_console.setMinimumHeight(170)
-        console = ui.Panel("Consola del servidor", "サーバーログ", grow=True, actions=[
+        console = ui.Panel("Consola del servidor", grow=True, actions=[
             ui.button("Reiniciar servidor", "ghost", "small", on_click=self.hub.server.restart),
         ])
         console.add(self.server_console, 1)

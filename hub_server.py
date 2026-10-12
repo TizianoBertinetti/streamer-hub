@@ -83,8 +83,7 @@ def platform_icon(path):
 def waiting_html():
     """Página de las vistas previas mientras el servidor local no responde."""
     t = theme.tokens
-    jp = ('<div style="font-family:\'Yu Gothic UI\',\'Yu Gothic\',sans-serif;font-size:12px;'
-          f'letter-spacing:6px;color:{t["ink_3"]}">サーバー待機中</div>') if theme.has_jp else ""
+    jp = ""
     return f"""
 <body style="background:{t['preview_bg']};color:{t['preview_ink']};margin:0;height:100vh;
              display:flex;flex-direction:column;align-items:center;justify-content:center;

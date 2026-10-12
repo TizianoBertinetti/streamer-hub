@@ -48,7 +48,7 @@ class CasinoUI:
         body, lay = ui.page_body()
 
         # Mesa
-        table = ui.Panel("Mesa", "卓")
+        table = ui.Panel("Mesa")
         self.now = ui.NowPlaying("Mesa libre", "En juego", "Nadie está jugando")
         table.add(self.now)
         self.list_queue = QListWidget()
@@ -69,7 +69,7 @@ class CasinoUI:
         table.add(self.lbl_test)
 
         # Juegos y comandos
-        games = ui.Panel("Juegos y comandos", "遊び方")
+        games = ui.Panel("Juegos y comandos")
         form = ui.FormGrid()
         self.cb_enabled = QCheckBox("Casino abierto (el chat puede jugar)")
         self.cb_enabled.setChecked(self.casino.enabled)
@@ -96,7 +96,7 @@ class CasinoUI:
                           "Mientras la ronda está abierta se suman todos los que apuesten."))
 
         # Reglas
-        rules = ui.Panel("Reglas", "ルール")
+        rules = ui.Panel("Reglas")
         form = ui.FormGrid()
         plats = cfg.setdefault("platforms", {})
         checks = []
@@ -118,7 +118,7 @@ class CasinoUI:
                           "Los mods no tienen cooldown."))
 
         # Overlay
-        look = ui.Panel("Overlay", "表示")
+        look = ui.Panel("Overlay")
         look.add(self.hub.obs_link("casino"))
         form = ui.FormGrid()
         seg_style = ui.Segmented([("lacquer", "Laca"), ("paper", "Papel")], cfg.get("style", "lacquer"))
@@ -143,13 +143,13 @@ class CasinoUI:
         self.list_winners = QListWidget()
         self.list_winners.setMinimumHeight(110)
         self.list_winners.setSelectionMode(QAbstractItemView.NoSelection)
-        winners = ui.Panel("Ganadores de hoy", "勝者", actions=[
+        winners = ui.Panel("Ganadores de hoy", actions=[
             ui.button("Reiniciar", "ghost", "small", on_click=self.casino.reset_winners),
         ])
         winners.add(self.list_winners)
 
         self.list_log = ui.log_list(130)
-        log = ui.Panel("Actividad", "履歴", actions=[
+        log = ui.Panel("Actividad", actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
         ])
         log.add(self.list_log)

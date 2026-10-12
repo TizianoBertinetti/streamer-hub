@@ -45,8 +45,8 @@ function setIdle(idle) { document.body.classList.toggle('idle', idle); }
 
 // --- Encuesta y predicción ---
 const NAMES = {
-    poll: { tag: 'Encuesta', jp: '投票', how: 'Votá con el número en el chat' },
-    prediction: { tag: 'Predicción', jp: '予想', how: 'Elegí con el número en el chat' },
+    poll: { tag: 'Encuesta', jp: '', how: 'Votá con el número en el chat' },
+    prediction: { tag: 'Predicción', jp: '', how: 'Elegí con el número en el chat' },
 };
 const STATE_TEXT = {
     poll: { open: 'Abierta', closed: 'Cerrada' },
@@ -73,20 +73,20 @@ function voteCard(kind, v) {
         foot = `<span class="grow">${names.how}</span><span><b>${v.totalVotes}</b> votos</span>`;
     } else if (kind === 'prediction' && v.state === 'resolved') {
         const w = v.options.find((o) => o.winner);
-        foot = `<span class="seal">当</span><span class="grow">Salió <b>${esc(w ? w.name : '')}</b></span>
+        foot = `<span class="seal">!</span><span class="grow">Salió <b>${esc(w ? w.name : '')}</b></span>
             <span><b>${v.hits}</b> ${v.hits === 1 ? 'acertó' : 'acertaron'}</span>`;
     } else if (kind === 'prediction') {
         foot = `<span class="grow">Ya no se puede votar</span><span><b>${v.totalVotes}</b> votos</span>`;
     } else {
         const top = v.options.filter((o) => o.winner);
         foot = v.totalVotes
-            ? `<span class="seal">決</span><span class="grow">Ganó <b>${esc(top.map((o) => o.name).join(' / '))}</b></span>
+            ? `<span class="seal">=</span><span class="grow">Ganó <b>${esc(top.map((o) => o.name).join(' / '))}</b></span>
                <span><b>${v.totalVotes}</b> votos</span>`
             : '<span class="grow">Nadie votó</span>';
     }
     const pct = v.total ? Math.max(0, Math.min(100, 100 * v.left / v.total)) : 0;
     return `<div class="head">
-            <span class="tag-ink">${names.tag}</span><span class="jp-caption">${names.jp}</span>
+            <span class="tag-ink">${names.tag}</span>
             <span class="spacer"></span>
             ${open ? `<span class="clock">${clock(v.left)}</span>` : `<span class="state">${STATE_TEXT[kind][v.state] || ''}</span>`}
         </div>
@@ -121,7 +121,7 @@ function renderGoals(st) {
             const pct = Math.max(0, Math.min(100, Math.round(100 * g.current / g.target)));
             return `<div class="goal${g.done ? ' done' : ''}">
                 <div class="row">
-                    <span class="seal done-seal">達</span>
+                    <span class="seal done-seal">OK</span>
                     <span class="label">${esc(g.label)}</span>
                     <span class="count">${g.current} / ${g.target}<small>${pct}%</small></span>
                 </div>
@@ -148,7 +148,7 @@ function drawBoard() {
             <span class="who">${esc(r.name)}</span><span class="val">${r.value} ${esc(b.unit)}</span></div>`).join('')
         : '<div class="rank"><span class="n"></span><span class="who">Todavía no hay datos</span><span></span></div>';
     const key = b.key;
-    el.innerHTML = `<div class="head"><span class="tag-ink">Ranking</span><span class="jp-caption">順位</span>
+    el.innerHTML = `<div class="head"><span class="tag-ink">Ranking</span>
         <span class="spacer"></span><span class="title">${esc(b.title)}</span></div>
         <div class="rows${key !== lastKey ? ' swap' : ''}">${rows}</div>`;
     lastKey = key;
