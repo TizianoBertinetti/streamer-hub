@@ -90,7 +90,7 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - `http://127.0.0.1:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
 - `http://127.0.0.1:3006/` — Casino (mesa chica en una esquina; pantalla completa).
 - `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
-- `http://127.0.0.1:3008/` — Comunidad: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking (pantalla completa; la esquina con `?pos=top-left`, `bottom-right`, etc.).
+- `http://127.0.0.1:3008/` — Comunidad: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking; `/all.html` todo junto (pantalla completa; el lugar de cada cosa se elige en Comunidad → Pantalla).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -194,6 +194,10 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
     `vertical_fit`), en vez de ocupar toda la pantalla con franjas.
   - Control Deck: 3 páginas de 12 teclas, hasta 3 pasos encadenados por tecla con espera (`then`,
     `ACTION_PARAMS`) y la acción «Chat: Escribir un mensaje (Kick)».
+
+- Comunidad, lugares (12/10/2026): Comunidad → Pantalla → «Dónde aparece cada cosa». Encuesta, predicción,
+  metas y ranking tienen cada uno su zona (9 lugares), márgenes y tamaño (`community.layout`, viaja en
+  `community_state.layout`). Fuente nueva `/all.html` con todo junto. `?pos=` en el link sigue mandando.
 
 ## 🐛 Pendiente / ideas
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.

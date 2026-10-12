@@ -255,6 +255,7 @@ DEFAULTS = {
         "poll": {"seconds": 60, "hide_after": 12, "command": "!encuesta"},
         "prediction": {"seconds": 90, "hide_after": 15, "command": "!prediccion"},
         "goals": [],               # {id, label, kind, target, current, done}
+        "layout": {},              # dónde va cada cosa: {poll|prediction|goals|board: {pos, mx, my, scale}}
         "leaderboard": {
             "boards": ["chat", "gifts"],   # cuáles se muestran (rotan)
             "scope": "session",            # session / always

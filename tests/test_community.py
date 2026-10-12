@@ -176,3 +176,13 @@ def test_overlay_state_shape_and_throttled_emit():
     assert [b["key"] for b in st["leaderboard"]["boards"]] == ["chat", "gifts"]
     assert len(st["leaderboard"]["boards"][0]["rows"]) == 2 and st["leaderboard"]["rotate"] == 9
     assert st["poll"] is None and st["prediction"] is None and st["goals"] == []
+
+
+def test_layout_defaults_and_limits():
+    from community import DEFAULT_LAYOUT, layout_of
+    assert layout_of({}) == DEFAULT_LAYOUT
+    got = layout_of({"layout": {"goals": {"pos": "bottom-right", "mx": 5000, "my": "x", "scale": 10},
+                                "board": {"pos": "en la luna"}, "otra": {"pos": "top"}}})
+    assert got["goals"] == {"pos": "bottom-right", "mx": 800, "my": 28, "scale": 40}
+    assert got["board"] == DEFAULT_LAYOUT["board"] and set(got) == set(DEFAULT_LAYOUT)
+    assert layout_of({})["poll"] is not DEFAULT_LAYOUT["poll"]      # copia: cambiarla no toca lo de por defecto

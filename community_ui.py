@@ -5,16 +5,67 @@ La lógica vive en community.py; acá solo la interfaz (con ui_kit, ver CLAUDE.m
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QSpinBox,
+    QAbstractItemView, QCheckBox, QComboBox, QGridLayout, QLineEdit, QListWidget, QListWidgetItem, QSpinBox,
+    QWidget,
 )
 
 import ui_kit as ui
-from community import BOARDS, GOAL_KIND_NAMES, GOAL_KINDS, POLL_MAX_OPTIONS, PRED_MAX_OPTIONS
+from community import (
+    BOARDS, DEFAULT_LAYOUT, ELEMENTS, GOAL_KIND_NAMES, GOAL_KINDS, POLL_MAX_OPTIONS, POSITIONS, PRED_MAX_OPTIONS,
+    layout_of,
+)
+from ui_theme import theme
 
 PLATFORMS = (("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"), ("youtube", "YouTube"))
-PAGES = (("/", "Encuesta y predicción"), ("/goals.html", "Metas"), ("/leaderboard.html", "Ranking"))
+PAGES = (("/", "Encuesta y predicción"), ("/goals.html", "Metas"), ("/leaderboard.html", "Ranking"),
+         ("/all.html", "Todo junto"))
+POSITION_NAMES = {"top-left": "arriba a la izquierda", "top": "arriba al centro", "top-right": "arriba a la derecha",
+                  "left": "a la izquierda", "center": "al centro", "right": "a la derecha",
+                  "bottom-left": "abajo a la izquierda", "bottom": "abajo al centro",
+                  "bottom-right": "abajo a la derecha"}
+
+
+class PositionGrid(QWidget):
+    """Una pantalla en miniatura partida en 9 zonas: se hace clic en la zona donde va el elemento."""
+
+    changed = Signal(str)
+
+    def __init__(self, pos="top", parent=None):
+        super().__init__(parent)
+        self.pos = pos
+        self.setFixedSize(66, 40)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(POSITION_NAMES.get(pos, ""))
+        theme.changed.connect(lambda *_: self.update())
+
+    def set_pos(self, pos):
+        self.pos = pos
+        self.setToolTip(POSITION_NAMES.get(pos, ""))
+        self.update()
+
+    def _cell(self, index) -> QRectF:
+        w, h = (self.width() - 2) / 3, (self.height() - 2) / 3
+        return QRectF(1 + (index % 3) * w, 1 + (index // 3) * h, w, h)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), theme.color("field"))
+        for i, pos in enumerate(POSITIONS):
+            cell = self._cell(i).adjusted(2, 2, -2, -2)
+            p.fillRect(cell, theme.color("shu") if pos == self.pos else theme.color("line"))
+        p.setPen(QPen(theme.color("line_strong"), 1))
+        p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+
+    def mousePressEvent(self, event):
+        for i, pos in enumerate(POSITIONS):
+            if self._cell(i).contains(event.position()):
+                if pos != self.pos:
+                    self.set_pos(pos)
+                    self.changed.emit(pos)
+                return
 
 
 class CommunityUI:
@@ -408,14 +459,47 @@ class CommunityUI:
         form.add_row("Estilo", seg)
         general.add(form)
 
+        where = ui.Panel("Dónde aparece cada cosa", actions=[
+            ui.button("Volver a lo normal", "ghost", "small", on_click=self._reset_layout),
+        ])
+        where.add(ui.label("Hacé clic en la zona de la pantalla donde va cada una. Los márgenes la separan del "
+                           "borde y el tamaño la agranda o la achica.", "muted", wrap=True))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
+        for col, text in enumerate(("", "Lugar", "Margen a los lados", "Margen arriba y abajo", "Tamaño")):
+            grid.addWidget(ui.label(text, "fieldLabel"), 0, col)
+        self.layout_widgets = {}
+        current = layout_of(cfg)
+        for row, (key, name) in enumerate(ELEMENTS, 1):
+            picker = PositionGrid(current[key]["pos"])
+            picker.changed.connect(lambda pos, k=key: self._set_layout(k, "pos", pos))
+            spins = {}
+            for field, low, high, suffix in (("mx", 0, 800, " px"), ("my", 0, 500, " px"), ("scale", 40, 250, " %")):
+                sp = QSpinBox()
+                sp.setRange(low, high)
+                sp.setSingleStep(5 if field == "scale" else 4)
+                sp.setSuffix(suffix)
+                sp.setValue(current[key][field])
+                sp.valueChanged.connect(lambda v, k=key, f=field: self._set_layout(k, f, int(v)))
+                spins[field] = sp
+            grid.addWidget(ui.label(name), row, 0)
+            grid.addWidget(picker, row, 1)
+            grid.addWidget(spins["mx"], row, 2)
+            grid.addWidget(spins["my"], row, 3)
+            grid.addWidget(spins["scale"], row, 4)
+            self.layout_widgets[key] = (picker, spins)
+        grid.setColumnStretch(5, 1)
+        where.add(grid)
+        where.add(ui.note("Si dos cosas van en la misma zona, se apilan. Los cambios se ven al instante en la "
+                          "vista previa y en OBS."))
+
         sources = ui.Panel("Fuentes para OBS")
-        sources.add(ui.note("Cada una es una fuente de navegador de pantalla completa (1920×1080)."))
+        sources.add(ui.note("Cada una es una fuente de navegador de pantalla completa (1920×1080). «Todo junto» "
+                            "trae las cuatro cosas en una sola fuente, cada una en su lugar."))
         for path, name in PAGES:
             sources.add(ui.label(name, "muted"))
             sources.add(self.hub.obs_link("community", path))
-        sources.add(ui.note("La esquina se cambia agregando al final del link, por ejemplo "
-                            "«?pos=bottom-right». Opciones: top, bottom, top-left, top-right, bottom-left, "
-                            "bottom-right."))
 
         self.cmb_preview = QComboBox()
         for path, name in PAGES:
@@ -431,8 +515,24 @@ class CommunityUI:
         preview.add(ui.button_row(ui.button("Mostrar datos de ejemplo", on_click=self._demo)))
         preview.add(self.lbl_demo)
 
-        lay.addLayout(ui.columns([general, sources], [preview], stretches=[1, 1]))
+        lay.addLayout(ui.columns([general, where, sources], [preview], stretches=[1, 1]))
         return body
+
+    def _set_layout(self, key, field, value):
+        layout = layout_of(self.cfg)
+        layout[key][field] = value
+        self.cfg["layout"] = layout
+        self._save(resend=True)
+
+    def _reset_layout(self):
+        self.cfg["layout"] = {}
+        for key, (picker, spins) in self.layout_widgets.items():
+            picker.set_pos(DEFAULT_LAYOUT[key]["pos"])
+            for field, sp in spins.items():
+                sp.blockSignals(True)
+                sp.setValue(DEFAULT_LAYOUT[key][field])
+                sp.blockSignals(False)
+        self._save(resend=True)
 
     def _set_enabled(self, value):
         self.cfg["enabled"] = value

@@ -45,6 +45,35 @@ BOARDS = (
 BOARD_NAMES = {k: n for k, n, _ in BOARDS}
 BOARD_UNITS = {k: u for k, _, u in BOARDS}
 
+# Dónde se dibuja cada cosa en pantalla: lugar (una de las 9 zonas), márgenes en píxeles y tamaño en %
+POSITIONS = ("top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right")
+ELEMENTS = (("poll", "Encuesta"), ("prediction", "Predicción"), ("goals", "Metas"), ("board", "Ranking"))
+DEFAULT_LAYOUT = {
+    "poll": {"pos": "top", "mx": 28, "my": 28, "scale": 100},
+    "prediction": {"pos": "top", "mx": 28, "my": 28, "scale": 100},
+    "goals": {"pos": "top-left", "mx": 28, "my": 28, "scale": 100},
+    "board": {"pos": "top-right", "mx": 28, "my": 28, "scale": 100},
+}
+
+
+def layout_of(settings) -> dict:
+    """El lugar de cada elemento, completando y acotando lo guardado en los ajustes."""
+    saved = settings.get("layout") or {}
+    out = {}
+    for key, base in DEFAULT_LAYOUT.items():
+        item = dict(base)
+        got = saved.get(key) or {}
+        if got.get("pos") in POSITIONS:
+            item["pos"] = got["pos"]
+        for field, low, high in (("mx", 0, 800), ("my", 0, 500), ("scale", 40, 250)):
+            try:
+                item[field] = min(high, max(low, int(got.get(field, item[field]))))
+            except (TypeError, ValueError):
+                pass
+        out[key] = item
+    return out
+
+
 _NUMBER = re.compile(r"^[!#]?\s*(\d)\s*$")
 
 
@@ -484,6 +513,7 @@ class CommunityEngine(QObject):
         return {
             "enabled": self.enabled,
             "style": cfg.get("style", "lacquer"),
+            "layout": layout_of(cfg),
             "poll": self.poll_view(),
             "prediction": self.prediction_view(),
             "goals": [{"id": g["id"], "label": g["label"], "kind": g["kind"], "target": g["target"],
