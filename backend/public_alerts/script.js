@@ -18,7 +18,8 @@
     shu: '#C8402B', beni: '#9E311E', ai: '#2D4C74', tokiwa: '#2E6B45',
     kin: '#A8741A', murasaki: '#5E4A86', sumi: '#23211D',
   };
-  const PLATFORM_NAMES = { twitch: 'TWITCH', kick: 'KICK', tiktok: 'TIKTOK', youtube: 'YOUTUBE' };
+  const PLATFORM_NAMES = { twitch: 'TWITCH', kick: 'KICK', tiktok: 'TIKTOK', youtube: 'YOUTUBE',
+    streamlabs: 'STREAMLABS', streamelements: 'STREAMELEMENTS' };
   const MIN_KEYS = { gift: 'min_gift_amount', bits: 'min_bits_amount' };
 
   // Configuración predeterminada (la real viene de la app: hub_settings.json -> alerts)

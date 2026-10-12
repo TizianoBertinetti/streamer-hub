@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QStatusBar,
 )
 
+from alert_sources_ui import AlertSourcesUI
 from alerts_ui import AlertsUI
 from casino import CasinoEngine
 from casino_ui import CasinoUI
@@ -244,6 +245,7 @@ class StreamerHub(QMainWindow):
         self.server.start()
         self.server.connect_socket()
 
+        self.alert_sources_ui.sources.start()
         self.update_check = UpdateCheck(parent=self)
         self.update_check.found.connect(self.on_update_found)
         self.update_check.start()
@@ -288,6 +290,7 @@ class StreamerHub(QMainWindow):
         self.tts_engine.shutdown()
         self.clipper.shutdown()
         self.clipper_ui.shutdown()
+        self.alert_sources_ui.sources.shutdown()
         self.kickplays.release_all()
         self.chaos.stop()
         self.media_watcher.stop()
@@ -525,6 +528,7 @@ class StreamerHub(QMainWindow):
         self.community_ui = CommunityUI(self)
         self.clipper_ui = ClipperUI(self)
         self.chat_mod_ui = ChatModUI(self)
+        self.alert_sources_ui = AlertSourcesUI(self)
         self.summary_ui = SummaryUI(self)
 
         tools = [
@@ -548,6 +552,7 @@ class StreamerHub(QMainWindow):
             ("alerts", "04", "Alertas", "Alertas",
              "Overlay animado de follows, subs, regalos, bits, donaciones y raids, con estilo propio por tipo.",
              [("Panel", self.alerts_ui.create_alerts_dash), ("Personalización", self.alerts_ui.create_custom_page),
+              ("Importar", self.alert_sources_ui.create_page),
               ("Vista previa", self.alerts_ui.create_alerts_viewer),
               ("Información", self.alerts_ui.create_alerts_info)], None),
             ("deck", "05", "Control Deck", "Control Deck",

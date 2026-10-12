@@ -169,6 +169,12 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - Resumen del stream (12/10/2026): `stream_summary.py` + `summary_ui.py` (Comunidad → Resumen):
   mensajes, personas, pico del chat, eventos, los que más escribieron y clips, para copiar o guardar.
 
+- Alertas importadas (12/10/2026): `alert_sources.py` + `alert_sources_ui.py` (Alertas → Importar).
+  Donaciones de Streamlabs (Socket API, Engine.IO 3 a mano) y propinas de StreamElements (Astro,
+  tema `channel.tips`) entran por `external_stream_event` como alertas de tipo donación. Los tokens
+  van en `%APPDATA%\Streamer Hub\alert_sources.json`. Probado con conexiones simuladas: falta una
+  cuenta real de cada una.
+
 ## 🐛 Pendiente / ideas
 - Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).
 - Aviso de versión: publicar el JSON de la última versión en una dirección pública y cargar `UPDATE_URL`.

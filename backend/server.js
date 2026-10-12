@@ -713,6 +713,16 @@ function onSocketConnection(socket) {
         });
     });
 
+    // Donaciones importadas por la app (Streamlabs, StreamElements): entran como una alerta más
+    socket.on('external_stream_event', (eventData) => {
+        const ev = eventData && typeof eventData === 'object' ? eventData : {};
+        if (!['streamlabs', 'streamelements'].includes(ev.platform)) return;
+        emitAlert({
+            type: 'donation', platform: ev.platform, username: ev.username, amount: ev.amount,
+            amountText: ev.amountText, title: ev.title || `¡Donó ${ev.amountText || ''}!`, message: ev.message
+        });
+    });
+
     // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina
     socket.on('videoshare_play', (video) => {
         const validId = video && (
