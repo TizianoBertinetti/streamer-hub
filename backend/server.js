@@ -80,6 +80,7 @@ const retryDelays = {
     youtube: 30000
 };
 const lastUsernames = {
+    kick: config.kickUsername || '',
     tiktok: config.tiktokUsername || '',
     youtube: config.youtubeId || ''
 };
@@ -262,19 +263,36 @@ function emitStatus() {
 }
 
 // 1. KICK
+// Kick no depende de estar en vivo: si falla es la red o la API, así que reintenta rápido (5s hasta 1 min)
+let kickRetryTimer = null;
+let kickRetryDelay = 5000;
+let kickAttempt = 0;
+
 async function connectKick() {
+    clearTimeout(kickRetryTimer);
+    kickRetryTimer = null;
+    const attempt = ++kickAttempt;
+
     if (activeConnections.kick) {
         activeConnections.kick.disconnect();
         activeConnections.kick = null;
     }
     platformStatus.kick = false; emitStatus();
 
-    if (!config.kickUsername) return;
+    const username = config.kickUsername;
+    if (username !== lastUsernames.kick) {
+        kickRetryDelay = 5000;
+        lastUsernames.kick = username || '';
+    }
+    if (!username) return;
 
     try {
-        const res = await axios.get(`https://kick.com/api/v1/channels/${config.kickUsername}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+        const res = await axios.get(`https://kick.com/api/v1/channels/${encodeURIComponent(username)}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+            timeout: 15000
         });
+        // Mientras esperaba la respuesta se pidió otra conexión (cambio de usuario): esta ya no vale
+        if (attempt !== kickAttempt) return;
         const chatroomId = res.data.chatroom.id;
         const channelId = res.data.id;
 
@@ -306,6 +324,7 @@ async function connectKick() {
         });
         
         channel.bind('pusher:subscription_succeeded', () => {
+            kickRetryDelay = 5000;
             platformStatus.kick = true;
             platformStatus.kickUserId = res.data.user_id;
             platformStatus.kickChatroomId = chatroomId;
@@ -349,7 +368,15 @@ async function connectKick() {
         });
 
     } catch (error) {
-        console.error(`[Kick] Error conectando:`, error.message);
+        if (attempt !== kickAttempt) return;
+        if (error.response && error.response.status === 404) {
+            console.error(`[Kick] No existe el canal «${username}». Revisá el usuario en el Panel.`);
+            return;
+        }
+        const delay = kickRetryDelay;
+        kickRetryDelay = Math.min(kickRetryDelay * 2, 60000);
+        console.error(`[Kick] Error conectando: ${error.message}. Reintentando en ${Math.round(delay / 1000)}s...`);
+        kickRetryTimer = setTimeout(connectKick, delay);
     }
 }
 

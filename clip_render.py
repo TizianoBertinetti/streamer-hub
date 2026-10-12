@@ -5,8 +5,8 @@ textos (subtítulos y título, en un archivo .ass). Formatos:
   original     como se grabó (16:9)
   cam_top      vertical 9:16: la cámara arriba y el juego abajo
   blur         vertical: el video entero al medio y el mismo video desenfocado de fondo
-  crop         vertical: un recorte del centro (o de donde esté marcado el juego)
-Las zonas (cámara, juego) van en fracciones del cuadro: [x, y, ancho, alto] entre 0 y 1.
+  crop         vertical: la zona marcada (o, si no hay ninguna, un recorte del centro)
+Las zonas (cámara, juego, recorte) van en fracciones del cuadro: [x, y, ancho, alto] entre 0 y 1.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ LAYOUTS = (
     ("original", "Original (horizontal)"),
     ("cam_top", "Vertical: cámara arriba y juego abajo"),
     ("blur", "Vertical: video al medio con fondo desenfocado"),
-    ("crop", "Vertical: recorte del centro"),
+    ("crop", "Vertical: recorte (zona marcada o centro)"),
 )
 LAYOUT_NAMES = dict(LAYOUTS)
 VERTICAL = (1080, 1920)
@@ -145,15 +145,18 @@ def rect_px(rect, w, h):
     return px, py, max(2, pw), max(2, ph)
 
 
-def fit_crop(center_rect, w, h, aspect):
-    """El recorte más grande con la proporción `aspect` (ancho/alto) centrado en la zona marcada."""
-    if center_rect:
-        x, y, rw, rh = center_rect
-        cx, cy = (x + rw / 2) * w, (y + rh / 2) * h
+def fit_crop(zone, w, h, aspect):
+    """Recorte con la proporción `aspect` (ancho/alto). Sin zona, el más grande que entra, al centro.
+    Con una zona marcada, el más chico que la contiene entera (acerca la imagen) sin salirse del cuadro."""
+    cw, ch = (w, w / aspect) if w / h < aspect else (h * aspect, h)     # el más grande que entra
+    if zone:
+        zx, zy, zw, zh = rect_px(zone, w, h)
+        cx, cy = zx + zw / 2, zy + zh / 2
+        cw = min(cw, max(zw, zh * aspect))
+        ch = cw / aspect
     else:
         cx, cy = w / 2, h / 2
-    cw, ch = (w, w / aspect) if w / h < aspect else (h * aspect, h)
-    cw, ch = _even(cw), _even(ch)
+    cw, ch = max(2, _even(cw)), max(2, _even(ch))
     px = min(max(0, cx - cw / 2), w - cw)
     py = min(max(0, cy - ch / 2), h - ch)
     return _even(px), _even(py), cw, ch
@@ -166,14 +169,47 @@ def cam_height(cam_rect, w, h):
     return _even(min(max(want, VERTICAL[1] * 0.25), VERTICAL[1] * 0.5))
 
 
-def video_filter(layout, w, h, cam=None, game=None, ass=None):
+def main_crop(layout, w, h, cam=None, game=None, crop=None):
+    """Píxeles (x, y, ancho, alto) de la parte del cuadro que llena el vertical: en cam_top, lo de
+    abajo de la cámara; en crop, todo. None si el formato usa el video entero."""
+    W, H = VERTICAL
+    if layout == "cam_top" and cam:
+        return fit_crop(game, w, h, W / (H - cam_height(cam, w, h)))
+    if layout in ("crop", "cam_top"):
+        return fit_crop(crop or game, w, h, W / H)
+    return None
+
+
+def layout_parts(layout, w, h, cam=None, game=None, crop=None):
+    """Cómo se arma el video, para dibujarlo en la app igual que lo hace ffmpeg:
+    (ancho, alto, partes, fondo). Cada parte es (origen, destino), los dos (x, y, ancho, alto) en
+    píxeles: del cuadro y de la salida. `fondo`: detrás va el mismo video desenfocado."""
+    W, H = VERTICAL
+    if layout == "cam_top" and cam:
+        top = cam_height(cam, w, h)
+        cx, cy, cw, ch = rect_px(cam, w, h)
+        aspect = W / top                    # la cámara llena su franja: se recorta lo que sobra
+        if cw / ch > aspect:
+            src = (cx + (cw - ch * aspect) / 2, cy, ch * aspect, ch)
+        else:
+            src = (cx, cy + (ch - cw / aspect) / 2, cw, cw / aspect)
+        return W, H, [(src, (0, 0, W, top)), (main_crop(layout, w, h, cam, game), (0, top, W, H - top))], False
+    if layout == "blur":
+        fh = W * h / w
+        return W, H, [((0, 0, w, h), (0, (H - fh) / 2, W, fh))], True
+    if layout in ("crop", "cam_top"):
+        return W, H, [(main_crop(layout, w, h, cam, game, crop), (0, 0, W, H))], False
+    return w, h, [((0, 0, w, h), (0, 0, w, h))], False
+
+
+def video_filter(layout, w, h, cam=None, game=None, ass=None, crop=None):
     """Filtro de video (filter_complex) que deja la salida en [v]."""
     W, H = VERTICAL
     subs = f",ass={ass}" if ass else ""
     if layout == "cam_top" and cam:
         top = cam_height(cam, w, h)
         cx, cy, cw, ch = rect_px(cam, w, h)
-        gx, gy, gw, gh = fit_crop(game, w, h, W / (H - top))
+        gx, gy, gw, gh = main_crop(layout, w, h, cam, game)
         return (f"[0:v]split=2[c][g];"
                 f"[c]crop={cw}:{ch}:{cx}:{cy},scale={W}:{top}:force_original_aspect_ratio=increase,"
                 f"crop={W}:{top},setsar=1[top];"
@@ -186,7 +222,7 @@ def video_filter(layout, w, h, cam=None, game=None, ass=None):
                 f"[f]scale={W}:-2,setsar=1[fg];"
                 f"[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p{subs}[v]")
     if layout in ("crop", "cam_top"):
-        gx, gy, gw, gh = fit_crop(game, w, h, W / H)
+        gx, gy, gw, gh = main_crop(layout, w, h, cam, game, crop)
         return f"[0:v]crop={gw}:{gh}:{gx}:{gy},scale={W}:{H},setsar=1,format=yuv420p{subs}[v]"
     return f"[0:v]format=yuv420p{subs}[v]"
 
@@ -196,12 +232,12 @@ def output_size(layout, w, h):
 
 
 def export_args(src, dest, start, end, layout, w, h, cam=None, game=None, ass=None, encoder="libx264",
-                quality="alta"):
+                quality="alta", crop=None):
     """Comando completo de ffmpeg para exportar (correr con cwd en la carpeta del .ass)."""
     dur = max(0.1, end - start)
     return ([ffmpeg_bin(), "-y", "-hide_banner", "-v", "error", "-progress", "pipe:1", "-nostats",
              "-ss", f"{max(0.0, start):.3f}", "-t", f"{dur:.3f}", "-i", src,
-             "-filter_complex", video_filter(layout, w, h, cam, game, ass),
+             "-filter_complex", video_filter(layout, w, h, cam, game, ass, crop),
              "-map", "[v]", "-map", "0:a:0?"]
             + encoder_args(encoder, quality)
             + ["-c:a", "aac", "-b:a", "160k",
@@ -221,9 +257,9 @@ def parse_progress(line, total):
     return None
 
 
-def preview_frame(src, dest, at, layout, w, h, cam=None, game=None, ass=None, cwd=None, width=360):
+def preview_frame(src, dest, at, layout, w, h, cam=None, game=None, ass=None, cwd=None, width=360, crop=None):
     """Un cuadro de cómo va a quedar la exportación (con textos), achicado para la app."""
-    vf = video_filter(layout, w, h, cam, game, ass)
+    vf = video_filter(layout, w, h, cam, game, ass, crop)
     vf = vf[:-len("[v]")] + f",scale={width}:-2[v]"
     code, err = run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{max(0.0, at):.3f}", "-i", src,
                      "-filter_complex", vf, "-map", "[v]", "-frames:v", "1", dest], timeout=60, cwd=cwd)

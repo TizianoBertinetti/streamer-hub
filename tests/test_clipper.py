@@ -244,6 +244,12 @@ def test_rects_and_filters():
     assert h == 720 and abs(w / h - 1080 / 1920) < 0.01 and x == (1280 - w) // 2 - ((1280 - w) // 2) % 2
     x, _, w, _ = render.fit_crop([0.9, 0, 0.1, 1], 1280, 720, 9 / 16)
     assert x + w <= 1280                              # no se sale del cuadro
+    # Una zona marcada acerca: el recorte más chico de esa proporción que la contiene entera
+    x, y, w, h = render.fit_crop([0.5, 0.25, 0.1, 0.5], 1280, 720, 9 / 16)
+    assert h == 360 and abs(w / h - 9 / 16) < 0.02 and x <= 640 and x + w >= 768 and y == 180
+    assert render.main_crop("crop", 1280, 720, crop=[0.5, 0.25, 0.1, 0.5]) == (x, y, w, h)
+    assert f"crop={w}:{h}:{x}:{y}" in render.video_filter("crop", 1280, 720, crop=[0.5, 0.25, 0.1, 0.5])
+    assert render.main_crop("blur", 1280, 720) is None
     top = render.cam_height([0, 0.24, 0.21, 0.28], 1280, 720)
     assert 480 <= top <= 960 and top % 2 == 0
     f = render.video_filter("cam_top", 1280, 720, cam=[0, 0.24, 0.21, 0.28], ass="subs.ass")
@@ -280,6 +286,28 @@ def test_build_ass():
     classic = subs.build_ass(groups, 1920, 1080, style="classic")
     assert classic.count("Dialogue") == 2 and "PlayResX: 1920" in classic
     assert subs.ass_time(3725.456) == "1:02:05.46"
+    # Tamaño y altura de los textos: sin tocar, lo normal del formato
+    assert subs.text_layout(1080, 1920)["margin_v"] == round(1920 * 0.24)
+    assert subs.text_layout(1080, 1920, {"sub_pos": None, "sub_size": 100}) == subs.text_layout(1080, 1920)
+    m = subs.text_layout(1080, 1920, {"sub_size": 150, "sub_pos": 50, "title_pos": 20})
+    assert m["size"] == round(1080 * 0.072 * 1.5) and m["margin_v"] == 960 and m["title_margin"] == 384
+    moved = subs.build_ass(groups, 1080, 1920, title="T", opts={"sub_size": 150, "sub_pos": 50, "title_pos": 20})
+    assert f"Style: Sub,Arial Black,{m['size']}," in moved and ",2,60,60,960,1" in moved and ",8,60,60,384,1" in moved
+
+
+def test_layout_parts():
+    assert render.layout_parts("original", 1280, 720) == (1280, 720, [((0, 0, 1280, 720), (0, 0, 1280, 720))], False)
+    w, h, parts, blur = render.layout_parts("blur", 1280, 720)
+    assert (w, h, blur) == (1080, 1920, True) and parts[0][1] == (0, (1920 - 607.5) / 2, 1080, 607.5)
+    cam = [0, 0.24, 0.21, 0.28]
+    w, h, parts, blur = render.layout_parts("cam_top", 1280, 720, cam=cam)
+    top = render.cam_height(cam, 1280, 720)
+    (csrc, cdst), (gsrc, gdst) = parts
+    assert cdst == (0, 0, 1080, top) and gdst == (0, top, 1080, 1920 - top) and not blur
+    assert abs(csrc[2] / csrc[3] - 1080 / top) < 0.01               # la cámara llena su franja sin deformarse
+    assert gsrc == render.main_crop("cam_top", 1280, 720, cam=cam)
+    assert render.layout_parts("crop", 1280, 720, crop=[0.5, 0.25, 0.1, 0.5])[2][0][0] == \
+        render.main_crop("crop", 1280, 720, crop=[0.5, 0.25, 0.1, 0.5])
 
 
 # --- Biblioteca ---

@@ -22,9 +22,10 @@ import clip_render as render
 import clip_subs as subs
 
 
-def write_ass(edit, start, end, w, h, folder, style="karaoke", upper=False, text=None):
+def write_ass(edit, start, end, w, h, folder, style="karaoke", upper=False, text=None, opts=None):
     """Escribe el .ass (subtítulos y título) del tramo [start, end] en `folder` y devuelve su nombre
-    (None si no hay textos). `text`: el texto corregido a mano, una línea por subtítulo."""
+    (None si no hay textos). `text`: el texto corregido a mano, una línea por subtítulo.
+    `opts`: tamaño y altura de los textos (ver clip_subs.text_layout)."""
     groups = []
     words = edit.get("words")
     if edit.get("subs") and words:
@@ -34,7 +35,8 @@ def write_ass(edit, start, end, w, h, folder, style="karaoke", upper=False, text
     title = edit.get("title", "")
     if not groups and not title:
         return None
-    content = subs.build_ass(groups, w, h, start=start, end=end, style=style, title=title, upper=upper)
+    content = subs.build_ass(groups, w, h, start=start, end=end, style=style, title=title, upper=upper,
+                             opts=opts)
     name = f"subs_{time.time_ns() % 10**9}.ass"
     with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
         f.write(content)
@@ -49,9 +51,11 @@ def settings_for(clip, cfg):
     cam = edit.get("cam", regions.get("cam"))
     game = edit.get("game", regions.get("game"))
     layout = edit.get("layout") or ed.get("layout", "cam_top")
+    crop = edit.get("crop", regions.get("crop"))
     if layout == "cam_top" and not cam:
-        layout = "crop"     # sin cámara marcada no hay qué poner arriba
-    return {"layout": layout, "cam": cam, "game": game, "subs": bool(edit.get("subs", ed.get("subs", True)))}
+        layout, crop = "crop", None     # sin cámara marcada no hay qué poner arriba: se ve el juego
+    texts = {k: edit.get(k, ed.get(k)) for k in subs.TEXT_KEYS}
+    return {"layout": layout, "cam": cam, "game": game, "crop": crop, "texts": texts, "subs": bool(edit.get("subs", ed.get("subs", True)))}
 
 
 def plan(clip, library, cfg, folder, info=None):
@@ -73,10 +77,10 @@ def plan(clip, library, cfg, folder, info=None):
     w, h = info["width"], info["height"]
     ow, oh = render.output_size(s["layout"], w, h)
     ass = write_ass(edit, start, end, ow, oh, folder, ed.get("style", "karaoke"), bool(ed.get("upper", False)),
-                    text=edit.get("subs_text"))
+                    text=edit.get("subs_text"), opts=s["texts"])
     dest = os.path.join(library.exports_dir(), f"{clip['id']}_{s['layout']}.mp4")
     return {"clip": clip["id"], "src": src, "dest": dest, "start": start, "end": end, "layout": s["layout"],
-            "w": w, "h": h, "cam": s["cam"], "game": s["game"], "ass": ass}, ""
+            "w": w, "h": h, "cam": s["cam"], "game": s["game"], "crop": s["crop"], "ass": ass}, ""
 
 
 def youtube_text(clip, yt_cfg):
@@ -220,7 +224,8 @@ class ExportQueue(QObject):
             if self._cancel.is_set():
                 return False, "Cancelado."
             args = render.export_args(job["src"], job["dest"], job["start"], job["end"], job["layout"], job["w"],
-                                      job["h"], job["cam"], job["game"], job["ass"], encoder=encoder, quality=quality)
+                                      job["h"], job["cam"], job["game"], job["ass"], encoder=encoder, quality=quality,
+                                      crop=job.get("crop"))
             name = render.ENCODER_NAMES.get(encoder, encoder)
             self.progress.emit(cid, f"Exportando con {name}…", 0.0)
             try:

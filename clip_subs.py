@@ -15,6 +15,9 @@ LANGUAGES = (("", "Detectar solo"), ("es", "Español"), ("en", "Inglés"), ("pt"
 STYLES = (("karaoke", "Palabra resaltada"), ("classic", "Blanco con borde"), ("box", "Caja oscura"))
 STYLE_NAMES = dict(STYLES)
 HIGHLIGHT = "&H0000E1FF&"       # amarillo (en .ass los colores van al revés: BGR)
+TEXT_KEYS = ("sub_size", "sub_pos", "title_size", "title_pos")
+SUB_POS = {True: 24, False: 7}  # altura normal de los subtítulos (% del alto, desde abajo): vertical / horizontal
+TITLE_POS = 5                   # altura normal del título (% del alto, desde arriba)
 
 _models = {}
 _lock = threading.Lock()
@@ -124,14 +127,32 @@ def _esc(text) -> str:
     return str(text).replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title="", upper=False):
-    """Archivo .ass con los subtítulos (y el título arriba) para un video de `width`×`height`.
-    `start`/`end`: el tramo exportado; los tiempos quedan relativos a `start`."""
+def text_layout(width, height, opts=None, style="karaoke"):
+    """Tamaños y márgenes (en píxeles del video) de los subtítulos y del título. `opts`: sub_size y
+    title_size en % (100 = normal); sub_pos = % del alto desde abajo y title_pos = % desde arriba
+    (None = lo normal del formato). Lo usan el .ass y la vista en vivo del editor."""
+    o = opts or {}
+
+    def value(key, default, low, high):
+        v = o.get(key)
+        return default if v is None else min(max(float(v), low), high)
     vertical = height > width
-    size = round(min(width, height) * (0.072 if vertical else 0.062))
-    margin_v = round(height * (0.24 if vertical else 0.07))
-    border, outline, back = (3, 14, "&H96000000") if style == "box" else (1, max(3, size // 14), "&H00000000")
-    title_size = round(size * 0.85)
+    base = min(width, height) * (0.072 if vertical else 0.062)
+    size = round(base * value("sub_size", 100, 40, 250) / 100)
+    title_size = round(base * 0.85 * value("title_size", 100, 40, 250) / 100)
+    return {"size": size, "title_size": title_size,
+            "margin_v": round(height * value("sub_pos", SUB_POS[vertical], 0, 95) / 100),
+            "title_margin": round(height * value("title_pos", TITLE_POS, 0, 95) / 100),
+            "outline": 14 if style == "box" else max(3, size // 14),
+            "title_outline": max(10, title_size // 4)}
+
+
+def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title="", upper=False, opts=None):
+    """Archivo .ass con los subtítulos (y el título arriba) para un video de `width`×`height`.
+    `start`/`end`: el tramo exportado; los tiempos quedan relativos a `start`. `opts`: ver text_layout."""
+    m = text_layout(width, height, opts, style)
+    size, margin_v, title_size, outline = m["size"], m["margin_v"], m["title_size"], m["outline"]
+    border, back = (3, "&H96000000") if style == "box" else (1, "&H00000000")
     head = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
         "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
@@ -142,7 +163,7 @@ def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title
         f"Style: Sub,Arial Black,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,{back},-1,0,0,0,100,100,0,0,"
         f"{border},{outline},0,2,60,60,{margin_v},1",
         f"Style: Title,Arial Black,{title_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,"
-        f"3,{max(10, title_size // 4)},0,8,60,60,{round(height * 0.05)},1",
+        f"3,{m['title_outline']},0,8,60,60,{m['title_margin']},1",
         "", "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]

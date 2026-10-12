@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal, S
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QLabel, QLineEdit, QListView, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QProgressBar, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
+    QListWidgetItem, QPlainTextEdit, QProgressBar, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
 import clip_export
@@ -162,7 +162,7 @@ class ClipperUI(QObject):
     def create_live_page(self):
         body, lay = ui.page_body()
 
-        add = ui.Panel("Vigilar un canal", "監視")
+        add = ui.Panel("Vigilar un canal")
         self.inp_channel = QLineEdit()
         self.inp_channel.setPlaceholderText("Nombre o link del canal de Kick")
         self.inp_channel.returnPressed.connect(self._watch)
@@ -180,7 +180,7 @@ class ClipperUI(QObject):
         add.add(ui.note("Mientras vigila, la app baja el stream todo el tiempo (de 0,6 a 4 GB por hora según "
                         "la calidad) y guarda solo los últimos minutos para poder cortar hacia atrás."))
 
-        watch = ui.Panel("Vigilando", "監視中", actions=[
+        watch = ui.Panel("Vigilando", actions=[
             ui.button("Clip de todos", "ghost", "small", on_click=lambda: self.clip_now(None)),
         ])
         self.rows_box = QVBoxLayout()
@@ -191,7 +191,7 @@ class ClipperUI(QObject):
         watch.add(self.rows_box)
 
         self.list_log = ui.log_list(200)
-        log = ui.Panel("Momentos", "瞬間", actions=[
+        log = ui.Panel("Momentos", actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
         ])
         log.add(self.list_log)
@@ -249,7 +249,7 @@ class ClipperUI(QObject):
     def create_vod_page(self):
         body, lay = ui.page_body()
 
-        find = ui.Panel("Buscar un VOD", "録画")
+        find = ui.Panel("Buscar un VOD")
         self.inp_vod = QLineEdit()
         self.inp_vod.setPlaceholderText("Canal de Kick o link de un VOD")
         self.inp_vod.returnPressed.connect(self._find_vods)
@@ -268,7 +268,7 @@ class ClipperUI(QObject):
         self.list_vods.currentRowChanged.connect(self._on_vod_selected)
         find.add(self.list_vods, 1)
 
-        scan = ui.Panel("Analizar", "解析")
+        scan = ui.Panel("Analizar")
         self.lbl_vod_sel = ui.label("Elegí un VOD de la lista.", "muted", wrap=True)
         self.lbl_vod_sel.setMinimumWidth(10)
         scan.add(self.lbl_vod_sel)
@@ -432,7 +432,7 @@ class ClipperUI(QObject):
     def create_library_page(self):
         body, lay = ui.page_body()
 
-        lib = ui.Panel("Clips", "切り抜き", grow=True, actions=[
+        lib = ui.Panel("Clips", grow=True, actions=[
             ui.button("Abrir carpeta", "ghost", "small", on_click=lambda: open_path(self.library.folder)),
         ])
         self.cb_filter = QComboBox()
@@ -479,7 +479,7 @@ class ClipperUI(QObject):
                         "nunca lo abriste, con el formato por defecto, la cámara marcada de su canal y "
                         "subtítulos automáticos."))
 
-        detail = ui.Panel("Detalle", "詳細")
+        detail = ui.Panel("Detalle")
         self.lbl_clip = ui.label("Elegí un clip.", "muted", wrap=True)
         self.lbl_clip.setMinimumWidth(10)
         detail.add(self.lbl_clip)
@@ -712,6 +712,7 @@ class ClipperUI(QObject):
             self.txt_subs.setPlainText(subs.groups_text(subs.group_words(words)))
             self._loading = False
             self._subs_text_dirty = False
+            self._sync_view()
             ui.set_status_text(self.lbl_subs, "ok" if words else "warn",
                                f"{len(words)} palabras." if words else "No se escuchó a nadie hablar.")
 
@@ -774,8 +775,11 @@ class ClipperUI(QObject):
         self.cb_clip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.cb_clip.activated.connect(lambda i: self.open_in_editor(self.cb_clip.itemData(i)))
 
-        video = ui.Panel("Clip", "映像")
+        video = ui.Panel("Clip")
         video.add(self.cb_clip)
+        self.seg_view = ui.Segmented((("result", "Cómo va a salir"), ("source", "Como se grabó")), "result")
+        self.seg_view.changed.connect(lambda k: self.video.set_result(k == "result"))
+        video.add(self.seg_view)
         self.video = VideoView()
         self.player = QMediaPlayer()
         self.audio = QAudioOutput()
@@ -801,10 +805,11 @@ class ClipperUI(QObject):
                       tooltip="La salida del recorte pasa a donde está el cabezal"),
             ui.button("Ver recorte", size="small", on_click=self._play_range),
         ))
-        video.add(ui.note("Arrastrá las manijas bermellón para recortar. Las rayitas azules son mensajes del chat."))
+        video.add(ui.note("Arrastrá las manijas bermellón para recortar. Las rayitas azules son mensajes del "
+                          "chat. Los textos acá son aproximados: la vista previa de Exportar es la exacta."))
 
         # Formato
-        fmt = ui.Panel("Formato", "形式")
+        fmt = ui.Panel("Formato")
         self.cb_layout = QComboBox()
         for key, text in render.LAYOUTS:
             self.cb_layout.addItem(text, key)
@@ -815,16 +820,16 @@ class ClipperUI(QObject):
         fmt.add(self.seg_region)
         self.picker = RegionPicker()
         self.picker.changed.connect(self._on_region)
+        self.picker.mode_picked.connect(self._on_zone_picked)
         fmt.add(self.picker)
-        fmt.add(ui.button_row(
-            ui.button("Usar el cuadro actual", "ghost", "small", on_click=self._grab_frame),
-            ui.button("Borrar zona", "ghost", "small", on_click=self._clear_region),
-        ))
-        fmt.add(ui.note("Arrastrá sobre el cuadro para marcar la cámara (arriba en el vertical) y el juego. "
-                        "Quedan guardadas para los próximos clips del mismo canal."))
+        self.btn_grab = ui.button("Usar el cuadro actual", "ghost", "small", on_click=lambda: self._grab_frame())
+        self.btn_clear = ui.button("Borrar zona", "ghost", "small", on_click=self._clear_region)
+        fmt.add(ui.button_row(self.btn_grab, self.btn_clear))
+        self.lbl_zones = ui.note("")
+        fmt.add(self.lbl_zones)
 
         # Textos
-        texts = ui.Panel("Textos", "字幕")
+        texts = ui.Panel("Textos")
         self.inp_vtitle = QLineEdit()
         self.inp_vtitle.setPlaceholderText("Título arriba (opcional)")
         self.inp_vtitle.textChanged.connect(lambda *_: self._changed_edit(preview=True))
@@ -854,6 +859,16 @@ class ClipperUI(QObject):
         form.add_row("", self.chk_subs)
         form.add_row("Estilo", self.cb_style)
         form.add_row("", self.chk_upper)
+        self.text_sliders = {}
+        for key, name, low, high in (("sub_size", "Tamaño", 60, 180), ("sub_pos", "Altura", 2, 90),
+                                     ("title_size", "Tamaño del título", 60, 180),
+                                     ("title_pos", "Altura del título", 10, 100)):
+            sld = QSlider(Qt.Horizontal)
+            sld.setRange(low, high)
+            sld.valueChanged.connect(lambda _v, k=key: self._on_text_slider(k))
+            self.text_sliders[key] = sld
+            form.add_row(name, sld)
+        form.add_row("", ui.button("Tamaños y alturas normales", "ghost", "small", on_click=self._reset_texts))
         form.add_row("Idioma", self.cb_lang)
         form.add_row("Modelo", self.cb_model)
         texts.add(form)
@@ -869,11 +884,11 @@ class ClipperUI(QObject):
         texts.add(self.txt_subs)
 
         # Exportar
-        export = ui.Panel("Exportar", "書き出し")
+        export = ui.Panel("Exportar")
         self.lbl_preview = QLabel()
         self.lbl_preview.setObjectName("clipPreview")
         self.lbl_preview.setAlignment(Qt.AlignCenter)
-        self.lbl_preview.setMinimumHeight(280)
+        self.lbl_preview.setMinimumHeight(370)
         self.lbl_preview.setText("Vista previa")
         export.add(self.lbl_preview)
         self.cb_equality = QComboBox()
@@ -905,6 +920,7 @@ class ClipperUI(QObject):
         lay.addLayout(ui.columns([fmt], [texts], stretches=[1, 1]))
         self._fill_editor_combo()
         self._load_editor_defaults()
+        self._sync_zones()
         self._sync_whisper()
         self._set_editor_enabled(False)
         if self.library.clips:
@@ -914,7 +930,8 @@ class ClipperUI(QObject):
     def _set_editor_enabled(self, on):
         for w in (self.trim, self.btn_play_pause, self.cb_layout, self.seg_region, self.picker, self.inp_vtitle,
                   self.chk_subs, self.cb_style, self.chk_upper, self.btn_transcribe, self.txt_subs,
-                  self.btn_export, self.btn_upload, self.cb_lang, self.cb_model):
+                  self.btn_export, self.btn_upload, self.cb_lang, self.cb_model, self.seg_view,
+                  *self.text_sliders.values()):
             w.setEnabled(on)
         self.btn_upload.setVisible(self.youtube.connected)
 
@@ -943,7 +960,7 @@ class ClipperUI(QObject):
     def _regions_for(self, clip):
         regions = (self.cfg.get("regions") or {}).get(clip.get("source", ""), {})
         edit = clip.get("edit") or {}
-        return edit.get("cam", regions.get("cam")), edit.get("game", regions.get("game"))
+        return [edit.get(k, regions.get(k)) for k in ("cam", "game", "crop")]
 
     def open_in_editor(self, clip_id):
         clip = self.library.get(clip_id)
@@ -965,8 +982,9 @@ class ClipperUI(QObject):
         self.inp_vtitle.setText(edit.get("title", ""))
         if "subs" in edit:
             self.chk_subs.setChecked(bool(edit["subs"]))
-        cam, game = self._regions_for(clip)
-        self.picker.set_regions(cam, game)
+        self.picker.set_regions(*self._regions_for(clip))
+        self._load_text_sliders(edit)
+        self._sync_zones()
         words = edit.get("words")
         if edit.get("subs_text") is not None:
             self.txt_subs.setPlainText(edit["subs_text"])
@@ -977,6 +995,7 @@ class ClipperUI(QObject):
         ui.set_status_text(self.lbl_subs, "ok" if words else "idle",
                            "Transcripto." if words else "Sin transcribir.")
         self._loading = False
+        self._sync_view()
         self.player.setSource(QUrl.fromLocalFile(path))
         self.player.setPosition(int(float(edit.get("in", 0)) * 1000))
         self._fill_editor_combo()
@@ -1021,6 +1040,7 @@ class ClipperUI(QObject):
     def _on_position(self, ms):
         t = ms / 1000
         self.trim.set_pos(t)
+        self.video.set_time(t)
         stop = getattr(self, "_stop_at", None)
         if stop is not None and t >= stop:
             self._stop_at = None
@@ -1041,10 +1061,113 @@ class ClipperUI(QObject):
         self._changed_edit(preview=True)
 
     # --- Zonas (cámara y juego) ---
+    ZONE_NOTES = {
+        "cam_top": "Arrastrá sobre el cuadro para marcar la cámara (va arriba) y el juego (va abajo, acercado "
+                   "a lo que marques). Lo oscurecido queda afuera del video.",
+        "crop": "Arrastrá sobre el cuadro para marcar lo que querés que se vea: el video se acerca a esa "
+                "zona. Sin zona, sale el centro. Lo oscurecido queda afuera del video.",
+        "blur": "Este formato muestra el video entero: no usa zonas.",
+        "original": "Este formato muestra el video entero: no usa zonas.",
+    }
+
     def _on_layout(self, *_):
+        self._sync_zones()
         self._changed_edit(preview=True)
 
+    def _sync_zones(self):
+        """Solo se marcan las zonas que usa el formato elegido: cámara y juego, el recorte o ninguna."""
+        layout = self.cb_layout.currentData()
+        kinds = {"cam_top": ("cam", "game"), "crop": ("crop",)}.get(layout, ())
+        self.picker.set_kinds(kinds, getattr(self, "_zone_mode", "cam"))
+        self.seg_region.setVisible(len(kinds) > 1)
+        self.btn_grab.setVisible(bool(kinds))
+        self.btn_clear.setVisible(bool(kinds))
+        note = self.ZONE_NOTES.get(layout, "")
+        if kinds:
+            note += " Quedan guardadas para los próximos clips del mismo canal."
+        self.lbl_zones.setText(f"※ {note}")
+        self._sync_outline()
+
+    def _sync_outline(self):
+        """Marca en el cuadro la parte que de verdad entra en el video (la zona, llevada a su proporción)."""
+        w, h = self.info.get("width"), self.info.get("height")
+        layout, cam, game, crop = self._layout_args()
+        area = render.main_crop(layout, w, h, cam, game, crop) if w and h else None
+        self.picker.set_outline([area[0] / w, area[1] / h, area[2] / w, area[3] / h] if area else None)
+        self._sync_sub_default()
+        self._sync_view()
+
+    def _on_zone_picked(self, kind):
+        """Se agarró sobre el cuadro la otra zona: pasa a ser la que se está marcando."""
+        self._zone_mode = kind
+        self.seg_region.set_current(kind)
+
+    # --- Tamaño y altura de los textos ---
+    def _vertical_out(self):
+        return self._layout_args()[0] != "original"
+
+    def _load_text_sliders(self, edit):
+        """Lo guardado en el clip o, si no, lo de por defecto. La altura de los subtítulos sin tocar
+        (None) sigue a la normal del formato."""
+        ed = self.cfg.get("editor") or {}
+        get = lambda k: edit.get(k, ed.get(k))
+        self._sub_pos_set = get("sub_pos") is not None
+        loading, self._loading = getattr(self, "_loading", False), True
+        self.text_sliders["sub_size"].setValue(int(get("sub_size") or 100))
+        self.text_sliders["title_size"].setValue(int(get("title_size") or 100))
+        title_pos = get("title_pos")
+        self.text_sliders["title_pos"].setValue(100 - int(subs.TITLE_POS if title_pos is None else title_pos))
+        if self._sub_pos_set:
+            self.text_sliders["sub_pos"].setValue(int(get("sub_pos")))
+        self._loading = loading
+        self._sync_sub_default()
+
+    def _sync_sub_default(self):
+        if getattr(self, "_sub_pos_set", False) or not hasattr(self, "text_sliders"):
+            return
+        loading, self._loading = getattr(self, "_loading", False), True
+        self.text_sliders["sub_pos"].setValue(subs.SUB_POS[self._vertical_out()])
+        self._loading = loading
+
+    def _on_text_slider(self, key):
+        if getattr(self, "_loading", False):
+            return
+        if key == "sub_pos":
+            self._sub_pos_set = True
+        self._changed_edit(preview=True)
+
+    def _reset_texts(self):
+        self._load_text_sliders({k: None for k in subs.TEXT_KEYS} | {"sub_size": 100, "title_size": 100})
+        self._changed_edit(preview=True)
+
+    def _text_opts(self):
+        s = self.text_sliders
+        return {"sub_size": s["sub_size"].value(), "title_size": s["title_size"].value(),
+                "sub_pos": s["sub_pos"].value() if getattr(self, "_sub_pos_set", False) else None,
+                "title_pos": 100 - s["title_pos"].value()}      # el deslizador sube hacia la derecha
+
+    def _groups(self):
+        """Los subtítulos del clip abierto (con lo corregido a mano), o [] si no van."""
+        edit = (self.current or {}).get("edit") or {}
+        words = edit.get("words")
+        if not (self.current and self.chk_subs.isChecked() and words):
+            return []
+        groups = subs.group_words(words)
+        typed = self.txt_subs.toPlainText()
+        if edit.get("subs_text") is not None or typed.strip():
+            groups = subs.apply_text(groups, typed)
+        return groups
+
+    def _sync_view(self):
+        """Pasa al reproductor lo que hace falta para mostrar en vivo cómo va a salir el video."""
+        if not hasattr(self, "txt_subs"):
+            return
+        self.video.set_layout(*self._layout_args())
+        self.video.set_texts(self._groups(), self.inp_vtitle.text().strip(), self.cb_style.currentData(),
+                             self.chk_upper.isChecked(), self._text_opts())
+
     def _on_region_mode(self, mode):
+        self._zone_mode = mode
         self.picker.mode = mode
         self.picker.update()
 
@@ -1057,10 +1180,11 @@ class ClipperUI(QObject):
         edit[kind] = rect
         self.current["edit"] = edit
         self._save()
+        self._sync_outline()
         self._changed_edit(preview=True)
 
     def _clear_region(self):
-        if not self.current:
+        if not self.current or not self.picker.mode:
             return
         kind = self.picker.mode
         self.picker.regions[kind] = None
@@ -1070,6 +1194,7 @@ class ClipperUI(QObject):
         edit[kind] = None
         self.current["edit"] = edit
         self._save()
+        self._sync_outline()
         self._changed_edit(preview=True)
 
     def _grab_frame(self, at=None):
@@ -1092,16 +1217,18 @@ class ClipperUI(QObject):
             return
         if text:
             self._subs_text_dirty = True
+        self._sync_view()
         self._edit_timer.start()
         if preview:
             self._preview_timer.start()
 
     def _current_edit(self):
         edit = dict(self.current.get("edit") or {})
-        cam, game = self.picker.regions.get("cam"), self.picker.regions.get("game")
         edit.update({"in": round(self.trim.in_t, 2), "out": round(self.trim.out_t, 2),
                      "layout": self.cb_layout.currentData(), "title": self.inp_vtitle.text().strip(),
-                     "subs": self.chk_subs.isChecked(), "cam": cam, "game": game})
+                     "subs": self.chk_subs.isChecked()})
+        edit.update({k: self.picker.regions.get(k) for k in ("cam", "game", "crop")})
+        edit.update(self._text_opts())
         if getattr(self, "_subs_text_dirty", False):
             edit["subs_text"] = self.txt_subs.toPlainText()
         return edit
@@ -1116,6 +1243,7 @@ class ClipperUI(QObject):
         ed = self.cfg.setdefault("editor", {})
         ed.update({"layout": edit["layout"], "subs": edit["subs"], "style": self.cb_style.currentData(),
                    "upper": self.chk_upper.isChecked()})
+        ed.update(self._text_opts())
         self._save()
 
     # --- Textos y vista previa ---
@@ -1125,26 +1253,26 @@ class ClipperUI(QObject):
         typed = self.txt_subs.toPlainText()
         text = typed if edit.get("subs_text") is not None or typed.strip() else None
         return clip_export.write_ass(edit, start, end, w, h, self.tmp, self.cb_style.currentData(),
-                                     self.chk_upper.isChecked(), text=text)
+                                     self.chk_upper.isChecked(), text=text, opts=self._text_opts())
 
     def _layout_args(self):
         layout = self.cb_layout.currentData()
-        cam, game = self.picker.regions.get("cam"), self.picker.regions.get("game")
+        cam, game, crop = (self.picker.regions.get(k) for k in ("cam", "game", "crop"))
         if layout == "cam_top" and not cam:
-            layout = "crop"     # sin cámara marcada no hay qué poner arriba
-        return layout, cam, game
+            layout, crop = "crop", None     # sin cámara marcada no hay qué poner arriba: se ve el juego
+        return layout, cam, game, crop
 
     def _render_preview(self):
         if not self.current or not self.info.get("width"):
             return
         src = self.library.file(self.current)
-        layout, cam, game = self._layout_args()
+        layout, cam, game, crop = self._layout_args()
         w, h = self.info["width"], self.info["height"]
         ow, oh = render.output_size(layout, w, h)
         at = min(max(self.player.position() / 1000, self.trim.in_t), self.trim.out_t)
         ass = self._ass(at, at + 5, ow, oh)
         dest = os.path.join(self.tmp, "preview.png")
-        width = 150 if oh > ow else 330
+        width = 200 if oh > ow else 330
 
         wanted = self.cb_layout.currentData()
 
@@ -1161,7 +1289,7 @@ class ClipperUI(QObject):
                 elif self.lbl_export.property("state") == "warn":
                     ui.set_status_text(self.lbl_export, "idle", "")
         self.bridge.run(lambda: render.preview_frame(src, dest, at, layout, w, h, cam, game, ass,
-                                                     cwd=self.tmp, width=width), done)
+                                                     cwd=self.tmp, width=width, crop=crop), done)
 
     # --- Subtítulos ---
     def _sync_whisper(self):
@@ -1220,6 +1348,7 @@ class ClipperUI(QObject):
                 self.txt_subs.setPlainText(subs.groups_text(subs.group_words(result)))
                 self._loading = False
                 self._subs_text_dirty = False
+                self._sync_view()
                 n = len(result)
                 ui.set_status_text(self.lbl_subs, "ok" if n else "warn",
                                    f"{n} palabras en {time.time() - started:.0f} s." if n
@@ -1255,7 +1384,7 @@ class ClipperUI(QObject):
     def create_settings_page(self):
         body, lay = ui.page_body()
 
-        det = ui.Panel("Cuándo cortar", "検出")
+        det = ui.Panel("Cuándo cortar")
         self.chk_auto = QCheckBox("Cortar solo cuando explota el chat")
         self.chk_auto.setChecked(bool(self.cfg.get("auto", True)))
         self.chk_auto.toggled.connect(lambda v: self._set("auto", bool(v)))
@@ -1277,7 +1406,7 @@ class ClipperUI(QObject):
                      hint="Espera mínima para cortar otro pico de chat del mismo canal.")
         det.add(form)
 
-        vid = ui.Panel("Video y carpeta", "保存")
+        vid = ui.Panel("Video y carpeta")
         self.cb_def_quality = QComboBox()
         for key, text in QUALITIES:
             self.cb_def_quality.addItem(text, key)
@@ -1305,7 +1434,7 @@ class ClipperUI(QObject):
                             "«winget install Gyan.FFmpeg» y reabrí la app."))
 
         own_cfg = self.cfg.setdefault("own", {})
-        own = ui.Panel("Mi stream", "自分の配信", actions=[self.hub.status_badge("obs")])
+        own = ui.Panel("Mi stream", actions=[self.hub.status_badge("obs")])
         self.chk_own = QCheckBox("Clipear mi stream")
         self.chk_own.setChecked(bool(own_cfg.get("enabled")))
         self.chk_own.toggled.connect(lambda v: self.engine.set_own(self.hub.obs_controller, bool(v)))
@@ -1349,7 +1478,7 @@ class ClipperUI(QObject):
 
     def _youtube_panel(self):
         yt_cfg = self.cfg.setdefault("youtube", {})
-        yt = ui.Panel("YouTube", "投稿")
+        yt = ui.Panel("YouTube")
         self.lbl_yt = ui.label("", "muted", wrap=True)
         self.lbl_yt.setMinimumWidth(10)
         yt.add(self.lbl_yt)
@@ -1493,11 +1622,11 @@ class ClipperUI(QObject):
     def create_info_page(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Qué hace", "概要")
+        doc.heading("Qué hace")
         doc.paragraph("El Clipper mira directos de Kick (de cualquier canal, o el tuyo con OBS), encuentra los "
                       "mejores momentos y los corta en clips. Después los editás acá mismo: recortar, pasar a "
                       "vertical para TikTok, Shorts o Reels, título y subtítulos automáticos.")
-        doc.heading("Canales de Kick", "チャンネル")
+        doc.heading("Canales de Kick")
         doc.steps([
             "En **En vivo**, escribí el nombre del canal (o pegá su link) y tocá **Vigilar canal**.",
             "La app guarda los últimos minutos del stream y lee su chat. Cuando el chat explota (muchos más "
@@ -1507,7 +1636,7 @@ class ClipperUI(QObject):
             "También podés tocar **Clip ahora** cuando veas algo bueno: el clip incluye lo que pasó antes.",
             "Los clips aparecen en **Clips**, con el chat de ese momento.",
         ])
-        doc.heading("Tu stream", "自分の配信")
+        doc.heading("Tu stream")
         doc.steps([
             "En OBS: Ajustes → Salida → Búfer de repetición, activalo (2 minutos o más) y encendelo.",
             "Conectá OBS en **Control Deck → Conexión OBS**.",
@@ -1515,7 +1644,7 @@ class ClipperUI(QObject):
             "Cortan clips: los picos de tu chat, `!clip` (de los mods, o de quien elijas), los regalos y "
             "donaciones grandes, las raids y la acción **Clipper: clip ahora** del Control Deck.",
         ])
-        doc.heading("VODs", "録画")
+        doc.heading("VODs")
         doc.steps([
             "En **VODs**, escribí el canal (o pegá el link de un VOD) y tocá **Ver VODs**.",
             "Elegí un VOD, cuántos momentos querés y tocá **Buscar momentos**.",
@@ -1525,7 +1654,7 @@ class ClipperUI(QObject):
             "(en 12 horas de Spreen, unos 80). Un VOD de 12 horas tarda unos 15 minutos en total.",
             "Los clips aparecen en **Clips**, con el chat de ese momento y la hora del VOD.",
         ])
-        doc.heading("Editor", "編集")
+        doc.heading("Editor")
         doc.bullets([
             "Arrastrá las manijas de la línea de tiempo para dejar solo lo bueno.",
             "**Vertical: cámara arriba y juego abajo** necesita que marques la cámara sobre el cuadro "
@@ -1534,13 +1663,13 @@ class ClipperUI(QObject):
             "podés corregir el texto antes de exportar.",
             "Lo exportado queda en la carpeta `exportados`, listo para subir.",
         ])
-        doc.heading("Exportar varios", "一括")
+        doc.heading("Exportar varios")
         doc.bullets([
             "En **Clips**, elegí varios con Ctrl o Shift + clic y tocá **Exportar**.",
             "Cada uno sale con lo que tenga editado. Si nunca lo abriste: el formato por defecto, la cámara "
             "marcada de su canal y subtítulos automáticos (los transcribe solo).",
         ])
-        doc.heading("Subir a YouTube", "投稿")
+        doc.heading("Subir a YouTube")
         doc.steps([
             "Entrá a **console.cloud.google.com** y creá un proyecto (es gratis).",
             "En **APIs y servicios → Biblioteca**, habilitá **YouTube Data API v3**.",

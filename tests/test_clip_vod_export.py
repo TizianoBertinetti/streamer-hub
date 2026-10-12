@@ -128,6 +128,11 @@ def test_plan_uses_defaults_and_channel_regions():
     cfg["regions"] = {"kick:canal": {"cam": [0, 0, 0.3, 0.3]}}
     job, _ = clip_export.plan(clip, lib, cfg, tmp)
     assert job["layout"] == "cam_top" and job["cam"] == [0, 0, 0.3, 0.3]
+    # En el recorte vertical se usa la zona de recorte del canal
+    cfg["regions"]["kick:canal"]["crop"] = [0.4, 0.2, 0.2, 0.6]
+    lib.update(clip["id"], edit={"layout": "crop"})
+    job, _ = clip_export.plan(lib.get(clip["id"]), lib, cfg, tmp)
+    assert job["layout"] == "crop" and job["crop"] == [0.4, 0.2, 0.2, 0.6]
     # Lo editado gana: recorte, título y subtítulos
     words = [{"s": 0.5, "e": 0.9, "w": "hola"}, {"s": 1.0, "e": 1.4, "w": "gente"}]
     lib.update(clip["id"], edit={"in": 1, "out": 3, "layout": "blur", "title": "Título", "words": words})

@@ -2,15 +2,19 @@
 
 ActivityGraph   barras del chat por segundo (las que superan el ritmo normal, en bermellón)
 TrimBar         línea de tiempo del editor: entrada y salida arrastrables y cabezal
-RegionPicker    un cuadro del video donde se marca con el mouse la cámara o el juego
-VideoView       el video del reproductor (QVideoSink), con el fondo del tema
+RegionPicker    un cuadro del video donde se marca con el mouse la cámara, el juego o el recorte
+VideoView       el video del reproductor (QVideoSink): como se grabó o armado como va a salir
 """
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import (
+    QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
+)
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+import clip_render as render
+import clip_subs as subs
 from ui_theme import theme
 
 
@@ -289,7 +293,11 @@ class TrimBar(_Painted):
 
 
 class VideoView(_Painted):
-    """Pantalla del reproductor: recibe los cuadros de un QVideoSink y los dibuja sin deformar."""
+    """Pantalla del reproductor: recibe los cuadros de un QVideoSink. Con `result` prendido arma en
+    vivo el video como va a salir (formato, zonas y textos); si no, muestra el clip como se grabó."""
+
+    # Colores del video (los mismos que quema ffmpeg), no de la interfaz
+    TEXT, HOT, EDGE = QColor(255, 255, 255), QColor(255, 225, 0), QColor(0, 0, 0)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -297,17 +305,45 @@ class VideoView(_Painted):
         self.sink = QVideoSink(self)
         self.sink.videoFrameChanged.connect(self._on_frame)
         self.image = QImage()
+        self.result = True
+        self.layout_args = ("original", None, None, None)
+        self.groups, self.title, self.style, self.upper, self.text_opts = [], "", "karaoke", False, {}
+        self.t = 0.0
         self.setMinimumSize(320, 180)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
 
     def sizeHint(self):
-        return QSize(480, 270)
+        return QSize(480, self.heightForWidth(480))
 
     def hasHeightForWidth(self):
         return True
 
     def heightForWidth(self, w):
-        return int(w * 9 / 16)
+        # El resultado vertical necesita más alto para verse de un tamaño razonable
+        tall = self.result and self.layout_args[0] != "original"
+        return int(min(w * 0.8, 540)) if tall else int(w * 9 / 16)
+
+    def set_result(self, on):
+        self.result = bool(on)
+        self.updateGeometry()
+        self.update()
+
+    def set_layout(self, layout, cam=None, game=None, crop=None):
+        self.layout_args = (layout, cam, game, crop)
+        self.updateGeometry()
+        self.update()
+
+    def set_texts(self, groups, title="", style="karaoke", upper=False, opts=None):
+        self.groups, self.title, self.style, self.upper = list(groups), title, style, upper
+        self.text_opts = dict(opts or {})
+        self.update()
+
+    def set_time(self, t):
+        self.t = t
+        if self.result and self.groups:
+            self.update()
 
     def _on_frame(self, frame):
         if frame.isValid():
@@ -325,28 +361,105 @@ class VideoView(_Painted):
             p.setPen(theme.color("preview_ink"))
             p.drawText(self.rect(), Qt.AlignCenter, "Elegí un clip")
             return
-        img = self.image.size().scaled(self.size(), Qt.KeepAspectRatio)
-        target = QRectF((self.width() - img.width()) / 2, (self.height() - img.height()) / 2,
-                        img.width(), img.height())
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        p.drawImage(target, self.image)
+        iw, ih = self.image.width(), self.image.height()
+        if self.result:
+            ow, oh, parts, blur = render.layout_parts(self.layout_args[0], iw, ih, *self.layout_args[1:])
+        else:
+            ow, oh, parts, blur = iw, ih, [((0, 0, iw, ih), (0, 0, iw, ih))], False
+        fit = QSize(ow, oh).scaled(self.size(), Qt.KeepAspectRatio)
+        canvas = QRectF((self.width() - fit.width()) / 2, (self.height() - fit.height()) / 2,
+                        fit.width(), fit.height())
+        k = canvas.width() / ow
+        p.setClipRect(canvas)
+        if blur:
+            # Fondo desenfocado: el cuadro achicado a casi nada y vuelto a agrandar
+            bw = min(iw, ih * ow / oh)
+            small = self.image.copy(int((iw - bw) / 2), 0, int(bw), ih).scaled(
+                27, 48, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            p.drawImage(canvas, small)
+        for src, dst in parts:
+            p.drawImage(QRectF(canvas.left() + dst[0] * k, canvas.top() + dst[1] * k, dst[2] * k, dst[3] * k),
+                        self.image, QRectF(*src))
+        if self.result:
+            self._draw_texts(p, canvas, ow, oh)
+
+    # --- Textos (una aproximación a lo que después quema ffmpeg con el .ass) ---
+    def _draw_texts(self, p, canvas, ow, oh):
+        group = next((g for g in self.groups if g["s"] <= self.t < g["e"]), None)
+        if not self.title and not group:
+            return
+        m = subs.text_layout(ow, oh, self.text_opts, self.style)
+        k = canvas.height() / oh
+        p.setRenderHint(QPainter.Antialiasing, True)
+        if self.title:
+            self._draw_block(p, canvas, [(w, False) for w in self.title.split()], m["title_size"] * k,
+                             m["title_outline"] * k, True, 60 * k, top=canvas.top() + m["title_margin"] * k)
+        if group:
+            words = group["words"]
+            hot = -1
+            if self.style == "karaoke":
+                hot = max((i for i, w in enumerate(words) if i == 0 or w["s"] <= self.t), default=0)
+            texts = [(w["w"].upper() if self.upper else w["w"], i == hot) for i, w in enumerate(words)]
+            self._draw_block(p, canvas, texts, m["size"] * k, m["outline"] * k, self.style == "box", 60 * k,
+                             bottom=canvas.bottom() - m["margin_v"] * k)
+
+    def _draw_block(self, p, canvas, words, px, edge, box, margin, top=None, bottom=None):
+        """Líneas centradas de palabras (texto, resaltada): con borde negro o sobre una caja."""
+        font = QFont("Arial Black")
+        font.setPixelSize(max(5, round(px * 0.71)))     # el tamaño del .ass es el alto de línea, no el de la letra
+        fm = QFontMetricsF(font)
+        space = fm.horizontalAdvance(" ")
+        max_w = canvas.width() - 2 * margin
+        lines, cur, cur_w = [], [], 0.0
+        for text, hot in words:
+            w = fm.horizontalAdvance(text)
+            if cur and cur_w + space + w > max_w:
+                lines.append((cur, cur_w))
+                cur, cur_w = [], 0.0
+            cur_w += (space if cur else 0.0) + w
+            cur.append((text, hot, w))
+        if cur:
+            lines.append((cur, cur_w))
+        y = top if top is not None else bottom - fm.height() * len(lines)
+        for line, width in lines:
+            x = canvas.center().x() - width / 2
+            if box:
+                p.fillRect(QRectF(x - edge, y - edge / 2, width + 2 * edge, fm.height() + edge), self.EDGE)
+            for text, hot, w in line:
+                path = QPainterPath()
+                path.addText(x, y + fm.ascent(), font, text)
+                if not box:
+                    p.strokePath(path, QPen(self.EDGE, 2 * edge, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.fillPath(path, self.HOT if hot else self.TEXT)
+                x += w + space
+            y += fm.height()
 
 
 class RegionPicker(_Painted):
-    """Un cuadro del clip con la cámara y el juego marcados; se arrastra para marcar de nuevo."""
+    """Un cuadro del clip con las zonas marcadas. Arrastrando afuera de las zonas se marca una nueva;
+    adentro de una se mueve, y de sus bordes o esquinas se le cambia el tamaño. Solo se ven (y se
+    pueden marcar) las zonas de `kinds`: las que usa el formato elegido."""
 
-    changed = Signal(str, list)      # "cam" | "game", [x, y, ancho, alto] en fracciones
+    changed = Signal(str, list)      # "cam" | "game" | "crop", [x, y, ancho, alto] en fracciones
+    mode_picked = Signal(str)        # se agarró una zona que no era la que se estaba marcando
 
-    COLORS = {"cam": "shu", "game": "ai"}
-    NAMES = {"cam": "CÁMARA", "game": "JUEGO"}
+    GRIP = 7        # píxeles alrededor del borde que cuentan como agarrarlo
+    MIN = 0.03      # lado mínimo de una zona (fracción del cuadro)
+
+    COLORS = {"cam": "shu", "game": "ai", "crop": "shu"}
+    NAMES = {"cam": "CÁMARA", "game": "JUEGO", "crop": "RECORTE"}
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pixmap = QPixmap()
-        self.regions = {"cam": None, "game": None}
+        self.regions = {"cam": None, "game": None, "crop": None}
+        self.kinds = ("cam", "game")
         self.mode = "cam"
-        self._start = None
+        self.outline = None     # lo que de verdad entra en el video (la zona, llevada a su proporción)
+        self._drag = None
         self.setMinimumSize(320, 180)
+        self.setMouseTracking(True)
         self.setCursor(Qt.CrossCursor)
 
     def sizeHint(self):
@@ -362,9 +475,24 @@ class RegionPicker(_Painted):
         self.pixmap = pixmap
         self.update()
 
-    def set_regions(self, cam, game):
-        self.regions = {"cam": cam, "game": game}
+    def set_regions(self, cam, game, crop=None):
+        self.regions = {"cam": cam, "game": game, "crop": crop}
         self.update()
+
+    def set_kinds(self, kinds, mode=None):
+        self.kinds = tuple(kinds)
+        self.mode = mode if mode in self.kinds else (self.kinds[0] if self.kinds else "")
+        self.setCursor(Qt.CrossCursor if self.kinds else Qt.ArrowCursor)
+        self.update()
+
+    def set_outline(self, rect):
+        self.outline = rect
+        self.update()
+
+    def _rect(self, reg) -> QRectF:
+        f = self._frame()
+        x, y, w, h = reg
+        return QRectF(f.left() + x * f.width(), f.top() + y * f.height(), w * f.width(), h * f.height())
 
     def _frame(self) -> QRectF:
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
@@ -388,12 +516,30 @@ class RegionPicker(_Painted):
             p.drawText(f, Qt.AlignCenter, "Elegí un clip")
         tag_font = theme.font("ui", 10, QFont.Bold)
         p.setFont(tag_font)
-        for kind in ("game", "cam"):
+        if self.outline and self.kinds and self._drag is None:
+            # Lo que queda afuera del video se oscurece
+            out = self._rect(self.outline)
+            shade = theme.color("preview_bg")
+            shade.setAlpha(150)
+            for part in (QRectF(f.left(), f.top(), f.width(), out.top() - f.top()),
+                         QRectF(f.left(), out.bottom(), f.width(), f.bottom() - out.bottom()),
+                         QRectF(f.left(), out.top(), out.left() - f.left(), out.height()),
+                         QRectF(out.right(), out.top(), f.right() - out.right(), out.height())):
+                if part.width() > 0 and part.height() > 0:
+                    p.fillRect(part, shade)
+            cam = self.regions.get("cam") if "cam" in self.kinds else None
+            if cam and not self.pixmap.isNull():      # la cámara también entra en el video: sin oscurecer
+                x, y, w, h = cam
+                pw, ph = self.pixmap.width(), self.pixmap.height()
+                p.drawPixmap(self._rect(cam), self.pixmap, QRectF(x * pw, y * ph, w * pw, h * ph))
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(theme.color("preview_ink"), 1, Qt.DashLine))
+            p.drawRect(out)
+        for kind in sorted(self.kinds, key=lambda k: k == self.mode):     # la que se está marcando, encima
             reg = self.regions.get(kind)
             if not reg:
                 continue
-            x, y, w, h = reg
-            rr = QRectF(f.left() + x * f.width(), f.top() + y * f.height(), w * f.width(), h * f.height())
+            rr = self._rect(reg)
             color = theme.color(self.COLORS[kind])
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(color, 3 if kind == self.mode else 2,
@@ -403,29 +549,81 @@ class RegionPicker(_Painted):
             p.fillRect(tag, color)
             p.setPen(theme.color("on_shu"))
             p.drawText(tag, Qt.AlignCenter, self.NAMES[kind])
+            if kind == self.mode:       # manijas: de las esquinas se cambia el tamaño
+                for corner in (rr.topLeft(), rr.topRight(), rr.bottomLeft(), rr.bottomRight()):
+                    p.fillRect(QRectF(corner.x() - 4, corner.y() - 4, 8, 8), color)
 
     def _norm(self, pos):
         f = self._frame()
         return (min(1.0, max(0.0, (pos.x() - f.left()) / max(f.width(), 1))),
                 min(1.0, max(0.0, (pos.y() - f.top()) / max(f.height(), 1))))
 
+    def _hit(self, pos):
+        """(zona, agarre) bajo el mouse. Agarre: "move" o los bordes que toca ("l", "rt", "b"…)."""
+        g = self.GRIP
+        for kind in sorted(self.kinds, key=lambda k: k != self.mode):     # primero la que se está marcando
+            reg = self.regions.get(kind)
+            if not reg:
+                continue
+            r = self._rect(reg)
+            if not r.adjusted(-g, -g, g, g).contains(pos):
+                continue
+            grip = "l" if abs(pos.x() - r.left()) <= g else "r" if abs(pos.x() - r.right()) <= g else ""
+            grip += "t" if abs(pos.y() - r.top()) <= g else "b" if abs(pos.y() - r.bottom()) <= g else ""
+            return kind, grip or "move"
+        return None, ""
+
+    CURSORS = {"move": Qt.SizeAllCursor, "l": Qt.SizeHorCursor, "r": Qt.SizeHorCursor, "t": Qt.SizeVerCursor,
+               "b": Qt.SizeVerCursor, "lt": Qt.SizeFDiagCursor, "rb": Qt.SizeFDiagCursor,
+               "rt": Qt.SizeBDiagCursor, "lb": Qt.SizeBDiagCursor}
+
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton and not self.pixmap.isNull():
-            self._start = self._norm(e.position())
+        if e.button() != Qt.LeftButton or self.pixmap.isNull() or not self.kinds:
+            return
+        kind, grip = self._hit(e.position())
+        if kind and kind != self.mode:
+            self.mode = kind
+            self.mode_picked.emit(kind)
+        old = self.regions.get(self.mode)
+        # (agarre, dónde empezó, zona al empezar): fuera de toda zona se dibuja una nueva
+        self._drag = (grip if kind else "new", self._norm(e.position()), list(old) if old else None)
+        self.update()
 
     def mouseMoveEvent(self, e):
-        if self._start is None:
+        if self._drag is None:
+            _kind, grip = self._hit(e.position())
+            self.setCursor(self.CURSORS.get(grip, Qt.CrossCursor) if self.kinds else Qt.ArrowCursor)
             return
-        x0, y0 = self._start
+        grip, (x0, y0), old = self._drag
         x1, y1 = self._norm(e.position())
-        self.regions[self.mode] = [min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0)]
+        if grip == "new":
+            reg = [min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0)]
+        elif grip == "move":
+            reg = [min(max(0.0, old[0] + x1 - x0), 1 - old[2]), min(max(0.0, old[1] + y1 - y0), 1 - old[3]),
+                   old[2], old[3]]
+        else:
+            left, top, right, bottom = old[0], old[1], old[0] + old[2], old[1] + old[3]
+            if "l" in grip:
+                left = min(x1, right - self.MIN)
+            if "r" in grip:
+                right = max(x1, left + self.MIN)
+            if "t" in grip:
+                top = min(y1, bottom - self.MIN)
+            if "b" in grip:
+                bottom = max(y1, top + self.MIN)
+            reg = [left, top, right - left, bottom - top]
+        self.regions[self.mode] = reg
         self.update()
 
     def mouseReleaseEvent(self, _e):
-        if self._start is None:
+        if self._drag is None:
             return
-        self._start = None
+        grip, _start, old = self._drag
+        self._drag = None
         reg = self.regions.get(self.mode)
-        if reg and reg[2] > 0.03 and reg[3] > 0.03:
-            self.changed.emit(self.mode, [round(v, 4) for v in reg])
+        if reg and reg[2] >= self.MIN and reg[3] >= self.MIN:
+            if reg != old:
+                self.changed.emit(self.mode, [round(v, 4) for v in reg])
+        else:
+            self.regions[self.mode] = old       # un clic suelto o un rectángulo mínimo no borra la zona
         self.update()
