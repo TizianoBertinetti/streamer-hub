@@ -18,6 +18,7 @@ _archive/
 # Runtime
 backend/.server.pid
 *.log
+logs/
 
 # Ajustes locales de la app (TTS, etc.)
 hub_settings.json

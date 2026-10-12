@@ -7,7 +7,7 @@ recibe esta ventana como `hub`); la base (servidor Node, Socket.IO, puertos) est
 import sys
 
 from PySide6.QtCore import Qt, QTimer, Signal, QUrl
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -50,7 +50,12 @@ from hub_server import (
     ServerManager,
     obs_url,
 )
+from hub_server import read_config
 from hub_settings import load_settings, save_settings
+import hub_log
+import requirements_check
+from update_check import UpdateCheck, current_version
+from welcome_ui import WelcomeDialog
 from kickplays import KickPlaysEngine
 from media import MediaWatcher, NowPlaying
 from multichat_ui import MultiChatUI
@@ -83,6 +88,8 @@ class StreamerHub(QMainWindow):
 
         self.obs_link_fields = {}  # herramienta -> [CopyField] con su link para OBS
         self.status_badges = {}    # clave -> [StatusBadge] (servidor, plataformas, OBS, herramientas)
+        self.problem_labels = []   # dónde se muestra por qué no conecta una plataforma
+        self._platform_problems = []
         self._status_cache = {}
         self.tool_pages = {}       # clave -> ToolPage
         self.nav_items = {}        # clave -> NavItem
@@ -98,6 +105,7 @@ class StreamerHub(QMainWindow):
 
         # Conectar señales del servidor y de Socket.IO
         self.server.log_line.connect(self.multichat_ui.append_server_log)
+        self.server.log_line.connect(hub_log.write)
         self.server.state_changed.connect(self.on_server_state)
         sio_signals.socket_state.connect(self.on_socket_state)
         sio_signals.status_updated.connect(self.multichat_ui.update_multichat_status)
@@ -234,6 +242,31 @@ class StreamerHub(QMainWindow):
         self.server.start()
         self.server.connect_socket()
 
+        self.update_check = UpdateCheck(parent=self)
+        self.update_check.found.connect(self.on_update_found)
+        self.update_check.start()
+        QTimer.singleShot(700, self.maybe_welcome)
+
+    def maybe_welcome(self):
+        """La primera vez, y solo si no hay ninguna cuenta cargada, abre los primeros pasos."""
+        if self.settings.get("welcomed"):
+            return
+        self.settings["welcomed"] = True
+        self.schedule_settings_save()
+        config = read_config()
+        if any(config.get(k) for k in ("kickUsername", "tiktokUsername", "twitchUsername", "youtubeId")):
+            return
+        WelcomeDialog(self).exec()
+
+    def on_update_found(self, info):
+        self._update_url = info.get("url", "")
+        text = f"Versión {info.get('version', '')} disponible (tenés la {current_version() or 'anterior'})."
+        if info.get("notes"):
+            text += f" {info['notes']}"
+        self.lbl_update.setText(text)
+        self.btn_update.setVisible(self._update_url.startswith("https://"))
+        self.update_panel.show()
+
     def schedule_settings_save(self):
         self._settings_save_timer.start()
 
@@ -298,6 +331,25 @@ class StreamerHub(QMainWindow):
         self._status_cache[key] = (state, text)
         for badge in self.status_badges.get(key, []):
             badge.set_state(state, text)
+
+    def platform_problems_label(self):
+        """Texto que explica por qué no conecta cada plataforma (vacío si todo anda)."""
+        lbl = ui.status_text()
+        lbl.setWordWrap(True)
+        lbl.setMinimumWidth(10)
+        self.problem_labels.append(lbl)
+        self._paint_problems(lbl)
+        return lbl
+
+    def show_platform_problems(self, problems):
+        self._platform_problems = list(problems)
+        for lbl in self.problem_labels:
+            self._paint_problems(lbl)
+
+    def _paint_problems(self, lbl):
+        lines = self._platform_problems
+        ui.set_status_text(lbl, "warn" if lines else "idle", "\n".join(f"△ {line}" for line in lines))
+        lbl.setVisible(bool(lines))
 
     def refresh_tool_states(self):
         for key, section in (("tts.enabled", "tts"), ("alerts.enabled", "alerts"), ("videoshare.enabled", "videoshare"),
@@ -673,12 +725,40 @@ class StreamerHub(QMainWindow):
     def create_home_page(self):
         body, lay = ui.page_body()
 
+        self.update_panel = ui.Panel("Hay una versión nueva")
+        self.lbl_update = ui.label("", wrap=True)
+        self.btn_update = ui.button("Abrir la descarga", "primary",
+                                    on_click=lambda: QDesktopServices.openUrl(QUrl(self._update_url)))
+        self.update_panel.add(self.lbl_update)
+        self.update_panel.add(ui.button_row(self.btn_update))
+        self.update_panel.hide()
+        lay.addWidget(self.update_panel)
+
         status = ui.Panel("Estado general")
         status.add(self.status_rows(
             [("server", "Servidor local", None)]
             + [(key, name, icon) for key, name, icon in PLATFORMS]
             + [("obs", "OBS Studio", None)]
         ))
+        status.add(self.platform_problems_label())
+
+        needs = ui.Panel("Requisitos")
+        rows = QVBoxLayout()
+        rows.setSpacing(7)
+        items = requirements_check.check()
+        for item in items:
+            row = QHBoxLayout()
+            row.addWidget(ui.label(item["name"]))
+            row.addStretch(1)
+            badge = ui.StatusBadge()
+            badge.set_state(item["state"], item["text"])
+            row.addWidget(badge)
+            rows.addLayout(row)
+        needs.add(rows)
+        for item in requirements_check.problems(items):
+            needs.add(ui.note(item["fix"]))
+        for item in requirements_check.problems(items):
+            hub_log.write(f"[App] Requisito: {item['name']} — {item['text']}")
 
         sources = ui.Panel("Fuentes para OBS")
         form = ui.FormGrid()
@@ -688,7 +768,7 @@ class StreamerHub(QMainWindow):
         sources.add(ui.note("Agregalas en OBS como Fuente de navegador. Si cambiás un puerto en Ajustes, "
                             "los links se actualizan solos."))
 
-        lay.addLayout(ui.columns([status], [sources], stretches=[2, 3]))
+        lay.addLayout(ui.columns([status, needs], [sources], stretches=[2, 3]))
 
         heading = QHBoxLayout()
         heading.setSpacing(8)
@@ -756,6 +836,7 @@ class StreamerHub(QMainWindow):
 
 
 if __name__ == "__main__":
+    hub_log.start(current_version())
     app = QApplication(sys.argv)
     window = StreamerHub()
     window.show()

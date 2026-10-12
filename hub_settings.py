@@ -311,6 +311,7 @@ DEFAULTS = {
         },
     },
     "kick_profile": "",
+    "welcomed": False,      # ya se mostró la ventana de primeros pasos
     "dark_mode": False,
 }
 

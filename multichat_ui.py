@@ -2,9 +2,12 @@
 
 Antes vivía en streamer_hub.pyw.
 """
+import os
+
 from PySide6.QtCore import Qt, QObject, QUrl
 from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit
 
+import hub_log
 from hub_server import platform_icon, read_config, PLATFORMS, write_config, sio, obs_url
 import ui_kit as ui
 
@@ -49,12 +52,24 @@ class MultiChatUI(QObject):
         # platform_status -> {"kick": true, "tiktok": false, ...}
         if platform_status.get("kickChatroomId"):
             self.kick_chatroom_id = platform_status["kickChatroomId"]
-        for plat, connected in platform_status.items():
-            if plat in ("kick", "tiktok", "twitch", "youtube"):
-                if connected:
-                    self.hub.set_status(plat, "ok", "Conectado")
-                else:
-                    self.hub.set_status(plat, "idle", "Desconectado")
+        errors = platform_status.get("errors") or {}
+        problems = []
+        for plat, name, _icon in PLATFORMS:
+            if plat not in platform_status:
+                continue
+            if platform_status[plat]:
+                self.hub.set_status(plat, "ok", "Conectado")
+            elif errors.get(plat):
+                # El motivo va aparte (es largo): acá solo que hay un problema
+                self.hub.set_status(plat, "warn", "Sin conexión")
+                problems.append(f"{name}: {errors[plat]}")
+            else:
+                self.hub.set_status(plat, "idle", "Desconectado")
+        self.hub.show_platform_problems(problems)
+
+    def open_log(self):
+        if os.path.exists(hub_log.LOG_PATH):
+            os.startfile(hub_log.LOG_PATH)  # noqa: S606 - abre el registro con el programa de Windows
 
     def create_multichat_info(self):
         body, lay = ui.page_body()
@@ -72,7 +87,8 @@ class MultiChatUI(QObject):
             "siempre visible.",
         ])
         doc.note("El servidor local arranca solo con la app. Si todavía no estás en vivo en TikTok o YouTube, "
-                 "reintenta solo; si una plataforma no conecta, mirá la **Consola del servidor** en el Panel.")
+                 "reintenta solo; si una plataforma no conecta, el motivo aparece debajo de su estado. "
+                 "Todo queda guardado en un archivo: **Abrir registro**, en la consola del Panel.")
         lay.addWidget(doc)
         lay.addStretch(1)
         return body
@@ -105,6 +121,7 @@ class MultiChatUI(QObject):
 
         status = ui.Panel("Estado en vivo")
         status.add(self.hub.status_rows([("server", "Servidor local", None)] + PLATFORMS))
+        status.add(self.hub.platform_problems_label())
 
         obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("multichat"))
@@ -115,6 +132,8 @@ class MultiChatUI(QObject):
         self.server_console = ui.console()
         self.server_console.setMinimumHeight(170)
         console = ui.Panel("Consola del servidor", grow=True, actions=[
+            ui.button("Abrir registro", "ghost", "small", on_click=self.open_log,
+                      tooltip="El archivo con todo lo que mostró esta consola, también de sesiones anteriores"),
             ui.button("Reiniciar servidor", "ghost", "small", on_click=self.hub.server.restart),
         ])
         console.add(self.server_console, 1)

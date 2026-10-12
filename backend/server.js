@@ -54,13 +54,21 @@ for (const [toolId, tool] of Object.entries(TOOLS)) {
 }
 const app = toolApps.multichat;  // la API de config vive en el puerto del MultiChat
 
+// Por qué no conecta cada plataforma ('' = sin problema): la app lo muestra al lado del estado
+const platformErrors = { kick: '', tiktok: '', twitch: '', youtube: '' };
+
 let platformStatus = {
   kick: false,
   tiktok: false,
   twitch: false,
   youtube: false,
-  
+  errors: platformErrors,
 };
+
+function setPlatformError(platform, message) {
+    platformErrors[platform] = String(message || '').slice(0, 160);
+    emitStatus();
+}
 
 // Variables para guardar las conexiones activas
 let activeConnections = {
@@ -103,6 +111,7 @@ function scheduleRetry(platform, reason) {
 
     const tag = platform === 'tiktok' ? '[TikTok]' : '[YouTube]';
     const reasonMsg = reason ? `${reason}. ` : '';
+    setPlatformError(platform, `${reason || 'Sin conexión'}. Reintenta en ${Math.round(delay / 1000)} s.`);
     console.log(`${tag} ${reasonMsg}Reintentando conexión en ${Math.round(delay / 1000)}s...`);
 
     retryTimers[platform] = setTimeout(() => {
@@ -277,6 +286,7 @@ async function connectKick() {
         activeConnections.kick.disconnect();
         activeConnections.kick = null;
     }
+    platformErrors.kick = '';
     platformStatus.kick = false; emitStatus();
 
     const username = config.kickUsername;
@@ -325,6 +335,7 @@ async function connectKick() {
         
         channel.bind('pusher:subscription_succeeded', () => {
             kickRetryDelay = 5000;
+            platformErrors.kick = '';
             platformStatus.kick = true;
             platformStatus.kickUserId = res.data.user_id;
             platformStatus.kickChatroomId = chatroomId;
@@ -371,11 +382,13 @@ async function connectKick() {
         if (attempt !== kickAttempt) return;
         if (error.response && error.response.status === 404) {
             console.error(`[Kick] No existe el canal «${username}». Revisá el usuario en el Panel.`);
+            setPlatformError('kick', `No existe el canal «${username}». Revisá el usuario.`);
             return;
         }
         const delay = kickRetryDelay;
         kickRetryDelay = Math.min(kickRetryDelay * 2, 60000);
         console.error(`[Kick] Error conectando: ${error.message}. Reintentando en ${Math.round(delay / 1000)}s...`);
+        setPlatformError('kick', `No se pudo leer el canal (${error.message}). Reintenta en ${Math.round(delay / 1000)} s.`);
         kickRetryTimer = setTimeout(connectKick, delay);
     }
 }
@@ -396,6 +409,7 @@ function connectTikTok() {
         } catch(e){}
         activeConnections.tiktok = null;
     }
+    platformErrors.tiktok = '';
     platformStatus.tiktok = false; emitStatus();
 
     if (!config.tiktokUsername) return;
@@ -406,6 +420,7 @@ function connectTikTok() {
 
     tiktokLiveConnection.connect().then(() => {
         if (activeConnections.tiktok !== currentConn) return;
+        platformErrors.tiktok = '';
         platformStatus.tiktok = true; emitStatus();
         retryDelays.tiktok = 30000;
     }).catch(err => {
@@ -483,6 +498,7 @@ function connectTwitch() {
         }
         activeConnections.twitch = null;
     }
+    platformErrors.twitch = '';
     platformStatus.twitch = false; emitStatus();
 
     if (!config.twitchUsername) return;
@@ -490,9 +506,12 @@ function connectTwitch() {
     const client = new tmi.Client({ channels: [ config.twitchUsername ] });
     activeConnections.twitch = client;
 
-    client.connect().catch(console.error);
+    client.connect().catch((err) => {
+        console.error('[Twitch] No se pudo conectar:', err);
+        if (activeConnections.twitch === client) setPlatformError('twitch', `No se pudo conectar (${err && err.message ? err.message : err}).`);
+    });
 
-    client.on('connected', () => { platformStatus.twitch = true; emitStatus(); });
+    client.on('connected', () => { platformErrors.twitch = ''; platformStatus.twitch = true; emitStatus(); });
     client.on('disconnected', () => { platformStatus.twitch = false; emitStatus(); });
 
     client.on('message', (channel, tags, message, self) => {
@@ -580,6 +599,7 @@ function connectYouTube() {
         } catch(e) {}
         activeConnections.youtube = null;
     }
+    platformErrors.youtube = '';
     platformStatus.youtube = false; emitStatus();
 
     if (!config.youtubeId) return;
@@ -594,6 +614,7 @@ function connectYouTube() {
 
     liveChat.on('start', (liveId) => {
         if (activeConnections.youtube !== currentConn) return;
+        platformErrors.youtube = '';
         platformStatus.youtube = true; emitStatus();
         retryDelays.youtube = 30000;
     });

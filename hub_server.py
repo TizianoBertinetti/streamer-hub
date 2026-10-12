@@ -147,7 +147,7 @@ class KickFetchThread(QThread):
                 f'https://kick.com/api/v1/channels/{self.username}',
                 headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
             )
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, timeout=15) as response:
                 data = json.loads(response.read().decode('utf-8'))
 
             user_data = data.get('user', {})
@@ -156,7 +156,7 @@ class KickFetchThread(QThread):
             img_data = b""
             if profile_url:
                 req_img = urllib.request.Request(profile_url, headers={'User-Agent': 'Mozilla/5.0'})
-                with urllib.request.urlopen(req_img) as response_img:
+                with urllib.request.urlopen(req_img, timeout=15) as response_img:
                     img_data = response_img.read()
 
             self.finished.emit({
