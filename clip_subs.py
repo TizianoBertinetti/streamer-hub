@@ -147,9 +147,16 @@ def text_layout(width, height, opts=None, style="karaoke"):
             "title_outline": max(10, title_size // 4)}
 
 
-def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title="", upper=False, opts=None):
+def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title="", upper=False, opts=None,
+              cuts=None):
     """Archivo .ass con los subtítulos (y el título arriba) para un video de `width`×`height`.
-    `start`/`end`: el tramo exportado; los tiempos quedan relativos a `start`. `opts`: ver text_layout."""
+    `start`/`end`: el tramo exportado; los tiempos quedan relativos a `start`. `opts`: ver text_layout.
+    `cuts`: tramos del medio que se quitan [(desde, hasta)]: los textos se corren para acompañar."""
+    cuts = list(cuts or [])
+
+    def at(t):
+        """Hora del clip -> hora del video exportado (sin lo de antes de `start` ni los tramos quitados)."""
+        return t - start - sum(min(t, b) - a for a, b in cuts if t > a)
     m = text_layout(width, height, opts, style)
     size, margin_v, title_size, outline = m["size"], m["margin_v"], m["title_size"], m["outline"]
     border, back = (3, "&H96000000") if style == "box" else (1, "&H00000000")
@@ -168,13 +175,13 @@ def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     events = []
-    total = (end - start) if end is not None else None
+    total = at(end) if end is not None else None
     if title:
         stop = total if total is not None else 3600
         events.append(f"Dialogue: 1,{ass_time(0)},{ass_time(stop)},Title,,0,0,0,,{_esc(title)}")
     for g in groups:
-        gs, ge = g["s"] - start, g["e"] - start
-        if ge <= 0 or (total is not None and gs >= total):
+        gs, ge = at(g["s"]), at(g["e"])
+        if ge <= 0 or ge <= gs or (total is not None and gs >= total):
             continue
         words = [dict(w, w=w["w"].upper() if upper else w["w"]) for w in g["words"]]
         if style != "karaoke":
@@ -182,8 +189,8 @@ def build_ass(groups, width, height, start=0.0, end=None, style="karaoke", title
             events.append(f"Dialogue: 0,{ass_time(gs)},{ass_time(ge)},Sub,,0,0,0,,{text}")
             continue
         for i, w in enumerate(words):
-            ws = gs if i == 0 else w["s"] - start
-            we = words[i + 1]["s"] - start if i + 1 < len(words) else ge
+            ws = gs if i == 0 else at(w["s"])
+            we = at(words[i + 1]["s"]) if i + 1 < len(words) else ge
             if total is not None:
                 we = min(we, total)
             if we <= max(ws, 0):

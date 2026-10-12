@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
+    QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
 )
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -174,6 +174,8 @@ class TrimBar(_Painted):
         self.out_t = 0.0
         self.pos_t = 0.0
         self.marks: list[float] = []     # momentos del chat (rayitas)
+        self.cuts: list = []             # tramos del medio que se quitan [(desde, hasta)]
+        self.cut_from = None             # inicio de un tramo a medio marcar
         self._drag = None
         self.setMinimumHeight(54)
         self.setMouseTracking(True)
@@ -189,6 +191,17 @@ class TrimBar(_Painted):
     def set_pos(self, t):
         self.pos_t = t
         self.update()
+
+    def set_cuts(self, cuts, cut_from=None):
+        self.cuts = [tuple(c) for c in cuts or []]
+        self.cut_from = cut_from
+        self.update()
+
+    def kept(self):
+        """Lo que dura el clip sin los tramos quitados."""
+        gone = sum(min(b, self.out_t) - max(a, self.in_t) for a, b in self.cuts
+                   if min(b, self.out_t) > max(a, self.in_t))
+        return self.out_t - self.in_t - gone
 
     def set_range(self, in_t, out_t):
         self.in_t, self.out_t = in_t, out_t
@@ -217,6 +230,14 @@ class TrimBar(_Painted):
         if self.duration:
             sel = QRectF(self._x(self.in_t), tr.top(), self._x(self.out_t) - self._x(self.in_t), tr.height())
             p.fillRect(sel, theme.color("select_bg"))
+            for a, b in self.cuts:           # tramos quitados: el fondo de la barra con rayas
+                gone = QRectF(self._x(a), tr.top(), self._x(b) - self._x(a), tr.height())
+                p.fillRect(gone, theme.color("field"))
+                p.fillRect(gone, QBrush(theme.color("ink_3"), Qt.BDiagPattern))
+            if self.cut_from is not None:
+                x = self._x(self.cut_from)
+                p.setPen(QPen(theme.color("ink_2"), 1, Qt.DashLine))
+                p.drawLine(QPointF(x, tr.top()), QPointF(x, tr.bottom()))
             # Rayas cada 5 s
             p.setPen(QPen(theme.color("ruled"), 1))
             step = 5 if self.duration <= 90 else 10
@@ -250,7 +271,7 @@ class TrimBar(_Painted):
         p.setPen(theme.color("ink_2"))
         bottom = QRectF(0, tr.bottom() + 4, self.width(), 14)
         p.drawText(bottom, Qt.AlignLeft | Qt.AlignVCenter, f"Entrada {clock(self.in_t)}")
-        p.drawText(bottom, Qt.AlignHCenter | Qt.AlignVCenter, f"Dura {clock(self.out_t - self.in_t)}")
+        p.drawText(bottom, Qt.AlignHCenter | Qt.AlignVCenter, f"Dura {clock(self.kept())}")
         p.drawText(bottom, Qt.AlignRight | Qt.AlignVCenter, f"Salida {clock(self.out_t)}")
 
     # --- Mouse ---

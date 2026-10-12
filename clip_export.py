@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import subprocess
 import threading
 import time
@@ -22,7 +23,22 @@ import clip_render as render
 import clip_subs as subs
 
 
-def write_ass(edit, start, end, w, h, folder, style="karaoke", upper=False, text=None, opts=None):
+def export_path(clip, layout, folder):
+    """Archivo de la exportación: con el nombre del clip y sin pisar una anterior (suma « (2)», « (3)»…)."""
+    edit = clip.get("edit") or {}
+    name = (clip.get("title") or edit.get("title") or clip.get("name") or clip.get("id") or "clip").strip()
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name)
+    name = re.sub(r"\s+", " ", name).strip(" .")[:80] or "clip"
+    base = f"{name} - {'horizontal' if layout == 'original' else 'vertical'}"
+    path = os.path.join(folder, base + ".mp4")
+    n = 2
+    while os.path.exists(path):
+        path = os.path.join(folder, f"{base} ({n}).mp4")
+        n += 1
+    return path
+
+
+def write_ass(edit, start, end, w, h, folder, style="karaoke", upper=False, text=None, opts=None, cuts=None):
     """Escribe el .ass (subtítulos y título) del tramo [start, end] en `folder` y devuelve su nombre
     (None si no hay textos). `text`: el texto corregido a mano, una línea por subtítulo.
     `opts`: tamaño y altura de los textos (ver clip_subs.text_layout)."""
@@ -36,7 +52,7 @@ def write_ass(edit, start, end, w, h, folder, style="karaoke", upper=False, text
     if not groups and not title:
         return None
     content = subs.build_ass(groups, w, h, start=start, end=end, style=style, title=title, upper=upper,
-                             opts=opts)
+                             opts=opts, cuts=cuts)
     name = f"subs_{time.time_ns() % 10**9}.ass"
     with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
         f.write(content)
@@ -76,11 +92,14 @@ def plan(clip, library, cfg, folder, info=None):
         start, end = 0.0, dur
     w, h = info["width"], info["height"]
     ow, oh = render.output_size(s["layout"], w, h)
+    cuts = render.clean_cuts(edit.get("cuts"), start, end)
     ass = write_ass(edit, start, end, ow, oh, folder, ed.get("style", "karaoke"), bool(ed.get("upper", False)),
-                    text=edit.get("subs_text"), opts=s["texts"])
-    dest = os.path.join(library.exports_dir(), f"{clip['id']}_{s['layout']}.mp4")
+                    text=edit.get("subs_text"), opts=s["texts"], cuts=cuts)
+    dest = export_path(clip, s["layout"], library.exports_dir())
     return {"clip": clip["id"], "src": src, "dest": dest, "start": start, "end": end, "layout": s["layout"],
-            "w": w, "h": h, "cam": s["cam"], "game": s["game"], "crop": s["crop"], "ass": ass}, ""
+            "w": w, "h": h, "cam": s["cam"], "game": s["game"], "crop": s["crop"], "ass": ass,
+            "cuts": cuts, "audio": bool(info.get("audio")), "norm": bool(ed.get("norm", True)),
+            "fade": bool(ed.get("fade", False))}, ""
 
 
 def youtube_text(clip, yt_cfg):
@@ -218,14 +237,15 @@ class ExportQueue(QObject):
 
     def _encode(self, cid, job, quality):
         encoders = render.encoders()
-        total = job["end"] - job["start"]
+        total = job["end"] - job["start"] - sum(b - a for a, b in job.get("cuts") or [])
         err = "ffmpeg no generó el archivo"
         for encoder in encoders:
             if self._cancel.is_set():
                 return False, "Cancelado."
             args = render.export_args(job["src"], job["dest"], job["start"], job["end"], job["layout"], job["w"],
                                       job["h"], job["cam"], job["game"], job["ass"], encoder=encoder, quality=quality,
-                                      crop=job.get("crop"))
+                                      crop=job.get("crop"), cuts=job.get("cuts"), audio=job.get("audio", True),
+                                      norm=job.get("norm", False), fade=job.get("fade", False))
             name = render.ENCODER_NAMES.get(encoder, encoder)
             self.progress.emit(cid, f"Exportando con {name}…", 0.0)
             try:

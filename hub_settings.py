@@ -301,6 +301,8 @@ DEFAULTS = {
             "model": "small",
             "language": "",        # vacío = lo detecta Whisper
             "quality": "alta",
+            "norm": True,          # volumen parejo al exportar (-14 LUFS)
+            "fade": False,         # el sonido sube y baja en las puntas del clip
         },
         "vod_count": "fuertes",    # de un VOD: "fuertes", "muy_fuertes" o cuántos (los mejores)
         "youtube": {               # subir a YouTube (la cuenta conectada va aparte, en %APPDATA%)

@@ -14,7 +14,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QLabel, QLineEdit, QListView, QListWidget,
     QListWidgetItem, QPlainTextEdit, QProgressBar, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
@@ -805,8 +805,21 @@ class ClipperUI(QObject):
                       tooltip="La salida del recorte pasa a donde está el cabezal"),
             ui.button("Ver recorte", size="small", on_click=self._play_range),
         ))
+        self.btn_cut = ui.button("Quitar un tramo desde acá", size="small", on_click=self._mark_cut,
+                                 tooltip="Saca un pedazo del medio: marcá dónde empieza y después dónde termina")
+        self.btn_uncut = ui.button("Deshacer los tramos quitados", "ghost", "small", on_click=self._clear_cuts)
+        video.add(ui.button_row(self.btn_cut, self.btn_uncut))
+        for keys, action in (("Space", self._toggle_play), ("Left", lambda: self._nudge(-1)),
+                             ("Right", lambda: self._nudge(1)), ("Shift+Left", lambda: self._step(-1)),
+                             ("Shift+Right", lambda: self._step(1)), ("I", lambda: self._set_mark("in")),
+                             ("O", lambda: self._set_mark("out")), ("X", self._mark_cut)):
+            shortcut = QShortcut(QKeySequence(keys), body)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(lambda fn=action: self.current and fn())
         video.add(ui.note("Arrastrá las manijas bermellón para recortar. Las rayitas azules son mensajes del "
-                          "chat. Los textos acá son aproximados: la vista previa de Exportar es la exacta."))
+                          "chat. Los textos acá son aproximados: la vista previa de Exportar es la exacta. "
+                          "Teclas: Espacio reproduce, ← → mueven 1 s (con Mayús, un cuadro), I y O marcan "
+                          "entrada y salida, X quita un tramo."))
 
         # Formato
         fmt = ui.Panel("Formato")
@@ -900,6 +913,15 @@ class ClipperUI(QObject):
             lambda *_: (self.cfg["editor"].__setitem__("quality", self.cb_equality.currentData()), self._save()))
         form = ui.FormGrid()
         form.add_row("Calidad", self.cb_equality)
+        self.chk_norm = QCheckBox("Volumen parejo")
+        self.chk_norm.setToolTip("Lleva el sonido al nivel que usan TikTok y YouTube: ni muy bajo ni saturado")
+        self.chk_norm.setChecked(bool(ed.get("norm", True)))
+        self.chk_norm.toggled.connect(lambda v: (ed.__setitem__("norm", bool(v)), self._save()))
+        self.chk_fade = QCheckBox("El sonido entra y sale suave")
+        self.chk_fade.setChecked(bool(ed.get("fade", False)))
+        self.chk_fade.toggled.connect(lambda v: (ed.__setitem__("fade", bool(v)), self._save()))
+        form.add_row("", self.chk_norm)
+        form.add_row("", self.chk_fade)
         export.add(form)
         self.btn_export = ui.button("Exportar", "primary", on_click=self._export_clip)
         self.btn_upload = ui.button("Subir a YouTube", on_click=lambda: self._export_clip(upload=True),
@@ -930,7 +952,8 @@ class ClipperUI(QObject):
     def _set_editor_enabled(self, on):
         for w in (self.trim, self.btn_play_pause, self.cb_layout, self.seg_region, self.picker, self.inp_vtitle,
                   self.chk_subs, self.cb_style, self.chk_upper, self.btn_transcribe, self.txt_subs,
-                  self.btn_export, self.btn_upload, self.cb_lang, self.cb_model, self.seg_view,
+                  self.btn_export, self.btn_upload, self.cb_lang, self.cb_model, self.seg_view, self.btn_cut,
+                  self.btn_uncut,
                   *self.text_sliders.values()):
             w.setEnabled(on)
         self.btn_upload.setVisible(self.youtube.connected)
@@ -975,6 +998,8 @@ class ClipperUI(QObject):
         self._loading = True
         self.trim.set_clip(dur, float(edit.get("in", 0)), float(edit.get("out", dur) or dur),
                            [c.get("t", 0) for c in clip.get("chat", [])])
+        self._cut_from = None
+        self._sync_cuts(edit.get("cuts") or [])
         if edit.get("layout"):
             self.cb_layout.setCurrentIndex(max(0, self.cb_layout.findData(edit["layout"])))
         else:
@@ -996,6 +1021,7 @@ class ClipperUI(QObject):
                            "Transcripto." if words else "Sin transcribir.")
         self._loading = False
         self._sync_view()
+        self._fresh_source = True
         self.player.setSource(QUrl.fromLocalFile(path))
         self.player.setPosition(int(float(edit.get("in", 0)) * 1000))
         self._fill_editor_combo()
@@ -1030,7 +1056,8 @@ class ClipperUI(QObject):
 
     def _on_media_status(self, status):
         from PySide6.QtMultimedia import QMediaPlayer
-        if status == QMediaPlayer.LoadedMedia:
+        if status == QMediaPlayer.LoadedMedia and getattr(self, "_fresh_source", False):
+            self._fresh_source = False
             self.player.pause()     # muestra el primer cuadro sin reproducir
 
     def _on_play_state(self, state):
@@ -1041,6 +1068,12 @@ class ClipperUI(QObject):
         t = ms / 1000
         self.trim.set_pos(t)
         self.video.set_time(t)
+        from PySide6.QtMultimedia import QMediaPlayer
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            for a, b in self.trim.cuts:         # al reproducir, los tramos quitados se saltan
+                if a <= t < b - 0.05:
+                    self.player.setPosition(int(b * 1000))
+                    break
         stop = getattr(self, "_stop_at", None)
         if stop is not None and t >= stop:
             self._stop_at = None
@@ -1048,6 +1081,35 @@ class ClipperUI(QObject):
 
     def _nudge(self, secs):
         self.player.setPosition(max(0, int(self.player.position() + secs * 1000)))
+
+    def _step(self, frames):
+        self.player.pause()
+        self._nudge(frames / (self.info.get("fps") or 30))
+
+    # --- Quitar tramos del medio ---
+    def _sync_cuts(self, cuts):
+        self.trim.set_cuts(cuts, getattr(self, "_cut_from", None))
+        marking = getattr(self, "_cut_from", None) is not None
+        self.btn_cut.setText("…hasta acá" if marking else "Quitar un tramo desde acá")
+        self.btn_uncut.setVisible(bool(self.trim.cuts) or marking)
+
+    def _mark_cut(self):
+        """Primer toque: dónde empieza el tramo a quitar. Segundo: dónde termina."""
+        t = self.player.position() / 1000
+        if self._cut_from is None:
+            self._cut_from = t
+            self._sync_cuts(self.trim.cuts)
+            return
+        a, b = sorted((self._cut_from, t))
+        self._cut_from = None
+        cuts = render.clean_cuts(list(self.trim.cuts) + [(round(a, 2), round(b, 2))], self.trim.in_t, self.trim.out_t)
+        self._sync_cuts(cuts)
+        self._changed_edit(preview=True)
+
+    def _clear_cuts(self):
+        self._cut_from = None
+        self._sync_cuts([])
+        self._changed_edit(preview=True)
 
     def _set_mark(self, which):
         t = self.player.position() / 1000
@@ -1229,6 +1291,7 @@ class ClipperUI(QObject):
                      "subs": self.chk_subs.isChecked()})
         edit.update({k: self.picker.regions.get(k) for k in ("cam", "game", "crop")})
         edit.update(self._text_opts())
+        edit["cuts"] = [list(c) for c in self.trim.cuts]
         if getattr(self, "_subs_text_dirty", False):
             edit["subs_text"] = self.txt_subs.toPlainText()
         return edit

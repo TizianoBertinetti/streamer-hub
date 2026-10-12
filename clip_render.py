@@ -231,17 +231,54 @@ def output_size(layout, w, h):
     return (w, h) if layout == "original" else VERTICAL
 
 
+def clean_cuts(cuts, start, end):
+    """Tramos a quitar del medio, ordenados, sin pisarse y dentro de [start, end]: [(desde, hasta)]."""
+    out = []
+    for cut in sorted(cuts or [], key=lambda c: c[0]):
+        a, b = max(float(cut[0]), start), min(float(cut[1]), end)
+        if b - a < 0.1:
+            continue
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    if (end - start) - sum(b - a for a, b in out) < 0.5:     # no puede quedar un video vacío
+        return []
+    return out
+
+
+def kept_time(t, cuts):
+    """Hora `t` del clip -> hora en el video ya sin los tramos quitados (los de antes de `t`)."""
+    return t - sum(min(t, b) - a for a, b in cuts if t > a)
+
+
 def export_args(src, dest, start, end, layout, w, h, cam=None, game=None, ass=None, encoder="libx264",
-                quality="alta", crop=None):
-    """Comando completo de ffmpeg para exportar (correr con cwd en la carpeta del .ass)."""
+                quality="alta", crop=None, cuts=None, audio=True, norm=False, fade=False):
+    """Comando completo de ffmpeg para exportar (correr con cwd en la carpeta del .ass).
+    `cuts`: tramos del medio a quitar (horas del clip). `audio`: el clip tiene sonido.
+    `norm`: volumen parejo (-14 LUFS, lo que usan TikTok y YouTube). `fade`: sube y baja el sonido en las puntas."""
     dur = max(0.1, end - start)
-    return ([ffmpeg_bin(), "-y", "-hide_banner", "-v", "error", "-progress", "pipe:1", "-nostats",
-             "-ss", f"{max(0.0, start):.3f}", "-t", f"{dur:.3f}", "-i", src,
-             "-filter_complex", video_filter(layout, w, h, cam, game, ass, crop),
-             "-map", "[v]", "-map", "0:a:0?"]
-            + encoder_args(encoder, quality)
-            + ["-c:a", "aac", "-b:a", "160k",
-               "-movflags", "+faststart", dest])
+    cuts = clean_cuts(cuts, start, end)
+    out_dur = dur - sum(b - a for a, b in cuts)
+    vf = video_filter(layout, w, h, cam, game, ass, crop)
+    afilters = []
+    if cuts:
+        # Con -ss antes de -i los tiempos arrancan en 0: los tramos van relativos a `start`
+        gone = "+".join(f"between(t,{a - start:.3f},{b - start:.3f})" for a, b in cuts)
+        vf = vf.replace("[0:v]", f"[0:v]select='not({gone})',setpts=N/FRAME_RATE/TB[v0];[v0]", 1)
+        afilters.append(f"aselect='not({gone})',asetpts=N/SR/TB")
+    if norm:
+        afilters.append("loudnorm=I=-14:TP=-1.5:LRA=11")
+    if fade:
+        afilters.append(f"afade=t=in:d=0.15,afade=t=out:st={max(0.0, out_dur - 0.35):.3f}:d=0.35")
+    args = [ffmpeg_bin(), "-y", "-hide_banner", "-v", "error", "-progress", "pipe:1", "-nostats",
+            "-ss", f"{max(0.0, start):.3f}", "-t", f"{dur:.3f}", "-i", src]
+    if audio and afilters:
+        args += ["-filter_complex", vf + ";[0:a:0]" + ",".join(afilters) + "[a]", "-map", "[v]", "-map", "[a]"]
+    else:
+        args += ["-filter_complex", vf, "-map", "[v]", "-map", "0:a:0?"]
+    return (args + encoder_args(encoder, quality)
+            + ["-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", dest])
 
 
 def parse_progress(line, total):

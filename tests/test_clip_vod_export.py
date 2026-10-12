@@ -304,3 +304,46 @@ def test_authorize_denied(google):
     with pytest.raises(yt.YouTubeError, match="access_denied"):
         tube.authorize(open_browser=browser, timeout=10)
     assert not tube.connected
+
+
+# --- Tramos quitados, sonido y nombre del archivo ---
+def test_clean_cuts_and_kept_time():
+    assert render.clean_cuts([[5, 6], [1, 2], [1.5, 3], [9, 20], [4, 4.05]], 0, 10) == [(1, 3), (5, 6), (9, 10)]
+    assert render.clean_cuts([[0, 9.8]], 0, 10) == []            # no puede quedar un video vacío
+    cuts = [(1, 3), (5, 6)]
+    assert [render.kept_time(t, cuts) for t in (0.5, 2, 4, 5.5, 8)] == [0.5, 1, 2, 3, 5]
+
+
+def test_build_ass_follows_cuts():
+    from clip_subs import build_ass, group_words
+    words = [{"s": 0.5, "e": 0.9, "w": "antes"}, {"s": 2.0, "e": 2.5, "w": "quitado"}, {"s": 4.0, "e": 4.5, "w": "después"}]
+    groups = group_words(words, max_gap=0.1)
+    ass = build_ass(groups, 1080, 1920, start=0, end=6, style="classic", cuts=[(1, 3)])
+    lines = [l for l in ass.splitlines() if l.startswith("Dialogue")]
+    assert len(lines) == 2 and "quitado" not in ass                # lo dicho en el tramo quitado no sale
+    assert "0:00:02.00" in lines[1]                                # «después» (4 s) pasa a los 2 s
+
+
+def test_export_path_uses_title_and_never_overwrites():
+    tmp = tempfile.mkdtemp()
+    clip = {"id": "c1", "title": 'Qué: "locura"? / 10', "edit": {}}
+    first = clip_export.export_path(clip, "crop", tmp)
+    assert os.path.basename(first) == "Qué locura 10 - vertical.mp4"
+    open(first, "wb").close()
+    assert os.path.basename(clip_export.export_path(clip, "crop", tmp)) == "Qué locura 10 - vertical (2).mp4"
+    assert os.path.basename(clip_export.export_path({"id": "c2"}, "original", tmp)) == "c2 - horizontal.mp4"
+
+
+@needs_ffmpeg
+def test_export_with_cuts_norm_and_fade():
+    lib, clip = library_with_clip(secs=6, edit={"layout": "crop", "in": 0.5, "out": 5.5, "cuts": [[2, 4]]})
+    tmp = tempfile.mkdtemp()
+    cfg = {"editor": {"subs": False, "norm": True, "fade": True}, "regions": {}}
+    job, why = clip_export.plan(clip, lib, cfg, tmp)
+    assert job and job["cuts"] == [(2, 4)] and job["norm"] and job["fade"] and job["audio"]
+    args = render.export_args(job["src"], job["dest"], job["start"], job["end"], job["layout"], job["w"], job["h"],
+                              ass=job["ass"], cuts=job["cuts"], audio=job["audio"], norm=job["norm"], fade=job["fade"])
+    p = subprocess.run(args, capture_output=True, cwd=tmp, creationflags=render.NO_WINDOW)
+    assert p.returncode == 0, p.stderr.decode("utf-8", "replace")[-400:]
+    info = render.probe(job["dest"])
+    assert info["duration"] == pytest.approx(3.0, abs=0.25) and info.get("audio") and info["height"] == 1920
