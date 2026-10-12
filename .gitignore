@@ -17,6 +17,7 @@ _archive/
 
 # Runtime
 backend/.server.pid
+backend/chat_history.json
 *.log
 logs/
 

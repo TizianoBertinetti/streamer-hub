@@ -71,6 +71,7 @@ DEFAULTS = {
         "volume": 100,
         "fade_out": True,            # baja el volumen al final de los videos cortados
         "tag_mode": "always",        # always / start / never
+        "vertical_fit": "center",    # TikTok y Shorts: center / left / right (forma del video) o full (toda la pantalla)
         "tag_seconds": 10,
         "show_title": True,
         "blocked_users": [],
@@ -335,6 +336,8 @@ DEFAULTS = {
     },
     "kick_profile": "",
     "welcomed": False,      # ya se mostró la ventana de primeros pasos
+    "tray": False,          # al minimizar, la ventana se va a la bandeja (al lado del reloj)
+    "start_minimized": False,
     "dark_mode": False,
 }
 

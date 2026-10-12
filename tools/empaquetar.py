@@ -18,7 +18,7 @@ SKIP_DIRS = {".git", ".pytest_cache", "__pycache__", "_archive", "tests", "node_
              ".claude", "logs"}
 SKIP_FILES = {"hub_settings.json", "hub_settings.json.tmp", "emotes_cache.json", "emotes_cache.json.tmp",
               "CLAUDE.md", ".gitignore", ".server.pid", "project_status.md", "config.json", "0_Instalar.bat",
-              "VERSION"}
+              "VERSION", "chat_history.json", "points.json", "points.json.tmp"}
 SKIP_EXT = {".pyc", ".log", ".zip", ".rar", ".exe", ".tmp"}
 
 INSTALAR = r"""@echo off

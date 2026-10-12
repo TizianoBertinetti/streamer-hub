@@ -7,7 +7,7 @@ import time
 
 from PySide6.QtCore import QTimer, QObject
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QLineEdit, QGridLayout, QSpinBox, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QCheckBox, QLineEdit, QGridLayout, QSpinBox, QFileDialog, QMessageBox
 
 from backup import export_backup, import_backup, read_backup
 from hub_server import (
@@ -21,6 +21,7 @@ from hub_server import (
     obs_url,
     KickFetchThread,
 )
+import startup
 import ui_kit as ui
 
 
@@ -53,6 +54,23 @@ class SettingsUI(QObject):
         appearance.add(ui.label("Claro: papel y tinta. Oscuro: laca negra y bermellón.", "muted", wrap=True))
         appearance.add(ui.inline(ui.field_label("Tema"), self.hub.theme_selector()))
 
+        boot = ui.Panel("Inicio y bandeja")
+        self.chk_autostart = QCheckBox("Abrir Streamer Hub al iniciar Windows")
+        self.chk_autostart.setChecked(startup.is_enabled())
+        self.chk_autostart.toggled.connect(self.set_autostart)
+        chk_min = QCheckBox("Arrancar minimizada")
+        chk_min.setChecked(bool(self.hub.settings.get("start_minimized", False)))
+        chk_min.toggled.connect(lambda v: self._set_flag("start_minimized", v))
+        chk_tray = QCheckBox("Al minimizar, ir a la bandeja (al lado del reloj)")
+        chk_tray.setChecked(bool(self.hub.settings.get("tray", False)))
+        chk_tray.toggled.connect(lambda v: (self._set_flag("tray", v), self.hub.sync_tray()))
+        for chk in (self.chk_autostart, chk_min, chk_tray):
+            boot.add(chk)
+        self.lbl_boot = ui.status_text()
+        boot.add(self.lbl_boot)
+        boot.add(ui.note("En la bandeja la app sigue andando (chat, alertas, hotkeys del Deck): doble clic en el "
+                         "ícono para volver a verla, clic derecho para salir."))
+
         backup = ui.Panel("Copia de seguridad")
         backup.add(ui.label("Guarda en un .zip tus ajustes de todas las herramientas, los usuarios de cada "
                             "plataforma, los emotes de 7TV y los sonidos e imágenes propios de las alertas. "
@@ -66,8 +84,23 @@ class SettingsUI(QObject):
         backup.add(ui.note("La copia incluye la contraseña de OBS si la cargaste: guardala en un lugar "
                            "privado. Al importar, lo que había antes queda en _archive."))
 
-        lay.addLayout(ui.columns([profile, appearance, backup], [self.create_ports_window()], stretches=[2, 3]))
+        lay.addLayout(ui.columns([profile, appearance, boot, backup], [self.create_ports_window()],
+                                 stretches=[2, 3]))
         return body
+
+    def _set_flag(self, key, value):
+        self.hub.settings[key] = bool(value)
+        self.hub.schedule_settings_save()
+
+    def set_autostart(self, on):
+        if startup.set_enabled(on):
+            ui.set_status_text(self.lbl_boot, "ok", "○ Se va a abrir sola con Windows." if on
+                               else "○ Ya no se abre con Windows.")
+        else:
+            ui.set_status_text(self.lbl_boot, "error", "× Windows no dejó cambiar el inicio automático.")
+            self.chk_autostart.blockSignals(True)
+            self.chk_autostart.setChecked(startup.is_enabled())
+            self.chk_autostart.blockSignals(False)
 
     def export_settings_backup(self):
         name = f"streamer-hub-ajustes-{time.strftime('%Y%m%d')}.zip"

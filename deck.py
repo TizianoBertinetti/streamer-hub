@@ -718,6 +718,23 @@ class PanicManager:
 # ============================================================================
 
 
+DECK_PAGES = 3          # páginas de la botonera
+DECK_PER_PAGE = 12      # teclas por página (4 × 3)
+MAX_CHAIN = 3           # pasos que puede sumar una tecla después de su acción
+
+# Datos que pide cada acción: (clave, rótulo). Los usan el editor de teclas y sus pasos encadenados.
+ACTION_PARAMS = {
+    "obs.set_scene": (("scene_name", "Escena"),),
+    "obs.toggle_source": (("scene_name", "Escena"), ("source_name", "Fuente")),
+    "obs.show_source": (("scene_name", "Escena"), ("source_name", "Fuente")),
+    "obs.hide_source": (("scene_name", "Escena"), ("source_name", "Fuente")),
+    "obs.toggle_audio_mute": (("input_name", "Entrada de audio"),),
+    "obs.mute_audio": (("input_name", "Entrada de audio"),),
+    "obs.unmute_audio": (("input_name", "Entrada de audio"),),
+    "chat.send": (("text", "Mensaje"),),
+}
+
+
 @dataclass
 class ActionResult:
     success: bool
@@ -877,6 +894,11 @@ class DeckController:
         self.registry = ActionRegistry()
         self.rule_engine = RuleEngine(self.settings.get("deck", {}).get("rules", []))
         self._sync_listeners: List[Callable[[str, bool], None]] = []
+        # Cómo esperar entre los pasos de una tecla. La app lo cambia por un QTimer para que los pasos
+        # corran en el hilo de la interfaz; `on_chain_step` avisa para repintar las teclas.
+        self.schedule: Callable[[float, Callable[[], None]], None] = \
+            lambda seconds, fn: threading.Timer(seconds, fn).start()
+        self.on_chain_step: Callable[[], None] = lambda: None
 
         self._register_default_actions()
 
@@ -1327,7 +1349,29 @@ class DeckController:
             return ActionResult(success=False, message=msg)
 
         params = btn.get("params") or {}
-        return self.execute_action(action_id, **params)
+        result = self.execute_action(action_id, **params)
+        self._run_chain(btn.get("then") or [])
+        return result
+
+    def _run_chain(self, steps: List[Dict[str, Any]]):
+        """Los pasos que siguen a la acción de la tecla, cada uno después de su espera (en segundos)."""
+        at = 0.0
+        for step in steps[:MAX_CHAIN]:
+            action_id = str(step.get("action_id") or "").strip()
+            if not action_id:
+                continue
+            try:
+                at += max(0.0, float(step.get("delay") or 0))
+            except (TypeError, ValueError):
+                pass
+
+            def run(a=action_id, p=dict(step.get("params") or {})):
+                self.execute_action(a, **p)
+                self.on_chain_step()
+            if at <= 0:
+                run()
+            else:
+                self.schedule(at, run)
 
     def get_action_state(self, action_id: str) -> Optional[bool]:
         action = self.registry.get(action_id)

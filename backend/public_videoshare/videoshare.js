@@ -38,6 +38,7 @@ function clearStage() {
     clearInterval(watchTimer);
     clearTimeout(tagTimer);
     stage.innerHTML = idleHtml;
+    stage.className = '';
     tag.classList.remove('show');
     ttFrame = null;
     current = null;
@@ -83,6 +84,7 @@ function play(video) {
     current = video;
     volume = video.volume ?? volume;
     showTag(video);
+    if (['center', 'left', 'right'].includes(video.vertical)) stage.className = `vertical ${video.vertical}`;
 
     if (video.type === 'youtube') {
         if (!ytApiReady) { pending = video; return; }

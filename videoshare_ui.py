@@ -207,6 +207,12 @@ class VideoShareUI(QObject):
             spin_tag.setEnabled(mode == "start")
 
         seg_tag.changed.connect(set_tag)
+        seg_fit = ui.Segmented([("center", "Al centro"), ("left", "Izquierda"), ("right", "Derecha"),
+                                ("full", "Pantalla entera")], cfg.get("vertical_fit", "center"))
+        seg_fit.changed.connect(lambda mode: self._vs_save("vertical_fit", mode))
+        form.add_row("TikTok y Shorts", seg_fit,
+                     hint="El reproductor toma la forma del video vertical y deja ver el stream a los costados. "
+                          "«Pantalla entera» lo deja como antes, con franjas negras.")
         form.add_row("Rótulo «pedido por»", seg_tag)
         form.add_row("Mostrar durante", spin_tag)
         form.add_full(self._vs_check("Mostrar el título del video en el rótulo", "show_title"))

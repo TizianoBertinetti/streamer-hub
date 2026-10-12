@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QSizePolicy,
     QSpinBox,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
@@ -51,6 +52,10 @@ from deck import (
     DeckAction,
     OBSController,
     normalize_hotkey_string,
+    ACTION_PARAMS,
+    DECK_PAGES,
+    DECK_PER_PAGE,
+    MAX_CHAIN,
 )
 from ui_theme import theme
 import ui_kit as ui
@@ -380,6 +385,11 @@ class DeckButtonDialog(QDialog):
         self.cmb_input = QComboBox()
         self.cmb_input.setEditable(True)
 
+        self.lbl_text = ui.field_label("Mensaje")
+        self.inp_text = QLineEdit()
+        self.inp_text.setMaxLength(500)
+        self.inp_text.setPlaceholderText("Lo que se escribe en el chat de Kick")
+
         # 4. Asignación de hotkey
         hk_form = ui.FormGrid()
         self.inp_hotkey = QLineEdit()
@@ -396,9 +406,83 @@ class DeckButtonDialog(QDialog):
         layout.addWidget(ui.note("Funciona aunque la app esté en segundo plano. Evitá combinaciones que ya "
                                  "use otro programa."))
 
+
+        # 5. Pasos encadenados: más acciones que corren después de la principal
+        layout.addWidget(ui.label("Después, también", "fieldLabel"))
+        self.chain_rows = []
+        chain = QGridLayout()
+        chain.setHorizontalSpacing(8)
+        chain.setVerticalSpacing(6)
+        chain.setColumnStretch(1, 3)
+        chain.setColumnStretch(2, 2)
+        chain.setColumnStretch(3, 2)
+        self.setMinimumWidth(780)
+        for row in range(MAX_CHAIN):
+            delay = QDoubleSpinBox()
+            delay.setRange(0, 600)
+            delay.setDecimals(1)
+            delay.setSuffix(" s")
+            delay.setToolTip("Cuánto esperar antes de este paso")
+            cmb = QComboBox()
+            cmb.addItem("Nada más", "")
+            for a in self.actions_list:
+                cmb.addItem(a.name, a.id)
+            fields = [QComboBox(), QComboBox()]
+            for f in fields:
+                f.setEditable(True)
+            cmb.currentIndexChanged.connect(lambda _i, r=row: self._on_chain_action(r))
+            chain.addWidget(delay, row, 0)
+            chain.addWidget(cmb, row, 1)
+            chain.addWidget(fields[0], row, 2)
+            chain.addWidget(fields[1], row, 3)
+            self.chain_rows.append((delay, cmb, fields))
+        layout.addLayout(chain)
+        layout.addWidget(ui.note("Por ejemplo: cambiar de escena, a los 2 s silenciar el micrófono y avisar en el "
+                                 "chat. La espera de cada paso cuenta desde el anterior."))
+
         layout.addSpacing(4)
         layout.addWidget(ui.hrule())
         layout.addWidget(_save_cancel_buttons(self, self._on_save))
+
+    # --- Pasos encadenados ---
+    def _fill_param_field(self, field, key, value=""):
+        """Deja el campo listo para el dato `key`: sus opciones conocidas y el valor guardado."""
+        field.clear()
+        field.addItems({"scene_name": self.known_scenes, "input_name": self.known_inputs}.get(key, []))
+        field.setEditText(value)
+
+    def _on_chain_action(self, row, params=None):
+        _delay, cmb, fields = self.chain_rows[row]
+        wanted = ACTION_PARAMS.get(cmb.currentData() or "", ())
+        params = params or {}
+        for i, field in enumerate(fields):
+            field.setVisible(i < len(wanted))
+            if i < len(wanted):
+                key, label = wanted[i]
+                self._fill_param_field(field, key, str(params.get(key, "")))
+                field.lineEdit().setPlaceholderText(label)
+                field.setToolTip(label)
+
+    def _load_chain(self):
+        steps = self.button_data.get("then") or []
+        for row, (delay, cmb, _fields) in enumerate(self.chain_rows):
+            step = steps[row] if row < len(steps) else {}
+            delay.setValue(float(step.get("delay") or 0))
+            cmb.blockSignals(True)
+            cmb.setCurrentIndex(max(0, cmb.findData(step.get("action_id", ""))))
+            cmb.blockSignals(False)
+            self._on_chain_action(row, step.get("params") or {})
+
+    def _read_chain(self):
+        steps = []
+        for delay, cmb, fields in self.chain_rows:
+            action_id = cmb.currentData() or ""
+            if not action_id:
+                continue
+            keys = [k for k, _label in ACTION_PARAMS.get(action_id, ())]
+            params = {k: fields[i].currentText().strip() for i, k in enumerate(keys)}
+            steps.append({"action_id": action_id, "params": params, "delay": round(delay.value(), 1)})
+        return steps
 
     def _load_data(self):
         self.inp_label.setText(self.button_data.get("label", ""))
@@ -426,6 +510,8 @@ class DeckButtonDialog(QDialog):
             self.cmb_source.setEditText(params["source_name"])
         if "input_name" in params:
             self.cmb_input.setEditText(params["input_name"])
+        self.inp_text.setText(params.get("text", ""))
+        self._load_chain()
 
         self.inp_hotkey.setText(self.button_data.get("hotkey", ""))
         self._validate_hotkey(self.inp_hotkey.text())
@@ -456,6 +542,10 @@ class DeckButtonDialog(QDialog):
         elif act_id in ("obs.toggle_audio_mute", "obs.mute_audio", "obs.unmute_audio"):
             self.params_layout.addWidget(self.lbl_input, 0, 0)
             self.params_layout.addWidget(self.cmb_input, 0, 1)
+            has_params = True
+        elif act_id == "chat.send":
+            self.params_layout.addWidget(self.lbl_text, 0, 0)
+            self.params_layout.addWidget(self.inp_text, 0, 1)
             has_params = True
 
         self.params_frame.setVisible(has_params)
@@ -521,8 +611,11 @@ class DeckButtonDialog(QDialog):
             params["source_name"] = self.cmb_source.currentText().strip()
         elif act_id in ("obs.toggle_audio_mute", "obs.mute_audio", "obs.unmute_audio"):
             params["input_name"] = self.cmb_input.currentText().strip()
+        elif act_id == "chat.send":
+            params["text"] = self.inp_text.text().strip()
 
         self.button_data["params"] = params
+        self.button_data["then"] = self._read_chain()
         self.accept()
 
 
@@ -985,31 +1078,35 @@ class DeckUI(QObject):
         top_bar.addWidget(cb_sound)
         lay.addLayout(top_bar)
 
-        keys = ui.Panel("Botonera")
-        grid_host = QWidget()
-        grid_layout = QGridLayout(grid_host)
-        grid_layout.setContentsMargins(0, 0, 0, 0)
-        grid_layout.setSpacing(10)
-
         buttons_cfg = self.hub.settings.get("deck", {}).get("buttons", [])
         self.deck_btn_widgets = {}
+        self.deck_pages = QStackedWidget()
+        seg_page = ui.Segmented([(str(p), f"Página {p + 1}") for p in range(DECK_PAGES)], "0")
+        seg_page.changed.connect(lambda p: self.deck_pages.setCurrentIndex(int(p)))
+        keys = ui.Panel("Botonera", actions=[seg_page])
 
-        for idx in range(12):
-            b_data = next((b for b in buttons_cfg if b.get("id") == idx), None)
-            if not b_data:
-                b_data = {"id": idx, "label": f"Botón {idx + 1}", "action_id": "", "hotkey": "", "params": {}}
-                buttons_cfg.append(b_data)
+        for page in range(DECK_PAGES):
+            grid_host = QWidget()
+            grid_layout = QGridLayout(grid_host)
+            grid_layout.setContentsMargins(0, 0, 0, 0)
+            grid_layout.setSpacing(10)
+            for slot in range(DECK_PER_PAGE):
+                idx = page * DECK_PER_PAGE + slot
+                b_data = next((b for b in buttons_cfg if b.get("id") == idx), None)
+                if not b_data:
+                    b_data = {"id": idx, "label": f"Botón {idx + 1}", "action_id": "", "hotkey": "", "params": {}}
+                    buttons_cfg.append(b_data)
 
-            w = DeckButtonWidget(idx, b_data)
-            w.clicked.connect(self.on_deck_button_clicked)
-            w.configure_requested.connect(self.on_deck_button_configure)
-            self.deck_btn_widgets[idx] = w
-            row = idx // 4
-            col = idx % 4
-            grid_layout.addWidget(w, row, col)
-        keys.add(grid_host)
-        keys.add(ui.note("Clic para ejecutar. Clic derecho (o el engranaje de la tecla) para elegir la acción "
-                         "y la hotkey; las hotkeys funcionan aunque la app esté en segundo plano."))
+                w = DeckButtonWidget(idx, b_data)
+                w.clicked.connect(self.on_deck_button_clicked)
+                w.configure_requested.connect(self.on_deck_button_configure)
+                self.deck_btn_widgets[idx] = w
+                grid_layout.addWidget(w, slot // 4, slot % 4)
+            self.deck_pages.addWidget(grid_host)
+        keys.add(self.deck_pages)
+        keys.add(ui.note("Clic para ejecutar. Clic derecho (o el engranaje de la tecla) para elegir la acción, "
+                         "los pasos que le siguen y la hotkey. Las hotkeys funcionan aunque la app esté en "
+                         "segundo plano y sin importar qué página se esté viendo."))
         lay.addWidget(keys)
 
         self.list_deck_log = ui.log_list()

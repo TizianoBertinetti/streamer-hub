@@ -5,11 +5,14 @@ Antes vivía en streamer_hub.pyw.
 import os
 
 from PySide6.QtCore import Qt, QObject, QUrl
-from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit
+from PySide6.QtWidgets import QCheckBox, QMainWindow, QSpinBox, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit
 
 import hub_log
 from hub_server import platform_icon, read_config, PLATFORMS, write_config, sio, obs_url
 import ui_kit as ui
+
+
+DEFAULT_BOTS = "nightbot, botrix, streamelements, fossabot, kickbot"
 
 
 class MultiChatUI(QObject):
@@ -27,6 +30,23 @@ class MultiChatUI(QObject):
         self.mc_inputs['twitch'].setText(data.get("twitchUsername", ""))
         self.mc_inputs['youtube'].setText(data.get("youtubeId", ""))
         self.mc_mention.setText(data.get("mentionKeyword", ""))
+        filters = data.get("chatFilters") or {}
+        self.chk_hide_cmds.setChecked(bool(filters.get("hideCommands", False)))
+        self.inp_hide_users.setText(filters.get("hiddenUsers", DEFAULT_BOTS if "chatFilters" not in data else ""))
+        self.inp_hide_words.setText(filters.get("hiddenWords", ""))
+        self.sp_history.setValue(int(data.get("chatHistoryMinutes", 30)))
+
+    def save_filters(self):
+        data = read_config()
+        data["chatFilters"] = {"hideCommands": self.chk_hide_cmds.isChecked(),
+                               "hiddenUsers": self.inp_hide_users.text().strip(),
+                               "hiddenWords": self.inp_hide_words.text().strip()}
+        data["chatHistoryMinutes"] = self.sp_history.value()
+        write_config(data)
+        if self.hub.server.state == "running":
+            self.hub.server.push_filters({"chatFilters": data["chatFilters"],
+                                          "chatHistoryMinutes": data["chatHistoryMinutes"]})
+        ui.set_status_text(self.lbl_filters, "ok", "○ Filtros guardados: ya se aplican en el chat.")
 
     def save_and_connect_multichat(self):
         data = read_config()
@@ -121,6 +141,30 @@ class MultiChatUI(QObject):
         accounts.add(ui.button_row(
             ui.button("Guardar y conectar", "primary", on_click=self.save_and_connect_multichat), align="right"))
 
+        filters = ui.Panel("Qué se ve en el chat")
+        self.chk_hide_cmds = QCheckBox("Ocultar los comandos (mensajes que empiezan con !)")
+        self.inp_hide_users = QLineEdit()
+        self.inp_hide_users.setPlaceholderText("usuarios separados por coma (bots, por ejemplo)")
+        self.inp_hide_words = QLineEdit()
+        self.inp_hide_words.setPlaceholderText("palabras o frases separadas por coma")
+        self.sp_history = QSpinBox()
+        self.sp_history.setRange(0, 720)
+        self.sp_history.setSuffix(" min")
+        self.sp_history.setSpecialValueText("No mostrar")
+        fform = ui.FormGrid()
+        fform.add_row("", self.chk_hide_cmds)
+        fform.add_row("No mostrar a", self.inp_hide_users)
+        fform.add_row("No mostrar si dice", self.inp_hide_words)
+        fform.add_row("Mensajes anteriores", self.sp_history,
+                      hint="Al abrir el chat de la app (o reiniciar el servidor) se muestran los de los últimos "
+                           "minutos. En OBS no: ahí los mensajes se van solos.")
+        filters.add(fform)
+        filters.add(ui.button_row(ui.button("Guardar filtros", on_click=self.save_filters), align="right"))
+        self.lbl_filters = ui.status_text()
+        filters.add(self.lbl_filters)
+        filters.add(ui.note("Solo cambia lo que se dibuja en el chat (en la app y en OBS): los comandos, el "
+                            "texto a voz, los puntos y los juegos siguen leyendo todos los mensajes."))
+
         status = ui.Panel("Estado en vivo")
         status.add(self.hub.status_rows([("server", "Servidor local", None)] + PLATFORMS))
         status.add(self.hub.platform_problems_label())
@@ -129,7 +173,7 @@ class MultiChatUI(QObject):
         obs.add(self.hub.obs_link("multichat"))
         obs.add(ui.note("Agregalo en OBS como Fuente de navegador."))
 
-        lay.addLayout(ui.columns([accounts], [status, obs]))
+        lay.addLayout(ui.columns([accounts, filters], [status, obs]))
 
         self.server_console = ui.console()
         self.server_console.setMinimumHeight(170)

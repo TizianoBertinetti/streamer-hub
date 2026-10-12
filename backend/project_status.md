@@ -184,7 +184,19 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   puntos). Pantallas en `rewards_ui.py` (Comunidad → Sorteos y Puntos). Las respuestas en el chat salen
   por `say_in_chat`, que usa la cuenta de Kick de «Escribir y moderar».
 
+- Ajustes, MultiChat, VideoShare y Deck (12/10/2026):
+  - Ajustes → Inicio y bandeja: abrir con Windows (`startup.py`, clave Run del usuario, con
+    `--minimized`), arrancar minimizada y, al minimizar, ir a la bandeja.
+  - MultiChat → «Qué se ve en el chat»: ocultar comandos, usuarios y palabras (solo en pantalla; va en
+    `config.json` → `chatFilters` por `/api/chat-filters`, sin reconectar) y mensajes anteriores al
+    abrir el chat fuera de OBS (`backend/chat_history.json`, evento `chat_history`).
+  - VideoShare: con TikTok y Shorts el reproductor toma la forma 9:16 (centro, izquierda o derecha;
+    `vertical_fit`), en vez de ocupar toda la pantalla con franjas.
+  - Control Deck: 3 páginas de 12 teclas, hasta 3 pasos encadenados por tecla con espera (`then`,
+    `ACTION_PARAMS`) y la acción «Chat: Escribir un mensaje (Kick)».
+
 ## 🐛 Pendiente / ideas
+- Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.
 - Puntos: un ranking de puntos en el overlay de Comunidad y apuestas con puntos en las predicciones.
 - Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).
 - Aviso de versión: publicar el JSON de la última versión en una dirección pública y cargar `UPDATE_URL`.

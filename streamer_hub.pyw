@@ -7,8 +7,8 @@ recibe esta ventana como `hub`); la base (servidor Node, Socket.IO, puertos) est
 import sys
 import threading
 
-from PySide6.QtCore import Qt, QTimer, Signal, QUrl
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import Qt, QEvent, QTimer, Signal, QUrl
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon
 from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QGridLayout,
     QStatusBar,
+    QMenu,
+    QSystemTrayIcon,
 )
 
 from alert_sources_ui import AlertSourcesUI
@@ -216,6 +218,9 @@ class StreamerHub(QMainWindow):
             toggle_feedback_callback=self.deck_ui.on_deck_sound_feedback,
         )
         self.deck_controller.add_sync_listener(self.deck_ui.on_deck_toggle_synced)
+        # Los pasos encadenados de una tecla esperan con un QTimer: corren en el hilo de la interfaz
+        self.deck_controller.schedule = lambda seconds, fn: QTimer.singleShot(int(seconds * 1000), fn)
+        self.deck_controller.on_chain_step = self.deck_ui.update_deck_grid_states
         self._register_game_actions()
         sio_signals.alert_received.connect(self.deck_controller.handle_stream_event)
 
@@ -273,9 +278,50 @@ class StreamerHub(QMainWindow):
         self.update_check.start()
         QTimer.singleShot(700, self.maybe_welcome)
 
+    # --- BANDEJA ---
+    def sync_tray(self):
+        """Muestra el ícono de la bandeja si está activada (Ajustes → Inicio y bandeja)."""
+        on = bool(self.settings.get("tray", False)) and QSystemTrayIcon.isSystemTrayAvailable()
+        if on and getattr(self, "tray_icon", None) is None:
+            self.tray_icon = QSystemTrayIcon(QIcon(ui.SealMark(64).grab()), self)
+            self.tray_icon.setToolTip("Streamer Hub")
+            menu = QMenu(self)
+            act_open = QAction("Abrir Streamer Hub", self)
+            act_open.triggered.connect(self.restore_from_tray)
+            act_quit = QAction("Salir", self)
+            act_quit.triggered.connect(self.close)
+            menu.addAction(act_open)
+            menu.addSeparator()
+            menu.addAction(act_quit)
+            self.tray_icon.setContextMenu(menu)
+            self.tray_icon.activated.connect(lambda reason: reason in (
+                QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) and self.restore_from_tray())
+        if getattr(self, "tray_icon", None) is not None:
+            self.tray_icon.setVisible(on)
+            if not on and not self.isVisible():
+                self.restore_from_tray()
+        return on
+
+    def restore_from_tray(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowStateChange and self.isMinimized() and self.sync_tray():
+            QTimer.singleShot(0, self.hide)     # a la bandeja: sale de la barra de tareas
+
+    def start_shown(self, minimized=False):
+        """Muestra la ventana al abrir: normal, minimizada o directo en la bandeja."""
+        if not (minimized or self.settings.get("start_minimized", False)):
+            self.show()
+        elif not self.sync_tray():
+            self.showMinimized()
+
     def maybe_welcome(self):
         """La primera vez, y solo si no hay ninguna cuenta cargada, abre los primeros pasos."""
-        if self.settings.get("welcomed"):
+        if self.settings.get("welcomed") or not self.isVisible():
             return
         self.settings["welcomed"] = True
         self.schedule_settings_save()
@@ -313,6 +359,8 @@ class StreamerHub(QMainWindow):
         # Tras importar una copia no se guardan los ajustes en memoria: pisarían los importados
         if not getattr(self.settings_ui, "_settings_imported", False):
             save_settings(self.settings)
+        if getattr(self, "tray_icon", None) is not None:
+            self.tray_icon.hide()
         if hasattr(self, 'deck_controller'):
             self.deck_controller.shutdown()
         if hasattr(self, 'native_hotkey_filter'):
@@ -467,6 +515,21 @@ class StreamerHub(QMainWindow):
         reg.register(DeckAction(
             id="clipper.clip_now", name="Clipper: Clip ahora", category="Clipper",
             action_type="trigger", handler=lambda **p: self._deck_clip()))
+        reg.register(DeckAction(
+            id="chat.send", name="Chat: Escribir un mensaje (Kick)", category="Chat",
+            action_type="trigger", handler=lambda **p: self._deck_say(p.get("text", ""))))
+
+    def _deck_say(self, text):
+        text = str(text or "").strip()
+        mod = getattr(self, "chat_mod_ui", None)
+        if not text:
+            return ActionResult(False, "Chat: el mensaje está vacío")
+        if mod is None or not mod.account.connected:
+            return ActionResult(False, "Chat: conectá la cuenta de Kick en MultiChat → Escribir y moderar")
+        if not mod.broadcaster_id:
+            return ActionResult(False, "Chat: todavía no conectó el chat de Kick")
+        self.say_in_chat(text)
+        return ActionResult(True, f"Chat: «{text[:40]}»")
 
     def _deck_clip(self):
         got = self.clipper.clip_now()
@@ -888,5 +951,6 @@ if __name__ == "__main__":
     hub_log.start(current_version())
     app = QApplication(sys.argv)
     window = StreamerHub()
-    window.show()
+    window.sync_tray()
+    window.start_shown(minimized="--minimized" in sys.argv)
     sys.exit(app.exec())

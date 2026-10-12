@@ -244,6 +244,13 @@ class ServerManager(QObject):
         reply = self.net.post(req, json.dumps(data).encode('utf-8'))
         reply.finished.connect(lambda: self._on_config_pushed(reply))
 
+    def push_filters(self, data):
+        """Manda los filtros del chat y los minutos de historial: no reconecta las plataformas."""
+        req = QNetworkRequest(QUrl(tool_url("multichat", "/api/chat-filters")))
+        req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        reply = self.net.post(req, json.dumps(data).encode('utf-8'))
+        reply.finished.connect(reply.deleteLater)
+
     def _on_config_pushed(self, reply):
         if reply.error() == QNetworkReply.NoError:
             self.log_line.emit("[Hub] Configuración enviada. Reconectando plataformas...")

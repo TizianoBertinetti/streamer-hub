@@ -41,7 +41,40 @@ function toolPort(toolId) {
 // Un servidor HTTP + Socket.IO por herramienta. io.emit avisa a todos, así la app de
 // escritorio (conectada al MultiChat) habla con videoshare (OBS) aunque estén en otro puerto.
 const ioServers = [];
-const io = { emit: (...args) => ioServers.forEach(s => s.emit(...args)) };
+const io = {
+    emit: (...args) => {
+        if (args[0] === 'chat_message') rememberChat(args[1]);
+        ioServers.forEach(s => s.emit(...args));
+    }
+};
+
+// Últimos mensajes del chat: se guardan para que el chat de la app no arranque vacío al reabrirla
+// o al reiniciar el servidor (el overlay de OBS no los usa: ahí los mensajes se van solos)
+const chatHistoryPath = path.join(__dirname, 'chat_history.json');
+const CHAT_HISTORY_MAX = 200;
+let chatHistory = [];
+let chatHistoryTimer = null;
+try {
+    const saved = JSON.parse(fs.readFileSync(chatHistoryPath, 'utf8'));
+    if (Array.isArray(saved)) chatHistory = saved.filter(m => m && Date.now() - m.t < 12 * 3600 * 1000);
+} catch (e) { /* todavía no hay historial */ }
+
+function rememberChat(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    chatHistory.push({ ...msg, t: Date.now() });
+    if (chatHistory.length > CHAT_HISTORY_MAX) chatHistory.splice(0, chatHistory.length - CHAT_HISTORY_MAX);
+    if (chatHistoryTimer) return;
+    chatHistoryTimer = setTimeout(() => {
+        chatHistoryTimer = null;
+        fs.writeFile(chatHistoryPath, JSON.stringify(chatHistory), () => {});
+    }, 5000);
+}
+
+function recentChat() {
+    const minutes = Number(config && config.chatHistoryMinutes);
+    const span = (Number.isFinite(minutes) ? minutes : 30) * 60000;
+    return span > 0 ? chatHistory.filter(m => Date.now() - m.t < span) : [];
+}
 
 const toolApps = {};
 for (const [toolId, tool] of Object.entries(TOOLS)) {
@@ -219,6 +252,21 @@ app.post('/api/config', (req, res) => {
     
     // Reconectar plataformas
     reconnectAllPlatforms();
+});
+
+// Filtros del chat en pantalla y minutos de historial: no tocan las conexiones, así que no reconectan
+app.post('/api/chat-filters', (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const f = body.chatFilters && typeof body.chatFilters === 'object' ? body.chatFilters : {};
+    config.chatFilters = {
+        hideCommands: !!f.hideCommands,
+        hiddenUsers: String(f.hiddenUsers || '').slice(0, 2000),
+        hiddenWords: String(f.hiddenWords || '').slice(0, 2000),
+    };
+    config.chatHistoryMinutes = Math.max(0, Math.min(720, Number(body.chatHistoryMinutes) || 0));
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    io.emit('config_changed');
+    res.json({ success: true });
 });
 
 // --- Funcin de Color Aleatorio ---
@@ -692,6 +740,7 @@ function reconnectAllPlatforms() {
 
 function onSocketConnection(socket) {
     socket.emit('platform_status', platformStatus);
+    socket.emit('chat_history', recentChat());
     socket.emit('alerts_config', getAlertsConfig());
     if (nowPlayingState) socket.emit('nowplaying_state', nowPlayingState);
     if (casinoState) socket.emit('casino_state', casinoState);

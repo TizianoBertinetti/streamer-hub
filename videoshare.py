@@ -380,6 +380,8 @@ class VideoShareManager(QObject):
             "start": int(v.get("start", 0)), "limit": int(v.get("limit", 0)),
             "tag": cfg.get("tag_mode", "always"), "tagSeconds": int(cfg.get("tag_seconds", 10)),
             "volume": int(cfg.get("volume", 100)), "fade": bool(cfg.get("fade_out", True)),
+            # TikTok y Shorts: el reproductor toma la forma del video (9:16) en vez de toda la pantalla
+            "vertical": cfg.get("vertical_fit", "center") if v.get("kind") == "short" else "",
         }
 
     def stop(self):
