@@ -29,8 +29,9 @@ from PySide6.QtWidgets import (
 import ui_kit as ui
 from hub_server import obs_url, sio
 from ui_theme import theme
+from hub_paths import ROOT
 
-CUSTOM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backend", "public_alerts", "custom")
+CUSTOM_DIR = os.path.join(ROOT, "backend", "public_alerts", "custom")
 MAX_FILE_MB = 15
 SOUND_EXT = (".wav", ".mp3", ".ogg")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")

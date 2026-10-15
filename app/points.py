@@ -13,8 +13,9 @@ import os
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
+from hub_paths import ROOT
 
-POINTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "points.json")
+POINTS_PATH = os.path.join(ROOT, "points.json")
 # Evento de alerta -> ajuste con los puntos que da (los regalos y bits se multiplican por la cantidad)
 EVENT_KEYS = {"follow": "follow", "sub": "sub", "resub": "sub", "gift": "gift", "raid": "raid"}
 

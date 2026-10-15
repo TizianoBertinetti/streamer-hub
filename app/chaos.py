@@ -1,8 +1,14 @@
-"""Chaos Mod de GTA San Andreas manejado desde la app.
+"""Chaos Mod manejado desde la app: GTA San Andreas y Red Dead Redemption 2.
 
-El plugin del juego (TrilogyChaosMod.SA.asi) se conecta como cliente a un WebSocket local
+GTA SA: el plugin del juego (TrilogyChaosMod.SA.asi) se conecta como cliente a un WebSocket local
 (por defecto ws://127.0.0.1:42069, `Chaos.GUIWebsocketPort` en TrilogyChaosMod.SA.toml).
 Este módulo es ese servidor: reemplaza a la KickChaosGUI en C# con el mismo protocolo.
+
+RDR2: el mod (fork de ChaosModRDR, mods/ChaosModRDR) abre el servidor en ws://127.0.0.1:9149
+(`port` en ChaosMod/config.json) y la app se conecta como cliente (ChaosClient), con el mismo
+protocolo de abajo. Además el mod manda {"type": "hello"} con su lista de efectos al conectarse,
+{"type": "status"} al prenderlo o apagarlo con F7 y {"type": "request_viewer_name"} cuando sale
+"Aparece alguien del chat" (la app contesta {"type": "viewer_name", "data": {"name"}}).
 
 Mensajes que se mandan al juego (JSON):
 - {"type": "time", "data": {"remaining": s, "cooldown": s, "mode": "..."}}   barra de tiempo
@@ -31,14 +37,19 @@ from collections import deque
 from dataclasses import dataclass
 
 from chaos_levels import (
-    DEFAULT_SEVERITY_SECONDS, RARITY_WEIGHTS, SEVERITY_NAMES, default_rarity, default_severity, is_instant,
+    DEFAULT_SEVERITY_SECONDS,
+    RARITY_WEIGHTS,
+    SEVERITY_NAMES,
+    default_rarity,
+    default_severity,
+    is_instant,
 )
+from hub_paths import ROOT
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtNetwork import QAbstractSocket, QHostAddress
+from PySide6.QtWebSockets import QWebSocket, QWebSocketServer
 
-from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtNetwork import QHostAddress
-from PySide6.QtWebSockets import QWebSocketServer
-
-EFFECTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "chaos_effects.json")
+EFFECTS_PATH = os.path.join(ROOT, "assets", "chaos_effects.json")
 
 # Valores de pickedChoice que entiende el mod (eVoteChoice en DrawVoting.h)
 VOTE_UNDETERMINED = -1
@@ -46,6 +57,33 @@ VOTE_UNDETERMINED = -1
 # Efectos que no se usan en el Fuego Rápido (duran mucho o rompen la partida)
 RAPID_FIRE_EXCLUDED = ("effect_freefall", "rotat", "size", "t_pose", "spawn", "vehicle",
                        "teleport", "model", "cutscene", "weather")
+# En RDR2 además: cambios de cuerpo, cámaras, lluvias de objetos y lo que cuesta deshacer
+RDR2_RAPID_FIRE_EXCLUDED = ("spawn", "tp_", "teleport", "skin", "body_swap", "alt_tab", "sleep", "intro",
+                            "kidnap", "bankruptcy", "remove_all_weapons", "no_ammo", "to_the_stars",
+                            "doomsday", "rain", "honor", "most_wanted", "ignite_player", "camera",
+                            "first_person", "gamespeed", "disable_", "weather", "time", "outfit", "clothes")
+
+
+@dataclass(frozen=True)
+class GameProfile:
+    """Lo que cambia entre juegos: lista de efectos, puerto y quién abre la conexión."""
+    key: str
+    name: str
+    mod_name: str
+    effects_file: str
+    default_port: int
+    app_connects: bool          # True: el mod es el servidor y la app se conecta (RDR2)
+    rapid_fire_excluded: tuple
+    mod_votes: bool             # el mod sabe contar votos de Kick por su cuenta ("vote_source": "mod")
+
+
+GAMES = {
+    "sa": GameProfile("sa", "GTA San Andreas", "TrilogyChaosMod.SA.asi", "chaos_effects.json", 42069, False,
+                      RAPID_FIRE_EXCLUDED, True),
+    "rdr2": GameProfile("rdr2", "Red Dead Redemption 2", "ChaosMod.asi (fork para Streamer Hub)",
+                        "chaos_effects_rdr2.json", 9149, True, RDR2_RAPID_FIRE_EXCLUDED, False),
+}
+DEFAULT_GAME = "sa"
 
 PHASE_NAMES = {
     "idle": "Detenido",
@@ -61,6 +99,10 @@ class ChaosEffect:
     name: str
     category: str
     enabled: bool = True
+    # Valores por defecto que trae la lista del juego (RDR2). None: los decide chaos_levels.py (GTA SA)
+    severity: str | None = None
+    rarity: str | None = None
+    instant: bool | None = None
 
     @property
     def is_meta(self) -> bool:
@@ -118,8 +160,13 @@ def guess_category(effect_id: str, name: str) -> str:
     return "Varios"
 
 
+def effects_path(game: str) -> str:
+    profile = GAMES.get(game, GAMES[DEFAULT_GAME])
+    return os.path.join(ROOT, "assets", profile.effects_file)
+
+
 def load_effects(path: str = EFFECTS_PATH) -> list[ChaosEffect]:
-    """Lista de efectos (id del mod, nombre en pantalla, categoría)."""
+    """Lista de efectos (id del mod, nombre en pantalla, categoría y, si los trae, gravedad y frecuencia)."""
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
@@ -134,7 +181,10 @@ def load_effects(path: str = EFFECTS_PATH) -> list[ChaosEffect]:
         category = str(item.get("category") or "").strip()
         if not category or category == "Otros":
             category = guess_category(eid, name)
-        effects.append(ChaosEffect(eid, name, category, bool(item.get("enabled", True))))
+        severity = item.get("severity") if item.get("severity") in SEVERITY_NAMES else None
+        rarity = item.get("rarity") if item.get("rarity") in RARITY_WEIGHTS else None
+        instant = bool(item["instant"]) if isinstance(item.get("instant"), bool) else None
+        effects.append(ChaosEffect(eid, name, category, bool(item.get("enabled", True)), severity, rarity, instant))
     return effects
 
 
@@ -258,6 +308,77 @@ class ChaosServer(QObject):
             self.message_received.emit(data)
 
 
+class ChaosClient(QObject):
+    """Cliente WebSocket para los mods que abren su propio servidor (RDR2). Reintenta solo hasta conectar.
+
+    Misma interfaz que ChaosServer, así el motor no sabe quién abrió la conexión.
+    """
+
+    client_changed = Signal(bool)
+    message_received = Signal(dict)
+
+    RETRY_MS = 2000
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._socket = QWebSocket(parent=self)
+        self._socket.connected.connect(self._on_connected)
+        self._socket.disconnected.connect(self._on_disconnected)
+        self._socket.textMessageReceived.connect(self._on_text)
+        self._retry = QTimer(self)
+        self._retry.setInterval(self.RETRY_MS)
+        self._retry.timeout.connect(self._try_connect)
+        self._url = QUrl()
+        self._active = False
+        self._connected = False
+
+    def start(self, port: int) -> tuple[bool, str]:
+        self._url = QUrl(f"ws://127.0.0.1:{int(port)}")
+        self._active = True
+        self._try_connect()
+        self._retry.start()
+        return True, ""
+
+    def stop(self):
+        self._active = False
+        self._retry.stop()
+        self._socket.abort()
+
+    def is_listening(self) -> bool:
+        return self._active
+
+    def is_connected(self) -> bool:
+        return self._connected
+
+    def send(self, payload: dict):
+        if self._connected:
+            self._socket.sendTextMessage(json.dumps(payload, ensure_ascii=False))
+
+    def _try_connect(self):
+        if not self._active or self._connected:
+            return
+        if self._socket.state() != QAbstractSocket.SocketState.UnconnectedState:
+            self._socket.abort()  # un intento anterior quedó colgado
+        self._socket.open(self._url)
+
+    def _on_connected(self):
+        self._connected = True
+        self.client_changed.emit(True)
+
+    def _on_disconnected(self):
+        if self._connected:
+            self._connected = False
+            self.client_changed.emit(False)
+
+    def _on_text(self, text: str):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return
+        if isinstance(data, dict):
+            self.message_received.emit(data)
+
+
 class ChaosEngine(QObject):
     """Rondas de votación del Chaos Mod: elige 3 efectos, cuenta votos y lanza el ganador."""
 
@@ -265,19 +386,18 @@ class ChaosEngine(QObject):
     effect_fired = Signal(dict)     # para el overlay: nombre, subtexto, gravedad, segundos
     log = Signal(str, bool)         # mensaje, ok
     connection_changed = Signal(bool)
+    game_changed = Signal(str)
 
     TICK_MS = 250
 
     def __init__(self, settings: dict, parent=None):
         super().__init__(parent)
         self.settings = settings
-        self.effects = load_effects()
-        if self.settings.get("disabled_effects") is None:
-            # Primera vez: respetar lo que estaba desactivado en la GUI original
-            self.settings["disabled_effects"] = [e.id for e in self.effects if not e.enabled]
-        self.server = ChaosServer(self)
-        self.server.client_changed.connect(self._on_client_changed)
-        self.server.message_received.connect(self._on_game_message)
+        self.game = settings.get("game") if settings.get("game") in GAMES else DEFAULT_GAME
+        self.server = None
+        self._load_game()
+        self.mod_info: dict = {}               # lo que mandó el mod al conectarse (RDR2: versión y efectos)
+        self._chatters: deque[str] = deque(maxlen=60)  # para "Aparece alguien del chat" (RDR2)
 
         self.phase = "idle"
         self.time_left = 0
@@ -299,41 +419,111 @@ class ChaosEngine(QObject):
         self._timer.setInterval(self.TICK_MS)
         self._timer.timeout.connect(self._tick)
 
+    # --- Juego ---
+    @property
+    def profile(self) -> GameProfile:
+        return GAMES[self.game]
+
+    @property
+    def game_cfg(self) -> dict:
+        """Ajustes de cada juego: puerto, efectos habilitados y niveles cambiados.
+
+        Los de GTA SA están arriba de todo en settings (como antes de sumar RDR2); los demás, en
+        settings[<juego>]. Lo demás (tiempos, votación, eventos, overlay) es igual para todos los juegos.
+        """
+        if self.game == DEFAULT_GAME:
+            return self.settings
+        cfg = self.settings.setdefault(self.game, {})
+        cfg.setdefault("port", self.profile.default_port)
+        cfg.setdefault("effect_overrides", {})
+        cfg.setdefault("disabled_effects", None)
+        return cfg
+
+    def _load_game(self):
+        self.effects = load_effects(effects_path(self.game))
+        self._by_id = {e.id: e for e in self.effects}
+        cfg = self.game_cfg
+        if cfg.get("disabled_effects") is None:
+            # Primera vez: respetar lo que venía desactivado en la lista del mod
+            cfg["disabled_effects"] = [e.id for e in self.effects if not e.enabled]
+        if self.server is not None:
+            self.server.stop()
+            self.server.deleteLater()
+        self.server = ChaosClient(self) if self.profile.app_connects else ChaosServer(self)
+        self.server.client_changed.connect(self._on_client_changed)
+        self.server.message_received.connect(self._on_game_message)
+        self.mod_info = {}
+
+    def set_game(self, game: str) -> bool:
+        """Cambia de juego (solo con el Chaos detenido): lista de efectos, puerto y conexión."""
+        if game not in GAMES or self.running:
+            return False
+        if game == self.game:
+            return True
+        self.game = game
+        self.settings["game"] = game
+        self._recent.clear()
+        self._load_game()
+        self.game_changed.emit(game)
+        self.state_changed.emit()
+        return True
+
+    @property
+    def vote_source(self) -> str:
+        """"app" o "mod". Solo el mod de GTA SA sabe contar votos de Kick por su cuenta."""
+        return self.settings.get("vote_source", "app") if self.profile.mod_votes else "app"
+
     # --- Efectos ---
     def enabled_effects(self) -> list[ChaosEffect]:
-        disabled = set(self.settings.get("disabled_effects") or [])
+        disabled = set(self.game_cfg.get("disabled_effects") or [])
         return [e for e in self.effects if e.id not in disabled]
 
     def set_effect_enabled(self, effect_id: str, enabled: bool):
-        disabled = set(self.settings.get("disabled_effects") or [])
+        cfg = self.game_cfg
+        disabled = set(cfg.get("disabled_effects") or [])
         if enabled:
             disabled.discard(effect_id)
         else:
             disabled.add(effect_id)
-        self.settings["disabled_effects"] = sorted(disabled)
+        cfg["disabled_effects"] = sorted(disabled)
 
     def level_override(self, effect_id: str) -> dict:
-        return (self.settings.get("effect_overrides") or {}).get(effect_id) or {}
+        return (self.game_cfg.get("effect_overrides") or {}).get(effect_id) or {}
+
+    def reset_effect_levels(self, effect_id: str):
+        (self.game_cfg.get("effect_overrides") or {}).pop(effect_id, None)
+
+    def default_severity(self, effect_id: str) -> str:
+        effect = self._by_id.get(effect_id)
+        return effect.severity if effect and effect.severity else default_severity(effect_id)
+
+    def default_rarity(self, effect_id: str) -> str:
+        effect = self._by_id.get(effect_id)
+        return effect.rarity if effect and effect.rarity else default_rarity(effect_id)
+
+    def is_instant(self, effect_id: str) -> bool:
+        effect = self._by_id.get(effect_id)
+        return effect.instant if effect and effect.instant is not None else is_instant(effect_id)
 
     def severity_of(self, effect_id: str) -> str:
         value = self.level_override(effect_id).get("severity")
-        return value if value in SEVERITY_NAMES else default_severity(effect_id)
+        return value if value in SEVERITY_NAMES else self.default_severity(effect_id)
 
     def rarity_of(self, effect_id: str) -> str:
         value = self.level_override(effect_id).get("rarity")
-        return value if value in RARITY_WEIGHTS else default_rarity(effect_id)
+        return value if value in RARITY_WEIGHTS else self.default_rarity(effect_id)
 
     def set_effect_level(self, effect_id: str, severity: str | None = None, rarity: str | None = None):
         """Cambia gravedad o frecuencia de un efecto; solo se guarda lo que difiere del valor por defecto."""
-        overrides = self.settings.setdefault("effect_overrides", {})
+        overrides = self.game_cfg.setdefault("effect_overrides", {})
         entry = dict(overrides.get(effect_id) or {})
         if severity is not None:
             entry["severity"] = severity
-            if severity == default_severity(effect_id):
+            if severity == self.default_severity(effect_id):
                 entry.pop("severity")
         if rarity is not None:
             entry["rarity"] = rarity
-            if rarity == default_rarity(effect_id):
+            if rarity == self.default_rarity(effect_id):
                 entry.pop("rarity")
         if entry:
             overrides[effect_id] = entry
@@ -388,17 +578,20 @@ class ChaosEngine(QObject):
         if len(self.enabled_effects()) < 3:
             self.log.emit("Hacen falta al menos 3 efectos habilitados.", False)
             return False
-        ok, err = self.server.start(int(self.settings.get("port", 42069)))
+        port = int(self.game_cfg.get("port", self.profile.default_port))
+        ok, err = self.server.start(port)
         if not ok:
             self.log.emit(err, False)
             return False
-        self.log.emit(f"Chaos iniciado. Esperando al juego en el puerto {self.settings.get('port', 42069)}…", True)
+        self.log.emit(f"Chaos de {self.profile.name} iniciado. Esperando al juego en el puerto {port}…", True)
         self._start_round()
         self._timer.start()
         return True
 
     def stop(self):
         self._timer.stop()
+        if self.profile.app_connects:
+            self.server.send({"type": "idle"})  # que el mod deje de dibujar la barra y la votación
         self.server.stop()
         self.phase = "idle"
         self.time_left = 0
@@ -419,7 +612,7 @@ class ChaosEngine(QObject):
 
     def _start_round(self):
         self.modifiers, self.next_modifiers = self.next_modifiers, set()
-        app_votes = self.settings.get("vote_source", "app") == "app"
+        app_votes = self.vote_source == "app"
         metas = self.enabled_meta() if app_votes and not self.modifiers else []
         chance = float(self.settings.get("meta_chance", 15))
         if metas and random.random() * 100 < chance:
@@ -447,7 +640,8 @@ class ChaosEngine(QObject):
 
     def _send_time(self):
         self.server.send({"type": "time", "data": {
-            "remaining": max(0, self.time_left), "cooldown": max(1, self.phase_total), "mode": self._mode_label()}})
+            "remaining": max(0, self.time_left), "cooldown": max(1, self.phase_total), "mode": self._mode_label(),
+            "rapidFire": self.phase == "rapid_fire"}})
 
     @property
     def game_voting(self) -> bool:
@@ -460,7 +654,7 @@ class ChaosEngine(QObject):
             self._send_votes(VOTE_UNDETERMINED)
 
     def _send_votes(self, picked: int):
-        if self.settings.get("vote_source", "app") != "app":
+        if self.vote_source != "app":
             votes = [0, 0, 0]
         elif picked == VOTE_UNDETERMINED and "hidden" in self.modifiers:
             votes = [-1, -1, -1]   # el mod dibuja "?%"
@@ -479,13 +673,13 @@ class ChaosEngine(QObject):
         severity = self.severity_of(effect.id)
         duration = self.duration_ms(effect) if duration_ms is None else duration_ms
         shown = subtext
-        if duration_ms is None and not is_instant(effect.id):
+        if duration_ms is None and not self.is_instant(effect.id):
             shown = f"{SEVERITY_NAMES[severity]} · {subtext}"
         self.server.send({"type": "effect", "data": {
             "effectID": effect.id, "displayName": effect.name, "duration": duration, "subtext": shown}})
         self.last_effect = effect.name
         self.effect_fired.emit({"name": effect.name, "subtext": subtext, "severity": severity,
-                                "seconds": 0 if is_instant(effect.id) else duration // 1000, "meta": False})
+                                "seconds": 0 if self.is_instant(effect.id) else duration // 1000, "meta": False})
         self.state_changed.emit()
 
     def _show_meta(self, meta: ChaosEffect, subtext: str):
@@ -520,7 +714,8 @@ class ChaosEngine(QObject):
             "rules": [MODIFIER_NAMES[m] for m in sorted(self.modifiers)],
             "next": [MODIFIER_NAMES[m] for m in sorted(self.next_modifiers)],
             "pending": len(self._events),
-            "appVotes": self.settings.get("vote_source", "app") == "app",
+            "appVotes": self.vote_source == "app",
+            "game": self.game,
             "style": overlay.get("style", "lacquer"),
             "position": "top" if str(overlay.get("position", "bottom")).startswith("top") else "bottom",
             "showEffects": bool(overlay.get("show_effects", True)),
@@ -545,7 +740,8 @@ class ChaosEngine(QObject):
 
         if self.phase == "rapid_fire":
             if self._ticks % 2 == 0:
-                for effect in self._pick(1, lambda e: any(k in e.id for k in RAPID_FIRE_EXCLUDED), fresh=False):
+                excluded = self.profile.rapid_fire_excluded
+                for effect in self._pick(1, lambda e: any(k in e.id for k in excluded), fresh=False):
                     self.fire_effect(effect, "Fuego rápido", 5000)
                     self.log.emit(f"{effect.name} (fuego rápido)", True)
             if second:
@@ -601,7 +797,7 @@ class ChaosEngine(QObject):
     def _finish_vote(self):
         if not self.options:
             return
-        if self.settings.get("vote_source", "app") == "mod":
+        if self.vote_source == "mod":
             self.server.send({"type": "pick_winner", "data": {"duration": self.severity_seconds("normal") * 1000}})
             self.log.emit("Votación cerrada: el mod elige el ganador con los votos de Kick.", True)
             return
@@ -621,9 +817,14 @@ class ChaosEngine(QObject):
     # --- Entradas ---
     def handle_chat(self, data: dict):
         """Votos 1/2/3 desde el chat unificado (todas las plataformas habilitadas)."""
-        if self.phase != "voting" or self.settings.get("vote_source", "app") != "app":
-            return
         if not isinstance(data, dict):
+            return
+        user = str(data.get("username") or "").strip()
+        if user and self.running:
+            if user in self._chatters:
+                self._chatters.remove(user)
+            self._chatters.append(user)
+        if self.phase != "voting" or self.vote_source != "app":
             return
         platform = str(data.get("platform", ""))
         if not (self.settings.get("platforms") or {}).get(platform, True):
@@ -713,10 +914,38 @@ class ChaosEngine(QObject):
         return True
 
     def _on_game_message(self, data: dict):
-        if data.get("type") == "rapid_fire":
+        kind = data.get("type")
+        payload = data.get("data") if isinstance(data.get("data"), dict) else {}
+        if kind == "rapid_fire":
             self.trigger_rapid_fire()
+        elif kind == "hello":
+            self._on_hello(payload)
+        elif kind == "status":
+            on = bool(payload.get("enabled"))
+            self.mod_info["enabled"] = on
+            self.log.emit("El mod se prendió en el juego." if on else
+                          "El mod se apagó en el juego (F7): los efectos no van a salir hasta prenderlo.", on)
+            self.state_changed.emit()
+        elif kind == "request_viewer_name":
+            name = random.choice(list(self._chatters)) if self._chatters else "Alguien del chat"
+            self.server.send({"type": "viewer_name", "data": {"name": name}})
+            self.log.emit(f"Aparece @{name} en el juego", True)
+
+    def _on_hello(self, payload: dict):
+        """El mod de RDR2 se presenta: versión, si está prendido y sus efectos (para avisar diferencias)."""
+        mod_ids = {str(e.get("id")) for e in payload.get("effects") or [] if isinstance(e, dict)}
+        self.mod_info = {"version": str(payload.get("version") or "?"), "enabled": bool(payload.get("enabled")),
+                         "effects": len(mod_ids)}
+        self.log.emit(f"Mod {self.mod_info['version']} conectado: {len(mod_ids)} efectos.", True)
+        missing = [e.name for e in self.effects if mod_ids and e.id not in mod_ids]
+        if missing:
+            self.log.emit(f"El mod no tiene {len(missing)} efecto(s) de la lista y no van a hacer nada: "
+                          + ", ".join(missing[:5]) + ("…" if len(missing) > 5 else ""), False)
+        self.state_changed.emit()
 
     def _on_client_changed(self, connected: bool):
+        if not connected:
+            self.mod_info = {}
         self.log.emit("Juego conectado." if connected else "El juego se desconectó.", connected)
         self.connection_changed.emit(connected)
         if connected and self.phase == "voting":

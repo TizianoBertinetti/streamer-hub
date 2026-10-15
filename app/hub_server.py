@@ -13,10 +13,11 @@ from PySide6.QtCore import QTimer, QProcess, Signal, QObject, QThread, QUrl
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 
 from ui_theme import theme
+from hub_paths import ROOT
 
 
 # --- RUTAS AL PROYECTO BACKEND ---
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = ROOT
 MULTICHAT_DIR = os.path.join(BASE_DIR, "backend")
 CONFIG_PATH = os.path.join(MULTICHAT_DIR, "config.json")
 NODE_SCRIPT = os.path.join(MULTICHAT_DIR, "server.js")

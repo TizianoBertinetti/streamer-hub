@@ -3,6 +3,8 @@
 **Ubicación:** `E:\Proyectos\Uplifto's stream utilities\streamer_hub`
 
 ## Arquitectura
+Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de abajo son de esa carpeta).
+
 - `streamer_hub.pyw` — app de escritorio (PySide6): la ventana principal. Crea los motores de cada
   herramienta, conecta sus señales y arma el índice, Inicio y la barra de estado. Las pestañas de cada
   herramienta están en su `*_ui.py` (`multichat_ui`, `videoshare_ui`, `tts_ui`, `alerts_ui`, `deck_ui`,
@@ -30,6 +32,13 @@
   Gravedad (duración) y frecuencia por efecto en `chaos_levels.py`, con cambios del streamer en
   `effect_overrides`; metaefectos de la app (se muestran en el juego con `effect__generic_empty`),
   sin repetidos por N rondas, modo proporcional y eventos del stream que encolan efectos.
+  **RDR2** (15/10/2026): mismo motor con `GameProfile` (`GAMES` en `chaos.py`, se elige en la pestaña
+  Chaos Mod). El mod es un fork GPL-3 de ChaosModRDR (clixff) en `../mods/ChaosModRDR` (ver su
+  `PROTOCOL.md`): abre el servidor en `127.0.0.1:9149` y la app se conecta con `ChaosClient`; habla el
+  mismo protocolo que el de GTA SA (`time`/`votes`/`effect`) más `hello`/`status`/`viewer_name`.
+  185 efectos en `assets/chaos_effects_rdr2.json` (nombre, categoría, gravedad y frecuencia propios;
+  se regenera con `mods/ChaosModRDR/tools`). El .asi compilado va en `assets/mods/rdr2` y
+  `chaos_rdr2.py` lo instala en la carpeta del juego. Ajustes propios de RDR2 en `chaos.rdr2`.
 - `community.py` + `community_ui.py` — Comunidad: encuestas y predicciones (el chat vota con el número;
   los mods las manejan con `!encuesta` / `!prediccion`), metas que avanzan con follows, subs, regalos,
   donaciones o bits, y rankings (chat, subs regalados, donaciones, bits, aciertos). Sin reloj propio:
@@ -175,6 +184,17 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   van en `%APPDATA%\Streamer Hub\alert_sources.json`. Probado con conexiones simuladas: falta una
   cuenta real de cada una.
 
+- Pedidos de canciones (13/10/2026): VideoShare → Canciones (`songs_ui.py`). Es otro `VideoShareManager`
+  con `channel="music"` y la sección `songs` de los ajustes: `!sr <nombre o link>` (el nombre se busca en
+  YouTube sin API key), cola aparte y `!next`. La página de VideoShare lo reproduce fuera de la pantalla
+  con un rótulo, y lo pausa mientras hay un video. Los eventos `videoshare_*` llevan `channel`.
+  La página se pasa sola de `127.0.0.1` a `localhost`: YouTube rechaza (error 150) la música con
+  derechos en páginas abiertas por IP. server.js ahora reenvía `vertical` y `aspect` (antes los
+  descartaba y los TikTok salían a pantalla entera).
+- Voces en línea del TTS (13/10/2026): `tts_online.py` + `tts_online_ui.py`. Las de Streamlabs (Polly, sin
+  instalar nada) y las «Neural» de Microsoft Edge (paquete opcional `edge-tts`, con un botón). Sin
+  cuenta; el texto viaja al servicio, así que se agregan a mano (`tts.online_voices`). `OnlineWorker`
+  hereda de `NeuralWorker` y solo cambia cómo arma el audio.
 - Voces neuronales del TTS (12/10/2026): `tts_neural.py` + `tts_neural_ui.py`. Piper (opcional, se
   instala desde la app) como un worker más del motor: las voces bajadas (a `%APPDATA%/Streamer Hub/voces`)
   aparecen en la lista con las de Windows. Probado con la voz argentina.

@@ -5,8 +5,11 @@ Lanza el servidor Node (`backend/server.js`) y se conecta a él por Socket.IO.
 Arquitectura y pendientes: [backend/project_status.md](backend/project_status.md).
 
 - Hablamos en español.
+- En la carpeta principal queda solo `streamer_hub.pyw`; todo el resto del código Python (y los
+  `.ps1`) va en `app/`. Los ajustes, `assets/`, `backend/` y `logs/` siguen en la principal: para
+  armar una ruta a ellos, `from hub_paths import ROOT` (no `__file__`, que apunta a `app/`).
 - `streamer_hub.pyw` usa finales de línea CRLF.
-- Los ajustes de la app van en `hub_settings.json` (vía `hub_settings.py`), no en
+- Los ajustes de la app van en `hub_settings.json` (vía `app/hub_settings.py`), no en
   `backend/config.json`: Node reescribe config.json con lo que tiene en memoria.
 
 ## ✅ Checklist al añadir una herramienta nueva
@@ -30,7 +33,7 @@ configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
 5. Herramientas sin fuente de navegador (como el TTS, el Control Deck o el Clipper) no necesitan puerto: saltear 1–4.
 6. Sus ajustes van en `DEFAULTS` de `hub_settings.py`.
 7. Actualizar "Fuentes para OBS" en `backend/project_status.md`.
-8. **Interfaz:** sus pestañas van en `<herramienta>_ui.py`, en una clase `XxxUI(QObject)` que recibe
+8. **Interfaz:** sus pestañas van en `app/<herramienta>_ui.py`, en una clase `XxxUI(QObject)` que recibe
    la ventana como `hub` (`super().__init__(hub)`); nada de métodos de pantalla en `streamer_hub.pyw`.
    Que sea `QObject` importa: si una señal que llega desde otro hilo (OBS, Socket.IO, red) se conecta
    a un método de una clase común, Qt lo corre en ese hilo y tocar widgets ahí cuelga la app.

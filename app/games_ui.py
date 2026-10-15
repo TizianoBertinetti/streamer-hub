@@ -1,4 +1,4 @@
-"""Pestañas de la sección Juegos: Chaos Mod (GTA SA), lista de efectos y Kick Plays.
+"""Pestañas de la sección Juegos: Chaos Mod (GTA SA y RDR2), lista de efectos y Kick Plays.
 
 La lógica vive en chaos.py y kickplays.py; acá solo la interfaz (con ui_kit, ver CLAUDE.md).
 """
@@ -8,6 +8,22 @@ from __future__ import annotations
 import os
 import time
 
+import chaos_rdr2
+import ui_kit as ui
+from chaos import (
+    EVENT_ACTIONS,
+    EVENT_TYPES,
+    GAMES,
+    META_EFFECTS,
+    MOD_DRAWING_KEYS,
+    MODIFIER_NAMES,
+    PHASE_NAMES,
+    disable_mod_kick_votes,
+    read_mod_config,
+    write_mod_values,
+)
+from chaos_levels import RARITIES, RARITY_NAMES, SEVERITIES, SEVERITY_NAMES
+from kickplays import PRESETS, parse_keys
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
@@ -27,15 +43,16 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
 )
 
-import ui_kit as ui
-from chaos import (
-    EVENT_ACTIONS, EVENT_TYPES, META_EFFECTS, MOD_DRAWING_KEYS, MODIFIER_NAMES, PHASE_NAMES,
-    disable_mod_kick_votes, read_mod_config, write_mod_values,
-)
-from chaos_levels import RARITIES, RARITY_NAMES, SEVERITIES, SEVERITY_NAMES, is_instant
-from kickplays import PRESETS, parse_keys
-
 PLATFORMS = (("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"), ("youtube", "YouTube"))
+
+CONNECTION_NOTES = {
+    "sa": "El mod (TrilogyChaosMod.SA.asi) se conecta solo a la app cuando el Chaos está iniciado y el "
+          "juego abierto. El puerto tiene que coincidir con Chaos.GUIWebsocketPort del archivo .toml del "
+          "mod. Cerrá la KickChaosGUI: usan el mismo puerto.",
+    "rdr2": "La app se conecta sola al mod (ChaosMod.asi, versión para Streamer Hub) cuando el Chaos está "
+            "iniciado y el juego abierto, y el mod se prende solo: no hace falta F7. Instalalo desde la "
+            "pestaña Pantalla. El puerto tiene que coincidir con «port» de ChaosMod/config.json.",
+}
 
 
 class GamesUI:
@@ -48,6 +65,7 @@ class GamesUI:
         self.chaos.state_changed.connect(self.refresh_chaos)
         self.chaos.log.connect(self._chaos_log)
         self.chaos.connection_changed.connect(lambda _: self.refresh_chaos())
+        self.chaos.game_changed.connect(self._on_game_changed)
         self.kp.executed.connect(self._kp_executed)
         self.kp.votes_changed.connect(self._kp_votes)
         self.kp.log.connect(self._kp_log)
@@ -144,20 +162,25 @@ class GamesUI:
 
         # Conexión con el juego
         conn = ui.Panel("Conexión con el juego")
+        self.seg_game = ui.Segmented([(g.key, g.name) for g in GAMES.values()], self.chaos.game)
+        self.seg_game.changed.connect(self._choose_game)
+        conn.add(self.seg_game)
         row = QHBoxLayout()
         row.addWidget(ui.field_label("Juego"))
         row.addWidget(self.hub.status_badge("chaos.game"))
         row.addStretch(1)
         conn.add(row)
-        conn.add(ui.note("El mod (TrilogyChaosMod.SA.asi) se conecta solo a la app cuando el Chaos está "
-                         "iniciado y el juego abierto. El puerto tiene que coincidir con "
-                         "Chaos.GUIWebsocketPort del archivo .toml del mod. Cerrá la KickChaosGUI: usan el "
-                         "mismo puerto."))
+        self.lbl_conn_note = conn.add(ui.note(CONNECTION_NOTES[self.chaos.game]))
 
         # Configuración
         conf = ui.Panel("Configuración")
         form = ui.FormGrid()
-        form.add_row("Puerto del mod", self._spin(cfg, "port", 1025, 65535, ""))
+        self.sp_port = QSpinBox()
+        self.sp_port.setRange(1025, 65535)
+        self.sp_port.setValue(int(self.chaos.game_cfg.get("port", self.chaos.profile.default_port)))
+        self.sp_port.valueChanged.connect(lambda v: (self.chaos.game_cfg.__setitem__("port", v), self._save(),
+                                                     self._check_rdr2()))
+        form.add_row("Puerto del mod", self.sp_port)
         form.add_row("Votación", self._spin(cfg, "interval", 10, 600, " s"))
         cb_two = QCheckBox("Dos fases: votación corta y espera entre efectos")
         cb_two.setChecked(bool(cfg.get("two_phase", False)))
@@ -166,13 +189,13 @@ class GamesUI:
         cb_two.toggled.connect(lambda v: (cfg.__setitem__("two_phase", v), sp_window.setEnabled(v), self._save()))
         form.add_full(cb_two)
         form.add_row("Ventana de votación", sp_window)
-        cmb_src = QComboBox()
+        self.cmb_src = cmb_src = QComboBox()
         cmb_src.addItem("La app (todas las plataformas)", "app")
         cmb_src.addItem("El mod (solo Kick, como la GUI original)", "mod")
-        cmb_src.setCurrentIndex(max(0, cmb_src.findData(cfg.get("vote_source", "app"))))
         cmb_src.currentIndexChanged.connect(
             lambda _: (cfg.__setitem__("vote_source", cmb_src.currentData()), self._save(), self._check_mod_config()))
         form.add_row("Cuenta los votos", cmb_src)
+        self._sync_vote_source()
         form.add_row("Plataformas", self._platform_checks(cfg))
         inp_reward = QLineEdit(cfg.get("rapid_fire_reward", ""))
         inp_reward.setPlaceholderText("título exacto del canje de Kick (vacío = desactivado)")
@@ -188,6 +211,42 @@ class GamesUI:
         self._check_mod_config()
         self.refresh_chaos()
         return body
+
+    def _choose_game(self, game: str):
+        if self.chaos.running:
+            self.seg_game.set_current(self.chaos.game)
+            self._chaos_log("Detené el Chaos para cambiar de juego.", False)
+            return
+        if self.chaos.set_game(game):
+            self._save()
+
+    def _sync_vote_source(self):
+        """En RDR2 los votos siempre los cuenta la app: el selector queda fijo en «La app»."""
+        if not hasattr(self, "cmb_src"):
+            return
+        own_votes = self.chaos.profile.mod_votes
+        self.cmb_src.blockSignals(True)
+        self.cmb_src.setCurrentIndex(max(0, self.cmb_src.findData(self.chaos.vote_source)))
+        self.cmb_src.blockSignals(False)
+        self.cmb_src.setEnabled(own_votes)
+        self.cmb_src.setToolTip("" if own_votes else "El mod de RDR2 no cuenta votos: los cuenta la app")
+
+    def _on_game_changed(self, game: str):
+        if hasattr(self, "seg_game"):
+            self.seg_game.set_current(game)
+            self.lbl_conn_note.setText(CONNECTION_NOTES.get(game, ""))
+            self.sp_port.blockSignals(True)
+            self.sp_port.setValue(int(self.chaos.game_cfg.get("port", self.chaos.profile.default_port)))
+            self.sp_port.blockSignals(False)
+            self._sync_vote_source()
+        if hasattr(self, "panel_mod_sa"):
+            self.panel_mod_sa.setVisible(game == "sa")
+            self.panel_mod_rdr2.setVisible(game == "rdr2")
+            self._check_rdr2()
+        if hasattr(self, "tbl_fx"):
+            self._fill_effects_table()
+        self._chaos_log(f"Juego: {GAMES[game].name} ({len(self.chaos.effects)} efectos).", True)
+        self.refresh_chaos()
 
     def _toggle_chaos(self):
         if self.chaos.running:
@@ -233,8 +292,12 @@ class GamesUI:
                 notes.append(f"{c.pending_events} evento{'s' if c.pending_events != 1 else ''} en cola")
             ui.set_status_text(self.lbl_round_rules, "warn", "△ " + " · ".join(notes) if notes else "")
             self.lbl_round_rules.setVisible(bool(notes))
+        if hasattr(self, "seg_game"):
+            self.seg_game.setEnabled(not running)
         if not running:
             self.hub.set_status("chaos.game", "idle", "Apagado")
+        elif c.server.is_connected() and c.mod_info.get("enabled") is False:
+            self.hub.set_status("chaos.game", "warn", "Mod apagado (F7)")
         elif c.server.is_connected():
             self.hub.set_status("chaos.game", "ok", "Conectado")
         else:
@@ -273,7 +336,7 @@ class GamesUI:
         if info is None:
             ui.set_status_text(self.lbl_mod_status, "error", "No se encontró el archivo.")
             return
-        port = int(self.chaos.settings.get("port", 42069))
+        port = int(self.chaos.settings.get("port", 42069))  # el .toml es de GTA SA: su puerto está arriba
         problems = []
         if info["port"] is not None and info["port"] != port:
             problems.append(f"el mod usa el puerto {info['port']} y la app el {port}")
@@ -347,7 +410,7 @@ class GamesUI:
                          "el juego aparece «?%» hasta que cierra la votación. La lista de efectos activos "
                          "la dibuja siempre el mod."))
 
-        modcfg = ui.Panel("Archivo del mod")
+        modcfg = self.panel_mod_sa = ui.Panel("Archivo del mod")
         self.inp_mod_path = QLineEdit(cfg.get("mod_config_path", ""))
         self.inp_mod_path.setPlaceholderText("TrilogyChaosMod.SA.toml (carpeta del GTA SA)")
         self.inp_mod_path.setReadOnly(True)
@@ -381,9 +444,83 @@ class GamesUI:
         modcfg.add(ui.note("El juego lee el archivo al arrancar: reinicialo para ver los cambios. Si usás el "
                            "overlay, conviene apagar la barra de arriba: el overlay ya muestra el tiempo."))
 
-        lay.addLayout(ui.columns([look], [game, modcfg], stretches=[1, 1]))
+        self.panel_mod_rdr2 = self._create_rdr2_panel()
+        modcfg.setVisible(self.chaos.game == "sa")
+        self.panel_mod_rdr2.setVisible(self.chaos.game == "rdr2")
+
+        lay.addLayout(ui.columns([look], [game, modcfg, self.panel_mod_rdr2], stretches=[1, 1]))
         self._check_mod_config()
+        self._check_rdr2()
         return body
+
+    def _create_rdr2_panel(self):
+        panel = ui.Panel("Mod de Red Dead Redemption 2")
+        self.inp_rdr2_dir = QLineEdit(self.chaos.settings.get("rdr2", {}).get("game_dir", ""))
+        self.inp_rdr2_dir.setPlaceholderText("Carpeta del juego (donde está RDR2.exe)")
+        self.inp_rdr2_dir.setReadOnly(True)
+        panel.add(ui.inline(self.inp_rdr2_dir, ui.button("Buscar…", on_click=self._pick_rdr2_dir),
+                            spacing=6, stretch_end=False))
+        self.lbl_rdr2_status = ui.status_text("idle", "Elegí la carpeta del juego para revisar la instalación.")
+        panel.add(self.lbl_rdr2_status)
+        self.cb_rdr2_timer = QCheckBox("Barra de tiempo arriba de todo")
+        panel.add(self.cb_rdr2_timer)
+        self.btn_rdr2_save = ui.button("Guardar en el archivo", on_click=self._save_rdr2_values)
+        self.btn_rdr2_install = ui.button("Instalar el mod", "primary", on_click=self._install_rdr2)
+        panel.add(ui.button_row(self.btn_rdr2_save, self.btn_rdr2_install, align="right"))
+        panel.add(ui.note("Hace falta Script Hook RDR2: bajalo de dev-c.com/rdr2/scripthookrdr2 y copiá "
+                          "ScriptHookRDR2.dll y dinput8.dll a la carpeta del juego."))
+        panel.add(ui.note("Al instalar, el mod original queda guardado con «.original». Solo anda en el modo "
+                          "historia. Usá una partida aparte: hay efectos que sacan armas, plata u honor."))
+        return panel
+
+    def _rdr2_dir(self) -> str:
+        return str(self.chaos.settings.setdefault("rdr2", {}).get("game_dir", "") or "")
+
+    def _pick_rdr2_dir(self):
+        path = QFileDialog.getExistingDirectory(self.hub, "Elegí la carpeta de Red Dead Redemption 2",
+                                                self._rdr2_dir())
+        if path:
+            self.chaos.settings.setdefault("rdr2", {})["game_dir"] = path
+            self.inp_rdr2_dir.setText(path)
+            self._save()
+            self._check_rdr2()
+
+    def _check_rdr2(self):
+        if not hasattr(self, "lbl_rdr2_status"):
+            return
+        game_dir = self._rdr2_dir()
+        check = chaos_rdr2.check_game_dir(game_dir)
+        self.btn_rdr2_install.setEnabled(check.game_found and chaos_rdr2.has_bundle())
+        self.btn_rdr2_install.setText("Actualizar el mod" if check.mod_installed else "Instalar el mod")
+        self.cb_rdr2_timer.setEnabled(bool(check.config))
+        self.btn_rdr2_save.setEnabled(bool(check.config))
+        self.cb_rdr2_timer.setChecked(bool(check.config.get("drawTimer", True)))
+        if not game_dir:
+            ui.set_status_text(self.lbl_rdr2_status, "idle", "Elegí la carpeta del juego para revisar la instalación.")
+            return
+        port = int(self.chaos.settings.get("rdr2", {}).get("port", 9149))
+        problems = check.problems(port)
+        if problems:
+            text = "; ".join(problems)
+            ui.set_status_text(self.lbl_rdr2_status, "warn", "△ " + text[0].upper() + text[1:] + ".")
+        else:
+            ui.set_status_text(self.lbl_rdr2_status, "ok", "○ Script Hook y el mod están instalados y coinciden con la app.")
+
+    def _install_rdr2(self):
+        port = int(self.chaos.settings.get("rdr2", {}).get("port", 9149))
+        ok, msg = chaos_rdr2.install(self._rdr2_dir(), port)
+        self._chaos_log(msg + (" Abrí el juego y cargá una partida." if ok else ""), ok)
+        self._check_rdr2()
+        if not ok:
+            ui.set_status_text(self.lbl_rdr2_status, "error", "× " + msg)
+
+    def _save_rdr2_values(self):
+        config = os.path.join(self._rdr2_dir(), chaos_rdr2.CONFIG_REL)
+        if chaos_rdr2.write_config_values(config, {"drawTimer": self.cb_rdr2_timer.isChecked()}):
+            self._chaos_log("Archivo del mod guardado. En el juego, apretá F7 dos veces para que lo lea.", True)
+            self._check_rdr2()
+        else:
+            ui.set_status_text(self.lbl_rdr2_status, "error", "× No se pudo guardar el archivo.")
 
     def _save_overlay(self):
         self._save()
@@ -438,8 +575,8 @@ class GamesUI:
         secs = cfg.setdefault("severity_seconds", {})
         hints = {"suave": "Visuales y graciosos: peatones girando, autos chiquitos, letras raras.",
                  "normal": "Cambian la forma de jugar sin ser un castigo.",
-                 "fuerte": "Todos contra CJ, controles invertidos, cámara imposible.",
-                 "extremo": "Lo más probable es que CJ muera: agua de lava, morir de un golpe."}
+                 "fuerte": "Todos contra vos, controles bloqueados, cámara imposible.",
+                 "extremo": "Lo más probable es que mueras: gravedad demente, morir de un golpe."}
         for key, name, default in SEVERITIES:
             secs.setdefault(key, default)
             sp = self._spin(secs, key, 5, 600, " s")
@@ -562,9 +699,6 @@ class GamesUI:
         self.inp_fx_search.setPlaceholderText("Buscar efecto…")
         self.inp_fx_search.textChanged.connect(self._filter_effects)
         self.cmb_fx_cat = QComboBox()
-        self.cmb_fx_cat.addItem("Todas las categorías", "")
-        for cat in sorted({e.category for e in self.chaos.effects}):
-            self.cmb_fx_cat.addItem(cat, cat)
         self.cmb_fx_cat.currentIndexChanged.connect(self._filter_effects)
         self.cmb_fx_sev = QComboBox()
         self.cmb_fx_sev.addItem("Toda gravedad", "")
@@ -578,7 +712,7 @@ class GamesUI:
         bar.addWidget(ui.button("Deshabilitar visibles", on_click=lambda: self._set_visible_effects(False)))
         lay.addLayout(bar)
 
-        self.tbl_fx = QTableWidget(len(self.chaos.effects), len(self.FX_COLS))
+        self.tbl_fx = QTableWidget(0, len(self.FX_COLS))
         self.tbl_fx.setHorizontalHeaderLabels(self.FX_COLS)
         self.tbl_fx.verticalHeader().setVisible(False)
         self.tbl_fx.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -588,20 +722,6 @@ class GamesUI:
         head.setSectionResizeMode(0, QHeaderView.Stretch)
         for col in range(1, len(self.FX_COLS)):
             head.setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        disabled = set(self.chaos.settings.get("disabled_effects") or [])
-        self.tbl_fx.blockSignals(True)
-        for row, e in enumerate(self.chaos.effects):
-            item = QTableWidgetItem(e.name)
-            item.setData(Qt.UserRole, e.id)
-            item.setToolTip(e.id)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked if e.id in disabled else Qt.Checked)
-            self.tbl_fx.setItem(row, 0, item)
-            self.tbl_fx.setItem(row, 1, QTableWidgetItem(e.category))
-            for col in (2, 3, 4):
-                self.tbl_fx.setItem(row, col, QTableWidgetItem(""))
-        self.tbl_fx.blockSignals(False)
-        self._refresh_fx_rows()
         self.tbl_fx.itemChanged.connect(self._effect_toggled)
         self.tbl_fx.itemSelectionChanged.connect(self._fx_selection_changed)
 
@@ -631,7 +751,7 @@ class GamesUI:
         self.lbl_fx_count = ui.label("", "muted")
         self.btn_fx_fire = ui.button("Lanzar el elegido ahora", "primary", on_click=self._fire_selected,
                                      tooltip="Manda el efecto al juego sin votación")
-        panel = ui.Panel("Efectos del Chaos Mod", grow=True, actions=[self.lbl_fx_count])
+        panel = self.panel_fx = ui.Panel("Efectos del Chaos Mod", grow=True, actions=[self.lbl_fx_count])
         panel.add(self.tbl_fx, 1)
         panel.add(editor)
         panel.add(ui.note("Tildá los efectos que pueden salir en las votaciones. La gravedad define cuánto "
@@ -639,9 +759,36 @@ class GamesUI:
                           "cambios valen desde la próxima ronda."))
         panel.add(ui.button_row(self.btn_fx_fire, align="right"))
         lay.addWidget(panel, 1)
-        self._fx_selection_changed()
-        self._update_fx_count()
+        self._fill_effects_table()
         return body
+
+    def _fill_effects_table(self):
+        """Llena la tabla con los efectos del juego elegido (se vuelve a llamar al cambiar de juego)."""
+        self.panel_fx.title_label.setText(f"EFECTOS DEL CHAOS MOD · {self.chaos.profile.name.upper()}")
+        self.cmb_fx_cat.blockSignals(True)
+        self.cmb_fx_cat.clear()
+        self.cmb_fx_cat.addItem("Todas las categorías", "")
+        for cat in sorted({e.category for e in self.chaos.effects}):
+            self.cmb_fx_cat.addItem(cat, cat)
+        self.cmb_fx_cat.blockSignals(False)
+        disabled = set(self.chaos.game_cfg.get("disabled_effects") or [])
+        self.tbl_fx.blockSignals(True)
+        self.tbl_fx.clearSelection()
+        self.tbl_fx.setRowCount(len(self.chaos.effects))
+        for row, e in enumerate(self.chaos.effects):
+            item = QTableWidgetItem(e.name)
+            item.setData(Qt.UserRole, e.id)
+            item.setToolTip(e.id)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked if e.id in disabled else Qt.Checked)
+            self.tbl_fx.setItem(row, 0, item)
+            self.tbl_fx.setItem(row, 1, QTableWidgetItem(e.category))
+            for col in (2, 3, 4):
+                self.tbl_fx.setItem(row, col, QTableWidgetItem(""))
+        self.tbl_fx.blockSignals(False)
+        self._refresh_fx_rows()
+        self._filter_effects()
+        self._update_fx_count()
 
     def _fx_row_id(self, row: int) -> str:
         return self.tbl_fx.item(row, 0).data(Qt.UserRole)
@@ -656,7 +803,7 @@ class GamesUI:
             sev = c.severity_of(eid)
             overrides = c.level_override(eid)
             self.tbl_fx.item(row, 2).setText(SEVERITY_NAMES[sev] + (" *" if "severity" in overrides else ""))
-            self.tbl_fx.item(row, 3).setText("al instante" if is_instant(eid) else f"{c.severity_seconds(sev)} s")
+            self.tbl_fx.item(row, 3).setText("al instante" if c.is_instant(eid) else f"{c.severity_seconds(sev)} s")
             self.tbl_fx.item(row, 4).setText(RARITY_NAMES[c.rarity_of(eid)] +
                                              (" *" if "rarity" in overrides else ""))
         self.tbl_fx.blockSignals(False)
@@ -687,9 +834,8 @@ class GamesUI:
 
     def _reset_selected_levels(self):
         rows = self._selected_fx_rows()
-        overrides = self.chaos.settings.get("effect_overrides") or {}
         for row in rows:
-            overrides.pop(self._fx_row_id(row), None)
+            self.chaos.reset_effect_levels(self._fx_row_id(row))
         self._refresh_fx_rows(rows)
         self._fx_selection_changed()
         self._save()

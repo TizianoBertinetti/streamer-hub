@@ -6,8 +6,9 @@ Node reescribe config.json con lo que tiene en memoria y pisaría estas claves.
 import copy
 import json
 import os
+from hub_paths import ROOT
 
-SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hub_settings.json")
+SETTINGS_PATH = os.path.join(ROOT, "hub_settings.json")
 
 DEFAULTS = {
     "tts": {
@@ -24,6 +25,7 @@ DEFAULTS = {
         "kick_reward": "",
         "banned_words": [],
         "voices": {},  # descripción SAPI -> {"enabled", "command", "volume", "rate"}
+        "online_voices": [],  # voces en línea agregadas (claves de tts_online.CATALOG)
         "blocked_users": [],
         "user_voices": {},  # "plataforma:usuario" -> nombre de voz
         "mod_prefix": "!tts",
@@ -72,6 +74,40 @@ DEFAULTS = {
         "fade_out": True,            # baja el volumen al final de los videos cortados
         "tag_mode": "always",        # always / start / never
         "vertical_fit": "center",    # TikTok y Shorts: center / left / right (forma del video) o full (toda la pantalla)
+        "tag_seconds": 10,
+        "show_title": True,
+        "blocked_users": [],
+        "blocked_words": [],
+    },
+    # Pedidos de canciones: mismas reglas que VideoShare, con su cola y sin mostrar el video
+    "songs": {
+        "enabled": False,
+        "command": "!sr",
+        "search": True,              # sin link, busca el nombre en YouTube
+        "youtube": True,
+        "tiktok": False,
+        "autoplay": True,
+        "max_per_user": 2,
+        "max_queue": 30,
+        "limits": {
+            "short": {"mode": "full", "seconds": 60},
+            "music": {"mode": "full", "seconds": 180},
+            "video": {"mode": "full", "seconds": 180},
+        },
+        "allowed_kinds": {"short": True, "music": True, "video": True},
+        "only_music": False,         # rechaza lo que YouTube no tenga en la categoría Música
+        "max_length": 8,
+        "allow_live": False,
+        "respect_start": True,
+        "permission": "all",
+        "user_cooldown": 60,
+        "skip_command": "!next",
+        "skip_votes": 3,
+        "requester_can_skip": True,
+        "gap": 1,
+        "volume": 50,
+        "fade_out": True,
+        "tag_mode": "start",         # always / start / never
         "tag_seconds": 10,
         "show_title": True,
         "blocked_users": [],
@@ -178,8 +214,16 @@ DEFAULTS = {
         "show_progress": True,
     },
     "games": {
-        # Chaos Mod de GTA SA (chaos.py). El mod del juego se conecta a 127.0.0.1:port
+        # Chaos Mod (chaos.py). GTA SA: el mod se conecta a 127.0.0.1:port. RDR2: la app se conecta
+        # al mod (fork en mods/ChaosModRDR) en 127.0.0.1:rdr2.port. Puerto, efectos y niveles de GTA SA
+        # van acá arriba; los de RDR2, en "rdr2". El resto vale para los dos juegos.
         "chaos": {
+            "game": "sa",              # "sa" | "rdr2"
+            "rdr2": {
+                "port": 9149,
+                "effect_overrides": {},
+                "disabled_effects": None,
+            },
             "port": 42069,
             "interval": 30,            # segundos de votación (o de espera, en dos fases)
             "vote_window": 15,         # segundos de votación en modo dos fases

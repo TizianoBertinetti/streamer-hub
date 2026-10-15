@@ -7,8 +7,9 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
+from hub_paths import ROOT
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = ROOT
 
 
 def check(base_dir: str = BASE_DIR, which=shutil.which, has_module=None) -> list[dict]:

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from datetime import datetime
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
@@ -32,20 +33,25 @@ SPACES_RE = re.compile(r"\s+")
 
 
 from tts_neural import PREFIX as NEURAL_PREFIX, NeuralWorker  # noqa: E402
+from tts_online import PREFIX as ONLINE_PREFIX, OnlineWorker  # noqa: E402
 
 
 def default_command_for(voice_name):
     """'Microsoft Helena Desktop - Spanish (Spain)' -> '!helena'."""
-    if voice_name.startswith(NEURAL_PREFIX):
-        voice_name = voice_name[len(NEURAL_PREFIX):]
+    for prefix in (NEURAL_PREFIX, ONLINE_PREFIX):
+        if voice_name.startswith(prefix):
+            voice_name = voice_name[len(prefix):]
     words = [w for w in re.split(r"[\s\-_]+", voice_name) if w and w.lower() not in VENDOR_WORDS]
-    first = re.sub(r"[^a-z0-9]", "", (words[0] if words else voice_name).lower())
+    first = unicodedata.normalize("NFKD", (words[0] if words else voice_name).lower())     # "tomás" -> "tomas"
+    first = re.sub(r"[^a-z0-9]", "", first)
     return f"!{first or 'voz'}"
 
 
 def short_voice_name(voice_name):
     if voice_name.startswith(NEURAL_PREFIX):       # "Neural · Daniela (Argentina)" -> "Daniela (neuronal)"
         return voice_name[len(NEURAL_PREFIX):].split(" (")[0] + " (neuronal)"
+    if voice_name.startswith(ONLINE_PREFIX):       # "En línea · Tomás (Argentina)" -> "Tomás (en línea)"
+        return voice_name[len(ONLINE_PREFIX):].split(" (")[0] + " (en línea)"
     words = [w for w in voice_name.split() if w.lower() not in VENDOR_WORDS]
     return words[0] if words else voice_name
 
@@ -235,6 +241,12 @@ class TtsEngine(QObject):
         neural.ready.connect(self._pump)
         neural.finished_job.connect(self._on_job_finished)
         self.workers["neural"] = neural
+        # Y las voces en línea (Streamlabs, Microsoft), otro
+        online = OnlineWorker(self.settings, self)
+        online.voices_listed.connect(self._on_voices_listed)
+        online.ready.connect(self._pump)
+        online.finished_job.connect(self._on_job_finished)
+        self.workers["online"] = online
 
     def forget_voice(self, name):
         """Una voz dejó de existir (se borró una neuronal): sale de las listas."""
@@ -265,7 +277,7 @@ class TtsEngine(QObject):
                 self.settings["voices"][name] = {
                     "enabled": True, "command": default_command_for(name), "volume": 100, "rate": 0,
                 }
-        if arch == "64" or (arch != "neural" and not self.outputs):
+        if arch == "64" or (arch not in ("neural", "online") and not self.outputs):
             self.outputs = outputs
             self.outputs_changed.emit(outputs)
 
@@ -593,7 +605,9 @@ class TtsEngine(QObject):
         if self.paused or self.current or not self.queue:
             return
         item = self.queue[0]
-        worker = self.workers.get(self.voices.get(item["voice"], "64"))
+        # Una voz en línea se puede probar antes de agregarla: todavía no está en la lista
+        fallback = "online" if item["voice"].startswith(ONLINE_PREFIX) else "64"
+        worker = self.workers.get(self.voices.get(item["voice"], fallback))
         if worker is None or not worker.is_ready or worker.busy:
             return  # se reintenta cuando el worker avise "ready"
         self.queue.pop(0)

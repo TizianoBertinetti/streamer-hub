@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import sys
+from hub_paths import ROOT
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 NAME = "StreamerHub"
@@ -19,7 +20,7 @@ def command() -> str:
     folder, name = os.path.split(exe)
     if name.lower() == "python.exe" and os.path.exists(os.path.join(folder, "pythonw.exe")):
         exe = os.path.join(folder, "pythonw.exe")
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "streamer_hub.pyw")
+    script = os.path.join(ROOT, "streamer_hub.pyw")
     return f'"{exe}" "{script}" {MINIMIZED}'
 
 

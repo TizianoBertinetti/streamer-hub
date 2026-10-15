@@ -23,6 +23,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections import deque
 from datetime import datetime
 from urllib.parse import urljoin
@@ -33,7 +34,39 @@ import clip_render as render
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/130.0 Safari/537.36")
-PUSHER_URL = "wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false"
+# Kick cambia cada tanto la clave de su chat (Pusher): se le pide la vigente y, si falla, va la última conocida
+PUSHER_KEY, PUSHER_CLUSTER = "34bf7a0ff419a2a775b9", "us2"
+REALTIME_URL = "https://web.kick.com/api/v1/realtime/channels/{}/chat/connection"
+
+
+def pusher_url(key=PUSHER_KEY, cluster=PUSHER_CLUSTER):
+    return f"wss://ws-{cluster}.pusher.com/app/{key}?protocol=7&client=js&version=8.4.0&flash=false"
+
+
+def parse_realtime(body):
+    """(clave, cluster) de la respuesta de Kick, o None si no ofrece Pusher."""
+    try:
+        for conn in json.loads(body)["data"]["connections"]:
+            cred = conn.get("credentials") or {}
+            if conn.get("provider") == "pusher" and cred.get("app_key") and cred.get("cluster"):
+                return cred["app_key"], cred["cluster"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def chat_url(channel_id, timeout=10):
+    body = json.dumps({"client": {"id": str(uuid.uuid4()), "type": "web"},
+                       "capabilities": {"accepted_providers": [{"provider": "pusher"}]}}).encode()
+    req = urllib.request.Request(REALTIME_URL.format(channel_id), data=body, method="POST", headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            found = parse_realtime(r.read().decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        found = None
+    return pusher_url(*found) if found else pusher_url()
 QUALITIES = (("best", "La mejor (fuente)"), ("720", "720p"), ("480", "480p"))
 QUALITY_NAMES = dict(QUALITIES)
 _EMOTE = re.compile(r"\[emote:\d+:([^\]]+)\]")
@@ -223,7 +256,7 @@ class KickChat(threading.Thread):
     def run(self):
         import websocket
         while not self._stop.is_set():
-            self._ws = websocket.WebSocketApp(PUSHER_URL, on_message=self._message,
+            self._ws = websocket.WebSocketApp(chat_url(self.channel_id), on_message=self._message,
                                               on_close=lambda *_: self.on_state(False))
             try:
                 self._ws.run_forever(ping_interval=0)

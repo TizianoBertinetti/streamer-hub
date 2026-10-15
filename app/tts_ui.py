@@ -258,7 +258,8 @@ class TtsUI(QObject):
         add_tmpl_field("other", "Otros")
         alerts_panel.add(tmpl)
 
-        lay.addLayout(ui.columns([voices, self.hub.neural_voices_ui.create_panel(), voice_cfg, dictionary],
+        lay.addLayout(ui.columns([voices, self.hub.online_voices_ui.create_panel(),
+                                  self.hub.neural_voices_ui.create_panel(), voice_cfg, dictionary],
                                  [queue, rules_panel, alerts_panel]))
         return body
 

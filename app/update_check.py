@@ -15,9 +15,10 @@ import os
 import urllib.request
 
 from PySide6.QtCore import QThread, Signal
+from hub_paths import ROOT
 
 UPDATE_URL = ""
-VERSION_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")
+VERSION_PATH = os.path.join(ROOT, "VERSION")
 
 
 def current_version() -> str:

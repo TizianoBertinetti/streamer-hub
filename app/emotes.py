@@ -21,9 +21,10 @@ from datetime import datetime
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+from hub_paths import ROOT
 
 API = "https://7tv.io/v3"
-CACHE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "emotes_cache.json")
+CACHE_PATH = os.path.join(ROOT, "emotes_cache.json")
 LINK_RE = re.compile(r"7tv\.app/(emote-sets|users|emotes)/([A-Za-z0-9]{20,32})", re.I)
 RAW_ID_RE = re.compile(r"^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{24})$", re.I)
 KICK_EMOTE_RE = re.compile(r"\[emote:(\d+):([^\]\s]+)\]")

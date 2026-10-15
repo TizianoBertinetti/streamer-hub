@@ -1,0 +1,1142 @@
+{
+    "app": true,
+    "port": 9149,
+    "drawTimer": true,
+    "drawVotes": true,
+    "interval": 45,
+    "votingDuration": 25,
+    "metaInterval": 1800,
+    "controls": {
+        "activate": 118,
+        "toggleEffects": 119,
+        "testEffect": 121,
+        "disableTwitch": 122,
+        "instakill": 123
+    },
+    "effects": [
+        {
+            "id": "spawn_soldier",
+            "name": "Soldado de compañero",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "spawn_lenny",
+            "name": "Lenny de compañero",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "spawn_jon",
+            "name": "Jon el borracho",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_chicken",
+            "name": "Gallina de compañera",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "launch_player_up",
+            "name": "Volás por el aire",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_hotchkiss_cannon",
+            "name": "Cañón Hotchkiss",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "kidnapping",
+            "name": "Los granjeros de cerdos te secuestran",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_horse",
+            "name": "Aparece un caballo",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "teleport_everyithing",
+            "name": "Todo se teletransporta hacia vos",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_wagon",
+            "name": "Aparece una diligencia",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "spawn_mule",
+            "name": "Aparece una mula",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_donkey",
+            "name": "Aparece un burro",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "spawn_serial_killer",
+            "name": "Asesino serial",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "to_the_stars",
+            "name": "Hasta las estrellas",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "snowstorm",
+            "name": "Tormenta de nieve",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "thunderstorm",
+            "name": "Tormenta eléctrica",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "give_player_money",
+            "name": "Recibís 300 $",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "bankruptcy",
+            "name": "Bancarrota",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "spawn_vampire",
+            "name": "Vampiro",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "give_rifle",
+            "name": "Recibís un rifle",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "give_revolver",
+            "name": "Recibís un revólver",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "remove_all_weapons",
+            "name": "Perdés todas las armas",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "no_ammo",
+            "name": "Sin munición",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "drop_weapon",
+            "name": "Soltás el arma",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "heal_player",
+            "name": "Te curás",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "almost_dead",
+            "name": "Casi muerto",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "restore_stamina",
+            "name": "Recuperás la resistencia",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "flip_vehs",
+            "name": "Se dan vuelta todos los vehículos",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "giant_peds",
+            "name": "Todos son gigantes",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "peds_wanna_kill_player",
+            "name": "Todos te quieren matar",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "spawn_mini_donkey",
+            "name": "Burro miniatura",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "spawn_giant_donkey",
+            "name": "Burro gigante",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "ragdoll",
+            "name": "Te caés al piso",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "ragdoll_everyone",
+            "name": "Todos se caen al piso",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "spawn_giant_cop",
+            "name": "Policía gigante",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "launch_peds_up",
+            "name": "Los de alrededor vuelan por el aire",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "inverted_gravity",
+            "name": "Gravedad invertida",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "doomsday",
+            "name": "El fin del mundo",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "give_random_weapon",
+            "name": "Arma al azar",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "set_drunk",
+            "name": "Borracho",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "spawn_dwarf",
+            "name": "Enano furioso",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_skeleton",
+            "name": "Esqueleto furioso",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_bertram",
+            "name": "Bertram de compañero",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "play_intro",
+            "name": "La intro del juego",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "set_random_weather",
+            "name": "Clima al azar",
+            "enabled": true,
+            "chance": 10
+        },
+        {
+            "id": "set_sunny_weather",
+            "name": "Día soleado",
+            "enabled": true,
+            "chance": 10
+        },
+        {
+            "id": "set_rainy_weather",
+            "name": "Lluvia",
+            "enabled": true,
+            "chance": 10
+        },
+        {
+            "id": "rapid_weather",
+            "name": "El clima cambia sin parar",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "set_time_morning",
+            "name": "Se hace de mañana",
+            "enabled": true,
+            "chance": 10
+        },
+        {
+            "id": "set_time_night",
+            "name": "Se hace de noche",
+            "enabled": true,
+            "chance": 10
+        },
+        {
+            "id": "set_random_time",
+            "name": "Hora al azar",
+            "enabled": true,
+            "chance": 10
+        },
+        {
+            "id": "clear_pursuit",
+            "name": "Se termina la persecución",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "increase_bounty",
+            "name": "Sube la recompensa por tu cabeza",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_frozen_couple",
+            "name": "Pareja congelada",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "darthquake",
+            "name": "Terremoto",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "remove_current_vehicle",
+            "name": "Desaparece tu vehículo",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "minecart_rain",
+            "name": "Lluvia de vagonetas",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "give_lasso",
+            "name": "Recibís un lazo",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "full_acceleration",
+            "name": "Aceleración a fondo",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "invincible_everyone",
+            "name": "Todos son invencibles",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "everyone_exits_vehs",
+            "name": "Todos se bajan de sus vehículos",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "set_to_random_veh",
+            "name": "Te subís a un vehículo al azar",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "fov_120",
+            "name": "Campo de visión de 120",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "spawn_robot",
+            "name": "Robot de compañero",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "spawn_balloon",
+            "name": "Globo aerostático",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "lasso_guy",
+            "name": "El tipo del lazo",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "ignite_wagon",
+            "name": "Se prende fuego tu carreta",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "ignite_nearby_wagons",
+            "name": "Se prenden fuego las carretas cercanas",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "ignite_player",
+            "name": "Te prendés fuego",
+            "enabled": true,
+            "chance": 1
+        },
+        {
+            "id": "ignite_nearby_peds",
+            "name": "Los de alrededor se prenden fuego",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "lightning_once",
+            "name": "Cae un rayo cerca",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "kickflip",
+            "name": "Kickflip",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "spawn_canoe",
+            "name": "Aparece una canoa",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "horses_rain",
+            "name": "Lluvia de caballos",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "lightning_enemy",
+            "name": "Un rayo mata a un enemigo",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "lightning_weapons",
+            "name": "Armas de rayos",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "skyrim_intro",
+            "name": "Por fin despertaste",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "cow_skin",
+            "name": "Sos una vaca",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "dwarf_skin",
+            "name": "Sos un enano",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "pig_skin",
+            "name": "Sos un cerdo",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "rat_skin",
+            "name": "Sos una rata",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "turtle_skin",
+            "name": "Sos una tortuga",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "parrot_companion",
+            "name": "Loro de compañero",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "honor_good",
+            "name": "Honor alto",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "honor_bad",
+            "name": "Honor bajo",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "honor_reset",
+            "name": "Se reinicia tu honor",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_shire_horse",
+            "name": "Caballo Shire",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "alt_tab",
+            "name": "Alt + Tab",
+            "enabled": true,
+            "chance": 1
+        },
+        {
+            "id": "player_sleep",
+            "name": "Necesito dormir",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "player_minion",
+            "name": "Sos un minion",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "tp_to_waypoint",
+            "name": "Teletransporte al marcador",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "remove_weapons_everyone",
+            "name": "Nadie tiene armas",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "undead_nightmare",
+            "name": "Undead Nightmare",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "blood_trails",
+            "name": "Rastros de sangre",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "detach_wheels",
+            "name": "Se salen las ruedas de tu carreta",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "explosive_weapons",
+            "name": "Armas explosivas",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "set_foggy_weather",
+            "name": "Niebla",
+            "enabled": true,
+            "chance": 8
+        },
+        {
+            "id": "ghost_town",
+            "name": "Pueblo fantasma",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_dog_companion",
+            "name": "Perro de compañero",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_cat_companion",
+            "name": "Gato de compañero",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "set_peds_into_player_veh",
+            "name": "La gente aparece en tu vehículo",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "random_walk_style",
+            "name": "Forma de caminar al azar",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "teleport_weapons",
+            "name": "Armas de teletransporte",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "give_sniper_rifle",
+            "name": "Recibís un rifle de francotirador",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "give_dynamite",
+            "name": "Recibís dinamita",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "give_knives",
+            "name": "Recibís cuchillos arrojadizos",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "spawn_bear_companion",
+            "name": "Oso de compañero",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "tp_few_meters",
+            "name": "Teletransporte de unos metros",
+            "enabled": true,
+            "chance": 7
+        },
+        {
+            "id": "blacking_out",
+            "name": "Desmayo",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "random_clothes",
+            "name": "Ropa al azar",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "spawn_angry_corpse",
+            "name": "Cadáver furioso",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "fast_players_wagon",
+            "name": "Nitro en tu carreta",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_angry_caveman",
+            "name": "Cavernícola furioso",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_angry_twin",
+            "name": "Tu gemelo furioso",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "most_wanted",
+            "name": "El más buscado",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "spawn_ufo",
+            "name": "OVNI",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "gravity_field",
+            "name": "Campo de gravedad",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "pig_weapons",
+            "name": "Armas de cerdos",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "spawn_angry_cowboy",
+            "name": "Vaquero furioso",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_undead_boss",
+            "name": "Jefe zombi",
+            "enabled": true,
+            "chance": 1
+        },
+        {
+            "id": "spawn_greifer_micah",
+            "name": "Micah molesto",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "winter_outfit",
+            "name": "Ropa de invierno",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "gamespeed_02",
+            "name": "Juego a 0,2x",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "gamespeed_05",
+            "name": "Juego a 0,5x",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "super_jump",
+            "name": "Súper salto",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "disable_left_right",
+            "name": "No te podés mover a los costados",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "disable_forward_backward",
+            "name": "No te podés mover adelante ni atrás",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "disable_movements",
+            "name": "No te podés mover",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "disable_sprint_jump",
+            "name": "Sin correr ni saltar",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "disable_attack",
+            "name": "Sin atacar",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "disable_aiming",
+            "name": "Sin apuntar",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "random_wheels_detaching",
+            "name": "Se salen ruedas al azar",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "raining_pigs",
+            "name": "Lluvia de cerdos",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "random_honor",
+            "name": "Cambio de honor al azar",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "dutch_steals_veh",
+            "name": "Dutch te roba el vehículo",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "spawn_predator",
+            "name": "Depredador",
+            "enabled": true,
+            "chance": 1
+        },
+        {
+            "id": "invert_velocity",
+            "name": "Velocidad invertida y aumentada",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "increase_velocity",
+            "name": "Más velocidad",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "bunnyhop",
+            "name": "Saltitos",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "eye_disorder",
+            "name": "Problema en los ojos",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "peds_bhop",
+            "name": "La gente no para de saltar",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "peds_spin",
+            "name": "La gente gira",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "bird_skin",
+            "name": "Sos un pájaro",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "body_swap",
+            "name": "Cambio de cuerpo",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "clone_enemy",
+            "name": "Se clona un enemigo",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "peds_follow_player",
+            "name": "La gente te sigue",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "peds_fleeing",
+            "name": "La gente huye",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "player_spin",
+            "name": "Girás",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "rainbow",
+            "name": "Arcoíris",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "lose_weight",
+            "name": "Bajás de peso",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "gain_weight",
+            "name": "Subís de peso",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "random_hat",
+            "name": "Sombrero al azar",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "heal_nearby_peds",
+            "name": "Se curan los de alrededor",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "revive_dead_peds",
+            "name": "Reviven los muertos",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "gravity_gun",
+            "name": "Pistola de gravedad",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_tommy",
+            "name": "Tommy furioso",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "disable_dead_eye",
+            "name": "Sin Dead Eye",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "party_time",
+            "name": "Hora de fiesta",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "random_velocity",
+            "name": "Velocidad al azar",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "explode_nearby_peds",
+            "name": "Explotan los de alrededor",
+            "enabled": true,
+            "chance": 2
+        },
+        {
+            "id": "nearby_ped_is_companion",
+            "name": "Alguien cercano es tu compañero",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "everyone_ragdolls_when_shot",
+            "name": "Todos caen al recibir un tiro",
+            "enabled": true,
+            "chance": 6
+        },
+        {
+            "id": "nearby_ped_is_enemy",
+            "name": "Alguien cercano es tu enemigo",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "explosive_combat",
+            "name": "Combate explosivo",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "give_everyone_rifle",
+            "name": "Todos tienen rifle",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "timelapse",
+            "name": "Timelapse",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "no_hud",
+            "name": "Sin HUD",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "first_person",
+            "name": "Primera persona",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "top_down_camera",
+            "name": "Cámara desde arriba",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "agitate_horse",
+            "name": "Tu caballo se altera",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_odriscolls",
+            "name": "Banda O'Driscoll",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "insane_gravity",
+            "name": "Gravedad demente",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "upside_down_camera",
+            "name": "Cámara dada vuelta",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "one_hit_ko",
+            "name": "Morís de un golpe",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "bandito_kidnaps",
+            "name": "Un bandido te secuestra",
+            "enabled": true,
+            "chance": 3
+        },
+        {
+            "id": "tp_to_random",
+            "name": "Teletransporte al azar",
+            "enabled": true,
+            "chance": 1
+        },
+        {
+            "id": "fake_teleport",
+            "name": "Teletransporte falso",
+            "enabled": true,
+            "chance": 1
+        },
+        {
+            "id": "spawn_random_veh",
+            "name": "Vehículo al azar",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "horses_are_donkeys",
+            "name": "Todos los caballos son burros",
+            "enabled": true,
+            "chance": 4
+        },
+        {
+            "id": "spawn_twitch_viewer",
+            "name": "Aparece alguien del chat",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "everyone_is_lenny",
+            "name": "Todos son Lenny",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "shades_of_gray",
+            "name": "Escala de grises",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "potato_mode",
+            "name": "Modo papa",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "spawn_evil_micah",
+            "name": "Micah extremadamente molesto",
+            "enabled": true,
+            "chance": 1
+        },
+        {
+            "id": "oilwagons_rain",
+            "name": "Lluvia de carretas de petróleo",
+            "enabled": true,
+            "chance": 1
+        }
+    ],
+    "meta": [
+        {
+            "id": "total_chaos",
+            "name": "Caos total",
+            "enabled": true,
+            "duration": 180
+        },
+        {
+            "id": "combo_time",
+            "name": "Combo",
+            "enabled": true,
+            "duration": 180
+        }
+    ]
+}

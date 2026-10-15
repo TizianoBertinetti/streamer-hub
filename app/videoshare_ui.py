@@ -43,6 +43,15 @@ class VideoShareUI(QObject):
             "El resto del chat vota: al llegar a los votos configurados, se pasa al siguiente.",
             "Los mods y el streamer no tienen límite de pedidos ni cooldown.",
         ])
+        doc.heading("Canciones")
+        doc.paragraph("En la pestaña **Canciones** se activan los pedidos de música: `!sr <nombre o link>` busca "
+                      "la canción en YouTube y la pone en una cola aparte. Suena por la misma fuente de "
+                      "navegador, sin mostrar el video, con un rótulo de quién la pidió.")
+        doc.bullets([
+            "Si alguien pide un video con `!play`, la canción se pausa y sigue cuando el video termina.",
+            "`!next` salta la canción, con las mismas reglas que `!skip`.",
+            "La música con derechos de autor puede silenciar el VOD o los clips del stream.",
+        ])
         lay.addWidget(doc)
         lay.addStretch(1)
         return body
@@ -208,11 +217,11 @@ class VideoShareUI(QObject):
 
         seg_tag.changed.connect(set_tag)
         seg_fit = ui.Segmented([("center", "Al centro"), ("left", "Izquierda"), ("right", "Derecha"),
-                                ("full", "Pantalla entera")], cfg.get("vertical_fit", "center"))
+                                ("full", "Con relleno")], cfg.get("vertical_fit", "center"))
         seg_fit.changed.connect(lambda mode: self._vs_save("vertical_fit", mode))
         form.add_row("TikTok y Shorts", seg_fit,
-                     hint="El reproductor toma la forma del video vertical y deja ver el stream a los costados. "
-                          "«Pantalla entera» lo deja como antes, con franjas negras.")
+                     hint="Sale solo el video, con su forma, y se ve el stream a los costados. "
+                          "«Con relleno» ocupa toda la pantalla y rellena los costados.")
         form.add_row("Rótulo «pedido por»", seg_tag)
         form.add_row("Mostrar durante", spin_tag)
         form.add_full(self._vs_check("Mostrar el título del video en el rótulo", "show_title"))

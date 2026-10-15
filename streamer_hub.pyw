@@ -4,8 +4,12 @@ Arma la ventana (índice lateral, Inicio, barra de estado), crea los motores de 
 conecta sus señales. Cada herramienta dibuja sus pestañas en su propio `*_ui.py` (clase XxxUI que
 recibe esta ventana como `hub`); la base (servidor Node, Socket.IO, puertos) está en hub_server.py.
 """
+import os
 import sys
 import threading
+
+# El código de la app está en app/: esta carpeta queda solo con lo que se abre o se configura
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "app"))
 
 from PySide6.QtCore import Qt, QEvent, QTimer, Signal, QUrl
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon
@@ -68,10 +72,12 @@ from multichat_ui import MultiChatUI
 from nowplaying_ui import NowPlayingUI
 from points import PointsEngine
 from rewards_ui import RewardsUI
+from songs_ui import SongsUI
 from settings_ui import SettingsUI
 from summary_ui import SummaryUI
 from tts import TtsEngine
 from tts_neural_ui import NeuralVoicesUI
+from tts_online_ui import OnlineVoicesUI
 from tts_ui import TtsUI
 from ui_theme import JP, theme
 from videoshare import VideoShareManager
@@ -108,8 +114,10 @@ class StreamerHub(QMainWindow):
         # Interfaz de cada herramienta (__init__ conecta señales a sus métodos)
         self.multichat_ui = MultiChatUI(self)
         self.videoshare_ui = VideoShareUI(self)
+        self.songs_ui = SongsUI(self)
         self.tts_ui = TtsUI(self)
         self.neural_voices_ui = NeuralVoicesUI(self)
+        self.online_voices_ui = OnlineVoicesUI(self)
         self.settings_ui = SettingsUI(self)
         self.deck_ui = DeckUI(self)
         self.alerts_ui = AlertsUI(self)
@@ -131,12 +139,16 @@ class StreamerHub(QMainWindow):
         self.videoshare = VideoShareManager(self.settings["videoshare"], sio, self)
         sio_signals.chat_received.connect(self.videoshare.handle_chat)
         sio_signals.video_ended.connect(self.videoshare.on_video_ended)
+        # Canciones pedidas: otra cola con las mismas reglas, que solo suena
+        self.songs = VideoShareManager(self.settings["songs"], sio, self, channel="music")
+        sio_signals.chat_received.connect(self.songs.handle_chat)
+        sio_signals.video_ended.connect(self.songs.on_video_ended)
 
         self.tts_engine = TtsEngine(self.settings["tts"], self)
         sio_signals.chat_received.connect(self.tts_engine.handle_chat)
         sio_signals.alert_received.connect(self.tts_engine.handle_alert)
 
-        # --- Juegos: Chaos Mod (GTA SA) y Kick Plays ---
+        # --- Juegos: Chaos Mod (GTA SA y RDR2) y Kick Plays ---
         self.chaos = ChaosEngine(self.settings["games"]["chaos"], self)
         self.kickplays = KickPlaysEngine(self.settings["games"]["kickplays"], parent=self)
         sio_signals.chat_received.connect(self.chaos.handle_chat)
@@ -154,7 +166,7 @@ class StreamerHub(QMainWindow):
         self.emote_tracker.rain.connect(lambda d: self.emit_socket("emote_rain", d))
         self.media_watcher = MediaWatcher(self)
         self.nowplaying = NowPlaying(self.settings["nowplaying"], self.media_watcher, self.emit_socket,
-                                     self.videoshare, self)
+                                     self.videoshare, self, songs=self.songs)
         sio_signals.chat_received.connect(self.nowplaying.handle_chat)
 
         # --- Casino del chat (tragamonedas, ruleta y blackjack, sin puntos) ---
@@ -251,6 +263,10 @@ class StreamerHub(QMainWindow):
         self.videoshare.now_playing.connect(self.videoshare_ui.on_vs_now_playing)
         self.videoshare.log.connect(self.videoshare_ui.append_vs_log)
         self.videoshare.paused_changed.connect(self.videoshare_ui.on_vs_paused)
+        self.songs.queue_changed.connect(self.songs_ui.on_queue_changed)
+        self.songs.now_playing.connect(self.songs_ui.on_now_playing)
+        self.songs.log.connect(self.songs_ui.append_log)
+        self.songs.paused_changed.connect(self.songs_ui.on_paused)
 
         self.tts_engine.voices_changed.connect(self.tts_ui.on_tts_voices_changed)
         self.tts_engine.outputs_changed.connect(self.tts_ui.on_tts_outputs_changed)
@@ -643,6 +659,7 @@ class StreamerHub(QMainWindow):
             ("videoshare", "02", "VideoShare", "VideoShare",
              "Tus viewers comparten videos de YouTube y TikTok desde el chat.",
              [("Panel", self.videoshare_ui.create_videoshare_dash), ("Configuración", self.videoshare_ui.create_videoshare_config),
+              ("Canciones", self.songs_ui.create_page),
               ("Reproductor", self.videoshare_ui.create_videoshare_viewer),
               ("Información", self.videoshare_ui.create_videoshare_info)], None),
             ("tts", "03", "Texto a voz", "TTS",
@@ -660,7 +677,7 @@ class StreamerHub(QMainWindow):
              [("Botonera", self.deck_ui.create_deck_dash), ("Conexión OBS", self.deck_ui.create_deck_obs_dash),
               ("Reglas por evento", self.deck_ui.create_deck_rules_dash)], None),
             ("games", "06", "Juegos", "Juegos",
-             "Chaos Mod de GTA San Andreas, Kick Plays y el casino del chat.",
+             "Chaos Mod (GTA San Andreas y RDR2), Kick Plays y el casino del chat.",
              [("Chaos Mod", self.games_ui.create_chaos_page), ("Reglas", self.games_ui.create_rules_page),
               ("Efectos", self.games_ui.create_effects_page), ("Pantalla", self.games_ui.create_display_page),
               ("Kick Plays", self.games_ui.create_kickplays_page), ("Casino", self.casino_ui.create_page),
@@ -897,7 +914,7 @@ class StreamerHub(QMainWindow):
             ("tts", "Lectura en voz alta del chat, los canjes y las alertas.", "tts.enabled"),
             ("alerts", "Overlay animado de los eventos del stream.", "alerts.enabled"),
             ("deck", "Botonera con hotkeys globales y control de OBS.", None),
-            ("games", "Chaos Mod de GTA SA, Kick Plays y casino: el chat juega.", "chaos.game"),
+            ("games", "Chaos Mod de GTA SA y RDR2, Kick Plays y casino: el chat juega.", "chaos.game"),
             ("emotes", "Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
             ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
             ("community", "Encuestas, predicciones, metas y rankings del chat.", "community.enabled"),

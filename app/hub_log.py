@@ -10,8 +10,9 @@ import sys
 import threading
 import time
 import traceback
+from hub_paths import ROOT
 
-LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+LOG_DIR = os.path.join(ROOT, "logs")
 LOG_PATH = os.path.join(LOG_DIR, "streamer_hub.log")
 MAX_BYTES = 1_000_000
 

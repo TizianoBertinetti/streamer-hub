@@ -10,8 +10,12 @@
         body.preview { background: var(--lacquer-solid); }
         #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
         #stage iframe { width: 100%; height: 100%; border: 0; }
-        /* TikTok y Shorts: el reproductor con la forma del video (9:16), no de toda la pantalla */
-        #stage.vertical > * { flex: none; height: 100vh; width: min(100vw, calc(100vh * 9 / 16)); }
+        /* TikTok y Shorts: el reproductor con la forma del video (9:16), no de toda la pantalla; --ar = ancho / alto */
+        #stage.vertical > * {
+            flex: none;
+            width: min(100vw, calc(100vh * var(--ar, 0.5625)));
+            height: min(100vh, calc(100vw / var(--ar, 0.5625)));
+        }
         #stage.vertical.left { justify-content: flex-start; }
         #stage.vertical.right { justify-content: flex-end; }
         #stage.vertical.left ~ #tag { left: auto; right: 20px; }
@@ -25,15 +29,31 @@
             border: 2px solid var(--ink); box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
             animation: slip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
         }
-        #tag.show { display: flex; }
-        #tag .seal { width: 42px; height: 42px; font-size: 24px; transform: rotate(-3deg); }
-        #tag .seal::after { inset: 4px; border-width: 1px; }
-        #tag .caption {
+        #tag.show, #song.show { display: flex; }
+        #tag .seal, #song .seal { width: 42px; height: 42px; font-size: 24px; transform: rotate(-3deg); }
+        #tag .seal::after, #song .seal::after { inset: 4px; border-width: 1px; }
+        #tag .caption, #song .caption {
             font-family: var(--f-ui); font-size: 11px; font-weight: 700;
             letter-spacing: 1.4px; text-transform: uppercase; color: var(--ink-3);
         }
         #tag .caption .jp-caption { margin-left: 6px; text-transform: none; }
         #tag .user { font-family: var(--f-display); font-size: 22px; line-height: 1.15; }
+
+        /* Canciones pedidas: el video no se ve (queda fuera de la pantalla) y sale este rótulo */
+        #music { position: fixed; left: -640px; top: 0; width: 480px; height: 270px; opacity: 0; pointer-events: none; }
+        #song {
+            position: fixed; left: 20px; bottom: 20px; display: none;
+            align-items: center; gap: 12px;
+            padding: 8px 16px 8px 8px;
+            background: var(--paper); color: var(--ink);
+            border: 2px solid var(--ink); box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+            animation: slip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+        }
+        #song .title {
+            max-width: 440px; font-family: var(--f-display); font-size: 20px; line-height: 1.2;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        #song .user { font-family: var(--f-ui); font-size: 13px; color: var(--ink-2); }
         #tag .title {
             display: none; max-width: 440px; margin-top: 2px;
             font-family: var(--f-ui); font-size: 13px; color: var(--ink-2);
@@ -53,6 +73,16 @@
             <div class="caption">Pedido por</div>
             <div class="user" id="tag-user"></div>
             <div class="title" id="tag-title"></div>
+        </div>
+    </div>
+
+    <div id="music"></div>
+    <div id="song">
+        <span class="seal">♪</span>
+        <div>
+            <div class="caption">Suena</div>
+            <div class="title" id="song-title"></div>
+            <div class="user">Pedida por <span id="song-user"></span></div>
         </div>
     </div>
 

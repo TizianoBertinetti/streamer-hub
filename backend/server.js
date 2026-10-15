@@ -5,6 +5,7 @@ const { TikTokLiveConnection } = require('tiktok-live-connector');
 const tmi = require('tmi.js');
 const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
+const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
 const axios = require('axios');
 const fs = require('fs');
@@ -325,6 +326,27 @@ let kickRetryTimer = null;
 let kickRetryDelay = 5000;
 let kickAttempt = 0;
 
+// Kick cambia cada tanto la clave de su chat (Pusher): se le pide la vigente, como hace su propia web.
+// Si ese pedido falla, se usa la última conocida.
+const KICK_PUSHER = { app_key: '34bf7a0ff419a2a775b9', cluster: 'us2' };
+const KICK_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+
+async function kickPusherCredentials(channelId) {
+    try {
+        const res = await axios.post(
+            `https://web.kick.com/api/v1/realtime/channels/${channelId}/chat/connection`,
+            { client: { id: crypto.randomUUID(), type: 'web' },
+              capabilities: { accepted_providers: [{ provider: 'pusher' }] } },
+            { headers: { 'User-Agent': KICK_UA, Accept: 'application/json' }, timeout: 10000 });
+        const found = (res.data.data.connections || []).find((c) => c.provider === 'pusher');
+        if (found && found.credentials.app_key && found.credentials.cluster) return found.credentials;
+        console.error('[Kick] Kick no ofreció una conexión de chat conocida; se usa la última clave.');
+    } catch (error) {
+        console.error(`[Kick] No se pudo pedir la clave del chat (${error.message}); se usa la última conocida.`);
+    }
+    return KICK_PUSHER;
+}
+
 async function connectKick() {
     clearTimeout(kickRetryTimer);
     kickRetryTimer = null;
@@ -346,7 +368,7 @@ async function connectKick() {
 
     try {
         const res = await axios.get(`https://kick.com/api/v1/channels/${encodeURIComponent(username)}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+            headers: { 'User-Agent': KICK_UA },
             timeout: 15000
         });
         // Mientras esperaba la respuesta se pidió otra conexión (cambio de usuario): esta ya no vale
@@ -354,8 +376,17 @@ async function connectKick() {
         const chatroomId = res.data.chatroom.id;
         const channelId = res.data.id;
 
-        const pusher = new Pusher('32cbd69e4b950bf97679', { cluster: 'us2', forceTLS: true });
+        const credentials = await kickPusherCredentials(channelId);
+        if (attempt !== kickAttempt) return;
+        const pusher = new Pusher(credentials.app_key, { cluster: credentials.cluster, forceTLS: true });
         activeConnections.kick = pusher;
+        // Sin esto, una clave vencida deja a Kick «desconectado» sin decir por qué
+        pusher.connection.bind('error', (err) => {
+            if (activeConnections.kick !== pusher) return;
+            const detail = (((err || {}).error || {}).data || {}).message || 'sin detalle';
+            console.error(`[Kick] Error del chat: ${detail}`);
+            setPlatformError('kick', `El chat de Kick rechazó la conexión (${detail}).`);
+        });
 
         const channel = pusher.subscribe(`chatrooms.${chatroomId}.v2`);
         const rewardChannel = pusher.subscribe(`chatroom_${chatroomId}`); 
@@ -772,7 +803,9 @@ function onSocketConnection(socket) {
         });
     });
 
-    // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina
+    // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina.
+    // Dos canales: 'video' (se ve) y 'music' (canciones pedidas, solo suenan).
+    const channelOf = (data) => (data && data.channel === 'music' ? 'music' : 'video');
     socket.on('videoshare_play', (video) => {
         const validId = video && (
             (video.type === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(video.id)) ||
@@ -780,17 +813,22 @@ function onSocketConnection(socket) {
         if (!validId) return;
         const num = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
         io.emit('videoshare_play', {
+            channel: channelOf(video),
             type: video.type, id: video.id, user: String(video.user || '').slice(0, 60), playId: video.playId,
             title: String(video.title || '').slice(0, 200),
             start: num(video.start, 86400), limit: num(video.limit, 86400),
             tag: ['always', 'start', 'never'].includes(video.tag) ? video.tag : 'always',
-            tagSeconds: num(video.tagSeconds, 600), volume: num(video.volume, 100), fade: video.fade !== false
+            tagSeconds: num(video.tagSeconds, 600), volume: num(video.volume, 100), fade: video.fade !== false,
+            // TikTok y Shorts: forma del cuadro (sin esto la página los muestra a pantalla entera)
+            vertical: ['center', 'left', 'right', 'full'].includes(video.vertical) ? video.vertical : '',
+            aspect: Math.min(2.4, Math.max(0.4, Number(video.aspect) || 0.5625))
         });
     });
-    socket.on('videoshare_stop', () => io.emit('videoshare_stop'));
-    socket.on('videoshare_pause', () => io.emit('videoshare_pause'));
-    socket.on('videoshare_resume', () => io.emit('videoshare_resume'));
+    socket.on('videoshare_stop', (data) => io.emit('videoshare_stop', { channel: channelOf(data) }));
+    socket.on('videoshare_pause', (data) => io.emit('videoshare_pause', { channel: channelOf(data) }));
+    socket.on('videoshare_resume', (data) => io.emit('videoshare_resume', { channel: channelOf(data) }));
     socket.on('videoshare_volume', (data) => io.emit('videoshare_volume', {
+        channel: channelOf(data),
         volume: Math.min(100, Math.max(0, Math.floor(Number(data && data.volume) || 0)))
     }));
     socket.on('videoshare_ended', (data) => io.emit('videoshare_ended', data));

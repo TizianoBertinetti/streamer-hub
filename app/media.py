@@ -152,12 +152,13 @@ class NowPlaying(QObject):
     visible_changed = Signal(bool)
     log = Signal(str, bool)
 
-    def __init__(self, settings: dict, watcher: MediaWatcher, emit, videoshare=None, parent=None):
+    def __init__(self, settings: dict, watcher: MediaWatcher, emit, videoshare=None, parent=None, songs=None):
         super().__init__(parent)
         self.settings = settings
         self.watcher = watcher
         self.emit_socket = emit
         self.videoshare = videoshare
+        self.songs = songs          # canciones pedidas por el chat (otro VideoShareManager)
         self.track = None
         self.visible = False
         self._last_sent = None
@@ -168,8 +169,9 @@ class NowPlaying(QObject):
         self._hide_timer.timeout.connect(self.hide)
         watcher.sessions_changed.connect(lambda _: self.update())
         watcher.log.connect(self.log)
-        if videoshare is not None:
-            videoshare.now_playing.connect(lambda _: self.update())
+        for manager in (videoshare, songs):
+            if manager is not None:
+                manager.now_playing.connect(lambda _: self.update())
 
     @property
     def enabled(self) -> bool:
@@ -186,13 +188,15 @@ class NowPlaying(QObject):
 
     # --- Tema actual ---
     def current_track(self):
-        vs = self.videoshare.current if self.videoshare is not None else None
-        if vs and self.settings.get("videoshare", True):
-            thumb = f"https://i.ytimg.com/vi/{vs['id']}/mqdefault.jpg" if vs["type"] == "youtube" else ""
-            return {"key": f"videoshare|{vs['playId']}", "title": vs.get("title") or "Video pedido por el chat",
-                    "artist": f"Pedido por @{vs['user']}", "album": "", "app": "VideoShare",
-                    "status": "Paused" if self.videoshare.paused else "Playing",
-                    "position": 0, "duration": 0, "thumb": thumb}
+        # Primero el video en pantalla; si no hay, la canción pedida
+        for name, manager in (("videoshare", self.videoshare), ("songs", self.songs)):
+            vs = manager.current if manager is not None else None
+            if vs and self.settings.get("videoshare", True):
+                thumb = f"https://i.ytimg.com/vi/{vs['id']}/mqdefault.jpg" if vs["type"] == "youtube" else ""
+                return {"key": f"{name}|{vs['playId']}", "title": vs.get("title") or "Pedido por el chat",
+                        "artist": f"Pedido por @{vs['user']}", "album": "", "app": "VideoShare",
+                        "status": "Paused" if manager.paused else "Playing",
+                        "position": 0, "duration": 0, "thumb": thumb}
         s = pick_session(self.watcher.sessions, self.settings)
         if not s:
             return None

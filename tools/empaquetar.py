@@ -190,9 +190,11 @@ def build(out_dir):
         for base, dirs, files in os.walk(SRC):
             dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
             for f in sorted(files):
-                if f in SKIP_FILES or os.path.splitext(f)[1].lower() in SKIP_EXT:
-                    continue
                 full = os.path.join(base, f)
+                # El config.json del Chaos Mod de RDR2 (assets/mods) sí va: solo se saltea el de backend
+                bundled_mod = os.path.relpath(base, SRC).replace(os.sep, "/").startswith("assets/mods")
+                if (f in SKIP_FILES and not bundled_mod) or os.path.splitext(f)[1].lower() in SKIP_EXT:
+                    continue
                 z.write(full, f"{ROOT}/{os.path.relpath(full, SRC).replace(os.sep, '/')}")
                 n += 1
         z.writestr(f"{ROOT}/VERSION", version + "\n")

@@ -135,6 +135,7 @@ class NeuralWorker(QObject):
     _synth_done = Signal(int, str, str)         # trabajo, archivo, error
 
     arch = "neural"
+    ext = ".wav"
 
     def __init__(self, parent=None, folder=None):
         super().__init__(parent)
@@ -142,7 +143,7 @@ class NeuralWorker(QObject):
         self.is_ready = False
         self.busy = False
         self._job = 0
-        self._volume, self._output = 100, ""
+        self._volume, self._output, self._speed = 100, "", 1.0
         self._player = None
         self._audio = None
         self._tmp = tempfile.mkdtemp(prefix="tts_neural_")
@@ -158,16 +159,21 @@ class NeuralWorker(QObject):
         self.voices_listed.emit(self.arch, names, [])
         self.ready.emit()
 
+    def _synthesize(self, voice, text, dest, rate):
+        """Arma el audio en `dest`. Devuelve a qué velocidad reproducirlo (1 = como salió)."""
+        synthesize(BY_NAME.get(voice, ""), text, dest, rate, self.folder)
+        return 1.0
+
     def speak(self, voice, text, volume=100, rate=0, output=""):
         self.busy = True
         self._job += 1
-        job, key = self._job, BY_NAME.get(voice, "")
+        job = self._job
         self._volume, self._output = int(volume), output
-        dest = os.path.join(self._tmp, f"{job}.wav")
+        dest = os.path.join(self._tmp, f"{job}{self.ext}")
 
         def work():
             try:
-                synthesize(key, text, dest, rate, self.folder)
+                self._speed = self._synthesize(voice, text, dest, rate)
                 self._synth_done.emit(job, dest, "")
             except Exception as e:  # noqa: BLE001 - se muestra en el registro del TTS
                 self._synth_done.emit(job, "", f"{type(e).__name__}: {e}")
@@ -192,6 +198,7 @@ class NeuralWorker(QObject):
         self._audio.setDevice(device)
         self._audio.setVolume(max(0.0, min(1.0, self._volume / 100)))
         self._player.setSource(QUrl.fromLocalFile(path))
+        self._player.setPlaybackRate(self._speed)
         self._player.play()
 
     def _on_status(self, status):
@@ -204,7 +211,7 @@ class NeuralWorker(QObject):
         if self._player is not None:
             self._player.setSource(QUrl())          # suelta el archivo para poder borrarlo
         try:
-            os.remove(os.path.join(self._tmp, f"{self._job}.wav"))
+            os.remove(os.path.join(self._tmp, f"{self._job}{self.ext}"))
         except OSError:
             pass
         self.finished_job.emit(ok, error)
