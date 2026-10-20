@@ -9,6 +9,7 @@ Arquitectura y pendientes: [backend/project_status.md](backend/project_status.md
   `.ps1`) va en `app/`. Los ajustes, `assets/`, `backend/` y `logs/` siguen en la principal: para
   armar una ruta a ellos, `from hub_paths import ROOT` (no `__file__`, que apunta a `app/`).
 - `streamer_hub.pyw` usa finales de línea CRLF.
+- Tests: `pytest` (en `tests/`; ver README). Corren en CI con GitHub Actions; la lógica nueva va con su test.
 - Los ajustes de la app van en `hub_settings.json` (vía `app/hub_settings.py`), no en
   `backend/config.json`: Node reescribe config.json con lo que tiene en memoria.
 

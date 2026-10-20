@@ -39,3 +39,15 @@ backend/public_alerts/custom/
 # Estado del Extensible (contador y follows que ya sumaron)
 subathon.json
 subathon.json.tmp
+
+# Tests y herramientas
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Editores y sistema
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
