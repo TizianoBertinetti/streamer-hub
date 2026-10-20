@@ -24,6 +24,7 @@ import clip_export
 import clip_render as render
 import clip_subs as subs
 import clip_vod
+from hub_paths import PIP_USER
 import ui_kit as ui
 from clip_widgets import ActivityGraph, RegionPicker, TrimBar, VideoView, VodGraph, clock
 from clipper import REASON_NAMES, SENSITIVITY, SENSITIVITY_NAMES
@@ -1371,7 +1372,7 @@ class ClipperUI(QObject):
         proc = QProcess()
         self._pip = proc
         proc.setProgram(sys.executable.replace("pythonw.exe", "python.exe"))
-        proc.setArguments(["-m", "pip", "install", "--user", "faster-whisper"])
+        proc.setArguments(["-m", "pip", "install", *PIP_USER, "faster-whisper"])
 
         def finished(code, _status):
             self.btn_install.setEnabled(True)

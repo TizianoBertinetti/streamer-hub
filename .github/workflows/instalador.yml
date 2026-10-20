@@ -1,0 +1,80 @@
+name: Instalador
+
+# Arma el instalador de Windows (Python y Node propios, Inno Setup) y lo deja como artefacto.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "installer/**"
+      - "tools/armar_instalador.py"
+      - "tools/empaquetar.py"
+      - "requirements-lock.txt"
+      - "app/hub_paths.py"
+      - ".github/workflows/instalador.yml"
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # Solo para correr el script: la app usa el Python que el script baja a runtime\python
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # npm para `npm ci` del backend; la misma versión que el node.exe que se empaqueta
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.0"
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Versión
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") { $v = $env:GITHUB_REF_NAME.Substring(1) }
+          else { $v = (Get-Date -Format "yyyy.MM.dd") + "-" + $env:GITHUB_RUN_NUMBER }
+          "value=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Armar
+        run: python tools/armar_instalador.py build --version ${{ steps.version.outputs.value }}
+
+      # Prueba de humo: el Python y el Node empaquetados arrancan solos, sin los del sistema
+      - name: Probar lo empaquetado
+        shell: pwsh
+        working-directory: build/Streamer Hub
+        run: |
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot"
+          .\runtime\python\python.exe -I -c "import PySide6.QtWebEngineWidgets, socketio, obsws_python, websocket; print('python ok')"
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location backend
+          ..\runtime\node\node.exe -e "for (const m of ['express','socket.io','axios','tmi.js','tiktok-live-connector','youtube-chat']) require(m); console.log('node ok')"
+          if ($LASTEXITCODE) { exit 1 }
+          Pop-Location
+
+      # Instalación silenciosa en el runner: el .exe instala y deja la app donde se espera
+      - name: Instalar en silencio
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Filter "*Instalar.exe" | Select-Object -First 1
+          Start-Process $exe.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Streamer Hub"
+          foreach ($f in "streamer_hub.pyw","VERSION","backend\config.json","runtime\python\pythonw.exe","runtime\node\node.exe") {
+            if (-not (Test-Path "$app\$f")) { Write-Error "Falta $f"; exit 1 }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Streamer Hub ${{ steps.version.outputs.value }}
+          path: build/*Instalar.exe
+          retention-days: 7

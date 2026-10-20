@@ -11,6 +11,11 @@ import threading
 # El código de la app está en app/: esta carpeta queda solo con lo que se abre o se configura
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "app"))
 
+import hub_paths  # noqa: E402
+
+# La copia instalada trae Node (y quizás ffmpeg) en runtime/: se usan esos antes que los de la PC
+hub_paths.add_bundled_runtime()
+
 from PySide6.QtCore import Qt, QEvent, QTimer, Signal, QUrl
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon
 from PySide6.QtWebEngineCore import QWebEngineSettings
