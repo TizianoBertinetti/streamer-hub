@@ -29,3 +29,15 @@ emotes_cache.json.tmp
 
 # Sonidos e imágenes propios de las alertas (los copia la app)
 backend/public_alerts/custom/
+
+# Tests y herramientas
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Editores y sistema
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

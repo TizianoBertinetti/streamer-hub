@@ -6,6 +6,7 @@ Arquitectura y pendientes: [backend/project_status.md](backend/project_status.md
 
 - Hablamos en español.
 - `streamer_hub.pyw` usa finales de línea CRLF.
+- Tests: `pytest` (en `tests/`; ver README). Corren en CI con GitHub Actions; la lógica nueva va con su test.
 - Los ajustes de la app van en `hub_settings.json` (vía `hub_settings.py`), no en
   `backend/config.json`: Node reescribe config.json con lo que tiene en memoria.
 
