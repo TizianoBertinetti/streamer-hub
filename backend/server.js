@@ -8,6 +8,7 @@ const Pusher = require('pusher-js');
 const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
 const { isAllowedOrigin } = require('./origin');
+const { sanitizeConfigUpdate } = require('./config_schema');
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
@@ -258,7 +259,9 @@ app.get('/api/config', (req, res) => res.json(config));
 app.get('/api/status', (req, res) => res.json(platformStatus));
 
 app.post('/api/config', (req, res) => {
-    config = { ...config, ...req.body };
+    const update = sanitizeConfigUpdate(req.body);
+    if (!update.ok) return res.status(400).json({ success: false, error: update.error });
+    config = { ...config, ...update.value };
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
     res.json({ success: true });
     

@@ -1,8 +1,8 @@
 """Copia de seguridad de los ajustes del streamer (lo que git no guarda).
 
 Un .zip con:
-- hub_settings.json        ajustes de la app (alertas, deck, chaos, TTS, emotes...; incluye la
-                           contraseña de OBS si hay una cargada)
+- hub_settings.json        ajustes de la app (alertas, deck, chaos, TTS, emotes...), sin la
+                           contraseña de OBS: al importar se conserva la que ya estaba cargada
 - backend/config.json      usuarios de cada plataforma y puertos
 - emotes_cache.json        emotes de 7TV ya descargados
 - backend/public_alerts/custom/   sonidos e imágenes propios de las alertas
@@ -25,6 +25,11 @@ FORMAT_VERSION = 1
 FILES = ("hub_settings.json", "backend/config.json", "emotes_cache.json", "points.json")
 CUSTOM_DIR = "backend/public_alerts/custom"
 MANIFEST = "manifest.json"
+SECRET_KEYS = ("obs_password",)   # nunca van en la copia (el .zip se comparte o se sube a la nube)
+
+
+def _without_secrets(settings: dict) -> dict:
+    return {k: v for k, v in settings.items() if k not in SECRET_KEYS}
 
 
 def _allowed(name: str) -> bool:
@@ -45,11 +50,14 @@ def export_backup(dest: str, root: str, settings: dict | None = None) -> list[st
     tmp = dest + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
         for name in FILES:
-            if name == "hub_settings.json" and settings is not None:
-                zf.writestr(name, json.dumps(settings, indent=2, ensure_ascii=False))
+            path = os.path.join(root, *name.split("/"))
+            if name == "hub_settings.json" and (settings is not None or os.path.isfile(path)):
+                if settings is None:
+                    with open(path, encoding="utf-8") as f:
+                        settings = json.load(f)
+                zf.writestr(name, json.dumps(_without_secrets(settings), indent=2, ensure_ascii=False))
                 written.append(name)
                 continue
-            path = os.path.join(root, *name.split("/"))
             if os.path.isfile(path):
                 zf.write(path, name)
                 written.append(name)
@@ -116,8 +124,24 @@ def import_backup(path: str, root: str) -> tuple[list[str], str]:
             dst = os.path.join(root, *name.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             tmp = dst + ".tmp"
-            with zf.open(name) as src, open(tmp, "wb") as out:
-                shutil.copyfileobj(src, out)
+            if name == "hub_settings.json":
+                _restore_settings(zf.read(name), dst, tmp)
+            else:
+                with zf.open(name) as src, open(tmp, "wb") as out:
+                    shutil.copyfileobj(src, out)
             os.replace(tmp, dst)
             restored.append(name)
     return restored, previous
+
+
+def _restore_settings(raw: bytes, dst: str, tmp: str) -> None:
+    """Escribe los ajustes de la copia conservando las claves que ya había en esta PC."""
+    data = _without_secrets(json.loads(raw.decode("utf-8")))
+    try:
+        with open(dst, encoding="utf-8") as f:
+            current = json.load(f)
+        data.update({k: current[k] for k in SECRET_KEYS if k in current})
+    except (OSError, ValueError, TypeError):
+        pass
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 import time
 from ctypes import wintypes as wt
@@ -127,6 +128,11 @@ class _INPUT(ctypes.Structure):
     _fields_ = [("type", wt.DWORD), ("u", _INPUTUNION)]
 
 
+# Nunca se mandan teclas a un navegador, aunque el título coincida
+BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "opera_gx.exe", "brave.exe", "vivaldi.exe",
+            "iexplore.exe", "arc.exe"}
+
+
 class KeyboardBackend:
     """Envía teclas al sistema (Windows). Se puede reemplazar en tests."""
 
@@ -149,6 +155,25 @@ class KeyboardBackend:
         buf = ctypes.create_unicode_buffer(length + 1)
         self._user32.GetWindowTextW(hwnd, buf, length + 1)
         return buf.value
+
+    def foreground_process(self) -> str:
+        """Nombre del ejecutable de la ventana activa (p. ej. "gta_sa.exe"), en minúsculas."""
+        if not self._user32:
+            return ""
+        pid = wt.DWORD()
+        self._user32.GetWindowThreadProcessId(self._user32.GetForegroundWindow(), ctypes.byref(pid))
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            size = wt.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return ""
+            return os.path.basename(buf.value).lower()
+        finally:
+            kernel32.CloseHandle(handle)
 
 
 # ---------------------------------------------------------------------------
@@ -277,10 +302,18 @@ class KickPlaysEngine(QObject):
 
     # --- Teclado ---
     def window_ok(self) -> bool:
+        """La ventana activa es la del juego: por título y, si se detectó, por su ejecutable.
+
+        Solo el título no alcanza: una pestaña del navegador puede llamarse igual que el juego.
+        """
         target = str(self.settings.get("window_title", "") or "").strip().lower()
-        if not target:
+        if not target or target not in self.backend.foreground_title().lower():
             return False
-        return target in self.backend.foreground_title().lower()
+        process = self.backend.foreground_process()
+        if process in BROWSERS:
+            return False
+        expected = str(self.settings.get("window_process", "") or "").strip().lower()
+        return not expected or process == expected
 
     def press(self, cmd: dict) -> bool:
         """Aprieta las teclas del comando y las suelta después de hold_ms."""

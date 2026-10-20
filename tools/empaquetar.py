@@ -14,12 +14,40 @@ import zipfile
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = "Streamer Hub"
-SKIP_DIRS = {".git", ".pytest_cache", "__pycache__", "_archive", "tests", "node_modules", "custom", "tools",
-             ".claude", "logs"}
-SKIP_FILES = {"hub_settings.json", "hub_settings.json.tmp", "emotes_cache.json", "emotes_cache.json.tmp",
-              "CLAUDE.md", ".gitignore", ".server.pid", "project_status.md", "config.json", "0_Instalar.bat",
-              "VERSION", "chat_history.json", "points.json", "points.json.tmp"}
-SKIP_EXT = {".pyc", ".log", ".zip", ".rar", ".exe", ".tmp"}
+# Lista blanca: solo esto entra al .zip. Cualquier archivo nuevo (ajustes, cuentas, estado de una
+# herramienta) queda afuera hasta que se sume acá a propósito.
+INCLUDE = (
+    "streamer_hub.pyw", "requirements.txt",
+    "app/", "assets/",
+    "backend/server.js", "backend/kick_events.js", "backend/package.json", "backend/package-lock.json",
+    "backend/tools.json", "backend/public",   # backend/public y backend/public_<herramienta>/
+)
+# Aun dentro de la lista blanca, nunca: estado del usuario y basura de ejecución
+SKIP_DIRS = {"__pycache__", "custom", "node_modules", "_archive", ".pytest_cache"}
+SKIP_FILES = {"hub_settings.json", "emotes_cache.json", "points.json", "subathon.json", "chat_history.json",
+              "config.json", "kick.json", "youtube.json", "alert_sources.json", ".server.pid"}
+SKIP_EXT = {".pyc", ".log", ".zip", ".rar", ".exe", ".tmp", ".hprof", ".bak"}
+# El config.json del Chaos Mod de RDR2 sí va: es parte del mod, no del usuario
+ALLOW = {"assets/mods/rdr2/ChaosMod/config.json"}
+
+
+def files_to_pack(src=SRC):
+    """Rutas relativas (con /) de lo que va al .zip."""
+    out = []
+    for base, dirs, files in os.walk(src):
+        rel_base = os.path.relpath(base, src).replace(os.sep, "/")
+        rel_base = "" if rel_base == "." else rel_base + "/"
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for f in sorted(files):
+            rel = rel_base + f
+            if rel not in ALLOW:
+                if not rel.startswith(INCLUDE):
+                    continue
+                if f in SKIP_FILES or f.startswith(".") or os.path.splitext(f)[1].lower() in SKIP_EXT:
+                    continue
+            out.append(rel)
+    return out
+
 
 INSTALAR = r"""@echo off
 title Instalador de Streamer Hub
@@ -187,16 +215,9 @@ def build(out_dir):
     out = os.path.join(out_dir, f"Streamer Hub {today:%Y-%m-%d}.zip")
     n = 0
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for base, dirs, files in os.walk(SRC):
-            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
-            for f in sorted(files):
-                full = os.path.join(base, f)
-                # El config.json del Chaos Mod de RDR2 (assets/mods) sí va: solo se saltea el de backend
-                bundled_mod = os.path.relpath(base, SRC).replace(os.sep, "/").startswith("assets/mods")
-                if (f in SKIP_FILES and not bundled_mod) or os.path.splitext(f)[1].lower() in SKIP_EXT:
-                    continue
-                z.write(full, f"{ROOT}/{os.path.relpath(full, SRC).replace(os.sep, '/')}")
-                n += 1
+        for rel in files_to_pack():
+            z.write(os.path.join(SRC, *rel.split("/")), f"{ROOT}/{rel}")
+            n += 1
         z.writestr(f"{ROOT}/VERSION", version + "\n")
         z.writestr(f"{ROOT}/backend/config.json", json.dumps(CONFIG, indent=2))
         z.writestr(f"{ROOT}/1_Instalar.bat", crlf(INSTALAR).encode("ascii"))

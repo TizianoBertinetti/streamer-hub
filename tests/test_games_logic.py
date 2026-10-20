@@ -348,8 +348,9 @@ def test_parse_keys():
 
 
 class FakeKeyboard:
-    def __init__(self, title="GTA: San Andreas"):
+    def __init__(self, title="GTA: San Andreas", process="gta_sa.exe"):
         self.title = title
+        self.process = process
         self.events = []
 
     def key(self, name, down):
@@ -357,6 +358,9 @@ class FakeKeyboard:
 
     def foreground_title(self):
         return self.title
+
+    def foreground_process(self):
+        return self.process
 
 
 def make_kp(title="GTA: San Andreas", **overrides):
@@ -386,6 +390,21 @@ def test_kickplays_only_types_into_the_game_window():
     engine.backend.title = "GTA: San Andreas"
     engine.handle_chat(chat("kick", "ana", "adelante"))
     assert kb.events == []  # sin ventana configurada nunca se manda nada
+
+
+def test_kickplays_checks_the_process_not_only_the_title():
+    engine, kb = make_kp()
+    kb.title, kb.process = "GTA San Andreas - YouTube - Google Chrome", "chrome.exe"
+    engine.handle_chat(chat("kick", "ana", "adelante"))
+    assert kb.events == []                       # un navegador nunca, aunque el título coincida
+
+    engine.settings["window_process"] = "gta_sa.exe"
+    kb.title, kb.process = "GTA: San Andreas", "otro.exe"
+    engine.handle_chat(chat("kick", "ana", "adelante"))
+    assert kb.events == []                       # mismo título, otro programa
+    kb.process = "gta_sa.exe"
+    engine.handle_chat(chat("kick", "ana", "adelante"))
+    assert kb.events == [("W", True)]
 
 
 def test_kickplays_cooldown_rate_limit_and_prefix():

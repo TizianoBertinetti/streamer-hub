@@ -6,9 +6,12 @@ Node reescribe config.json con lo que tiene en memoria y pisaría estas claves.
 import copy
 import json
 import os
+
+import secret_store
 from hub_paths import ROOT
 
 SETTINGS_PATH = os.path.join(ROOT, "hub_settings.json")
+SECRET_KEYS = ("obs_password",)  # se guardan cifradas (secret_store)
 
 DEFAULTS = {
     "tts": {
@@ -265,6 +268,7 @@ DEFAULTS = {
             "enabled": False,
             "mode": "anarchy",         # "anarchy" | "democracy"
             "window_title": "",        # solo se mandan teclas si la ventana activa contiene este texto
+            "window_process": "",      # ...y es de este ejecutable (lo guarda «Detectar»; vacío = cualquiera menos un navegador)
             "prefix": "",
             "user_cooldown": 2,
             "max_per_second": 4,
@@ -419,11 +423,19 @@ def load_settings():
             data = json.load(f)
     except (OSError, json.JSONDecodeError):
         data = {}
+    for key in SECRET_KEYS:
+        if key in data:
+            data[key] = secret_store.decrypt_value(data[key])
     return _merge_defaults(data, DEFAULTS)
 
 
 def save_settings(data):
+    """En memoria las claves van en claro; en el disco, cifradas con DPAPI (ver secret_store)."""
+    on_disk = dict(data)
+    for key in SECRET_KEYS:
+        if on_disk.get(key):
+            on_disk[key] = secret_store.encrypt_value(on_disk[key])
     tmp_path = SETTINGS_PATH + ".tmp"
     with open(tmp_path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+        json.dump(on_disk, f, indent=2, ensure_ascii=False)
     os.replace(tmp_path, SETTINGS_PATH)
