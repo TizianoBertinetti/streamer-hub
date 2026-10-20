@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QGridLayout,
     QStatusBar,
+    QScrollArea,
     QMenu,
     QSystemTrayIcon,
 )
@@ -712,53 +713,57 @@ class StreamerHub(QMainWindow):
             ("home", "00", "Inicio", "Inicio",
              "Estado general del hub y accesos a cada herramienta.",
              None, self.create_home_page),
+            "En vivo",
             ("multichat", "01", "MultiChat", "MultiChat",
              "Une los chats de Kick, TikTok, Twitch y YouTube en un solo overlay para OBS.",
              [("Panel", self.multichat_ui.create_multichat_dash), ("Chat en vivo", self.multichat_ui.create_multichat_viewer),
               ("Escribir y moderar", self.chat_mod_ui.create_page),
               ("Información", self.multichat_ui.create_multichat_info)], None),
-            ("videoshare", "02", "VideoShare", "VideoShare",
-             "Tus viewers comparten videos de YouTube y TikTok desde el chat.",
-             [("Panel", self.videoshare_ui.create_videoshare_dash), ("Configuración", self.videoshare_ui.create_videoshare_config),
-              ("Canciones", self.songs_ui.create_page),
-              ("Reproductor", self.videoshare_ui.create_videoshare_viewer),
-              ("Información", self.videoshare_ui.create_videoshare_info)], None),
-            ("tts", "03", "Texto a voz", "TTS",
+            ("tts", "02", "Texto a voz", "TTS",
              "Lee en voz alta el chat, los canjes y las alertas, con una cola que se puede moderar.",
              [("Panel", self.tts_ui.create_tts_dash), ("Registro", self.tts_ui.create_tts_viewer),
               ("Información", self.tts_ui.create_tts_info)], None),
+            ("deck", "03", "Control Deck", "Control Deck",
+             "Botonera estilo Stream Deck con hotkeys globales, control de OBS y automatizaciones.",
+             [("Botonera", self.deck_ui.create_deck_dash), ("Conexión OBS", self.deck_ui.create_deck_obs_dash),
+              ("Reglas por evento", self.deck_ui.create_deck_rules_dash)], None),
+            "En pantalla",
             ("alerts", "04", "Alertas", "Alertas",
              "Overlay animado de follows, subs, regalos, bits, donaciones y raids, con estilo propio por tipo.",
              [("Panel", self.alerts_ui.create_alerts_dash), ("Personalización", self.alerts_ui.create_custom_page),
               ("Importar", self.alert_sources_ui.create_page),
               ("Vista previa", self.alerts_ui.create_alerts_viewer),
               ("Información", self.alerts_ui.create_alerts_info)], None),
-            ("deck", "05", "Control Deck", "Control Deck",
-             "Botonera estilo Stream Deck con hotkeys globales, control de OBS y automatizaciones.",
-             [("Botonera", self.deck_ui.create_deck_dash), ("Conexión OBS", self.deck_ui.create_deck_obs_dash),
-              ("Reglas por evento", self.deck_ui.create_deck_rules_dash)], None),
-            ("games", "06", "Juegos", "Juegos",
-             "Chaos Mod (GTA San Andreas y RDR2), Kick Plays y el casino del chat.",
-             [("Chaos Mod", self.games_ui.create_chaos_page), ("Reglas", self.games_ui.create_rules_page),
-              ("Efectos", self.games_ui.create_effects_page), ("Pantalla", self.games_ui.create_display_page),
-              ("Kick Plays", self.games_ui.create_kickplays_page), ("Casino", self.casino_ui.create_page),
-              ("Información", self.games_ui.create_info_page)], None),
-            ("emotes", "07", "Emotes", "Emotes",
+            ("videoshare", "05", "VideoShare", "VideoShare",
+             "Tus viewers comparten videos de YouTube y TikTok desde el chat.",
+             [("Panel", self.videoshare_ui.create_videoshare_dash), ("Configuración", self.videoshare_ui.create_videoshare_config),
+              ("Canciones", self.songs_ui.create_page),
+              ("Reproductor", self.videoshare_ui.create_videoshare_viewer),
+              ("Información", self.videoshare_ui.create_videoshare_info)], None),
+            ("emotes", "06", "Emotes", "Emotes",
              "Emotes de 7TV para el chat y efectos en pantalla: combos y lluvia de emotes.",
              [("Panel", self.emotes_ui.create_effects_page), ("Emotes 7TV", self.emotes_ui.create_library_page),
               ("Vista previa", self.emotes_ui.create_preview_page),
               ("Información", self.emotes_ui.create_info_page)], None),
-            ("nowplaying", "08", "Ahora suena", "Ahora suena",
+            ("nowplaying", "07", "Ahora suena", "Ahora suena",
              "Muestra en OBS lo que suena en Spotify, YouTube u otro reproductor de Windows.",
              [("Panel", self.nowplaying_ui.create_page), ("Vista previa", self.nowplaying_ui.create_preview_page),
               ("Información", self.nowplaying_ui.create_info_page)], None),
-            ("community", "09", "Comunidad", "Comunidad",
+            ("community", "08", "Comunidad", "Comunidad",
              "Encuestas, predicciones, metas y rankings del chat, en pantalla.",
              [("Votaciones", self.community_ui.create_votes_page), ("Metas", self.community_ui.create_goals_page),
               ("Ranking", self.community_ui.create_board_page), ("Sorteos", self.rewards_ui.create_giveaway_page),
               ("Puntos", self.rewards_ui.create_points_page), ("Resumen", self.summary_ui.create_page),
               ("Pantalla", self.community_ui.create_display_page),
               ("Información", self.community_ui.create_info_page)], None),
+            "El chat juega",
+            ("games", "09", "Juegos", "Juegos",
+             "Chaos Mod (GTA San Andreas y RDR2), Kick Plays y el casino del chat.",
+             [("Chaos Mod", self.games_ui.create_chaos_page), ("Reglas", self.games_ui.create_rules_page),
+              ("Efectos", self.games_ui.create_effects_page), ("Pantalla", self.games_ui.create_display_page),
+              ("Kick Plays", self.games_ui.create_kickplays_page), ("Casino", self.casino_ui.create_page),
+              ("Información", self.games_ui.create_info_page)], None),
+            "Después del directo",
             ("clipper", "10", "Clipper", "Clipper",
              "Corta los mejores momentos de directos y VODs de Kick, los edita para TikTok, Shorts o Reels "
              "y los sube a YouTube.",
@@ -770,6 +775,16 @@ class StreamerHub(QMainWindow):
              "Perfil de Kick, apariencia, copia de seguridad y puertos locales.",
              None, self.settings_ui.create_settings_page),
         ]
+        # Los textos sueltos de la lista son rótulos de sección del índice: van antes de su primera herramienta
+        self.nav_sections = {}
+        section = None
+        for entry in tools:
+            if isinstance(entry, str):
+                section = entry
+            elif section:
+                self.nav_sections[entry[0]] = section
+                section = None
+        tools = [entry for entry in tools if not isinstance(entry, str)]
         self.tool_numbers = {key: (number, title, nav_text) for key, number, title, nav_text, *_ in tools}
         for key, number, title, nav_text, desc, tabs, single in tools:
             if tabs:
@@ -816,29 +831,42 @@ class StreamerHub(QMainWindow):
         names.addWidget(sub)
         brand.addLayout(names, 1)
         lay.addLayout(brand)
-        lay.addSpacing(16)
+        lay.addSpacing(12)
 
+        # El índice va en un scroll por si la ventana queda más baja que la lista
+        nav = QWidget()
+        nav.setObjectName("navList")
+        nav_lay = QVBoxLayout(nav)
+        nav_lay.setContentsMargins(0, 0, 0, 0)
+        nav_lay.setSpacing(0)
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
         for key, (number, _title, nav_text) in self.tool_numbers.items():
             if key == "settings":
-                lay.addSpacing(10)
-                lay.addWidget(self._nav_separator())
-                lay.addSpacing(10)
+                nav_lay.addSpacing(8)
+                nav_lay.addWidget(self._nav_separator())
+                nav_lay.addSpacing(8)
+            if key in self.nav_sections:
+                nav_lay.addSpacing(9)
+                nav_lay.addWidget(self._nav_section(self.nav_sections[key]))
+                nav_lay.addSpacing(2)
             item = ui.NavItem(number, nav_text, JP[key])
             item.clicked.connect(lambda _=False, k=key: self.show_tool(k))
             self.nav_group.addButton(item)
             self.nav_items[key] = item
-            lay.addWidget(item)
-            if key == "home":
-                lay.addSpacing(10)
-                lay.addWidget(self._nav_separator())
-                lay.addSpacing(10)
-        lay.addStretch(1)
+            nav_lay.addWidget(item)
+        nav_lay.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setObjectName("navScroll")
+        scroll.setWidget(nav)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(scroll, 1)
 
         lay.addWidget(self._nav_separator())
         profile = QHBoxLayout()
-        profile.setContentsMargins(18, 12, 14, 12)
+        profile.setContentsMargins(18, 10, 14, 10)
         profile.setSpacing(10)
         self.avatar = ui.Avatar(36)
         profile.addWidget(self.avatar, 0, Qt.AlignVCenter)
@@ -860,6 +888,14 @@ class StreamerHub(QMainWindow):
         theme_row.addWidget(self.theme_selector(), 1)
         lay.addLayout(theme_row)
         return side
+
+    @staticmethod
+    def _nav_section(text):
+        holder = QWidget()
+        hl = QHBoxLayout(holder)
+        hl.setContentsMargins(18, 0, 18, 0)
+        hl.addWidget(ui.caption(text))
+        return holder
 
     @staticmethod
     def _nav_separator():
@@ -971,14 +1007,14 @@ class StreamerHub(QMainWindow):
         cards.setSpacing(ui.GAP)
         entries = [
             ("multichat", "Chat unificado de Kick, TikTok, Twitch y YouTube.", "server"),
-            ("videoshare", "Videos de YouTube y TikTok pedidos desde el chat.", "videoshare.enabled"),
             ("tts", "Lectura en voz alta del chat, los canjes y las alertas.", "tts.enabled"),
-            ("alerts", "Overlay animado de los eventos del stream.", "alerts.enabled"),
             ("deck", "Botonera con hotkeys globales y control de OBS.", None),
-            ("games", "Chaos Mod de GTA SA y RDR2, Kick Plays y casino: el chat juega.", "chaos.game"),
+            ("alerts", "Overlay animado de los eventos del stream.", "alerts.enabled"),
+            ("videoshare", "Videos de YouTube y TikTok pedidos desde el chat.", "videoshare.enabled"),
             ("emotes", "Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
             ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
             ("community", "Encuestas, predicciones, metas y rankings del chat.", "community.enabled"),
+            ("games", "Chaos Mod de GTA SA y RDR2, Kick Plays y casino: el chat juega.", "chaos.game"),
             ("clipper", "Clips de los mejores momentos de directos y VODs, con editor.", "clipper"),
             ("settings", "Perfil de Kick, apariencia, copia de seguridad y puertos locales.", None),
         ]

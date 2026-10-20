@@ -657,12 +657,12 @@ class NavItem(QAbstractButton):
         self.setText(text)
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(34)
+        self.setFixedHeight(30)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         theme.changed.connect(self.update)
 
     def sizeHint(self) -> QSize:
-        return QSize(200, 34)
+        return QSize(200, 30)
 
     def enterEvent(self, event):
         self.update()
