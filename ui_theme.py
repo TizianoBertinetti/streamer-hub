@@ -142,6 +142,7 @@ JP = {
     "nowplaying": "再生中",
     "community": "コミュニティ",
     "clipper": "切り抜き",
+    "aichar": "AIキャラ",
     "games": "ゲーム",
     "settings": "設定",
 }

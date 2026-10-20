@@ -6,6 +6,7 @@ Un .zip con:
 - backend/config.json      usuarios de cada plataforma y puertos
 - emotes_cache.json        emotes de 7TV ya descargados
 - backend/public_alerts/custom/   sonidos e imágenes propios de las alertas
+- backend/public_aichar/chars/    imágenes y modelos Live2D de los Personajes IA (con subcarpetas)
 y un manifest.json para reconocerlo al importar.
 
 Al importar solo se extraen esas rutas (nada fuera de la carpeta de la app) y lo que había
@@ -24,6 +25,7 @@ APP_ID = "streamer-hub"
 FORMAT_VERSION = 1
 FILES = ("hub_settings.json", "backend/config.json", "emotes_cache.json")
 CUSTOM_DIR = "backend/public_alerts/custom"
+CHARS_DIR = "backend/public_aichar/chars"
 MANIFEST = "manifest.json"
 
 
@@ -36,6 +38,8 @@ def _allowed(name: str) -> bool:
         return False
     if name in FILES:
         return True
+    if name.startswith(CHARS_DIR + "/"):
+        return len(parts) > len(CHARS_DIR.split("/")) + 1  # chars/<personaje>/<archivo...>
     return name.startswith(CUSTOM_DIR + "/") and len(parts) == len(CUSTOM_DIR.split("/")) + 1
 
 
@@ -60,6 +64,14 @@ def export_backup(dest: str, root: str, settings: dict | None = None) -> list[st
                 if os.path.isfile(path):
                     zf.write(path, f"{CUSTOM_DIR}/{fname}")
                     written.append(f"{CUSTOM_DIR}/{fname}")
+        chars = os.path.join(root, *CHARS_DIR.split("/"))
+        for folder, _dirs, files in sorted(os.walk(chars)):
+            for fname in sorted(files):
+                path = os.path.join(folder, fname)
+                name = CHARS_DIR + "/" + os.path.relpath(path, chars).replace(os.sep, "/")
+                if _allowed(name):
+                    zf.write(path, name)
+                    written.append(name)
         zf.writestr(MANIFEST, json.dumps({
             "app": APP_ID, "format": FORMAT_VERSION, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
             "files": written,
@@ -109,6 +121,9 @@ def import_backup(path: str, root: str) -> tuple[list[str], str]:
     custom = os.path.join(root, *CUSTOM_DIR.split("/"))
     if os.path.isdir(custom) and os.listdir(custom):
         shutil.copytree(custom, os.path.join(previous, *CUSTOM_DIR.split("/")), dirs_exist_ok=True)
+    chars = os.path.join(root, *CHARS_DIR.split("/"))
+    if os.path.isdir(chars) and os.listdir(chars):
+        shutil.copytree(chars, os.path.join(previous, *CHARS_DIR.split("/")), dirs_exist_ok=True)
 
     restored = []
     with zipfile.ZipFile(path) as zf:

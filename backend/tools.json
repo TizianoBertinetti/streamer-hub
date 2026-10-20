@@ -52,5 +52,11 @@
     "defaultPort": 3008,
     "publicDir": "public_community",
     "obsPath": "/"
+  },
+  "aichar": {
+    "name": "Personajes IA",
+    "defaultPort": 3009,
+    "publicDir": "public_aichar",
+    "obsPath": "/"
   }
 }

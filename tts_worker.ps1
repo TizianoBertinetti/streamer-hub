@@ -38,8 +38,23 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         }
         $voice.Volume = [int]$job.volume
         $voice.Rate = [int]$job.rate
-        # 16 = SVSFIsNotXML: que el chat no pueda meter etiquetas SAPI (<silence>, <volume>...)
-        [void]$voice.Speak($job.text, 16)
+        if ($job.file) {
+            # A un .wav en vez de a la placa (Personajes IA: lo reproduce el overlay de OBS)
+            $format = New-Object -ComObject SAPI.SpAudioFormat
+            $format.Type = 22  # SAFT22kHz16BitMono
+            $stream = New-Object -ComObject SAPI.SpFileStream
+            $stream.Format = $format
+            $stream.Open($job.file, 3, $false)  # 3 = SSFMCreateForWrite
+            $voice.AudioOutputStream = $stream
+            try {
+                [void]$voice.Speak($job.text, 16)
+            } finally {
+                $stream.Close()
+            }
+        } else {
+            # 16 = SVSFIsNotXML: que el chat no pueda meter etiquetas SAPI (<silence>, <volume>...)
+            [void]$voice.Speak($job.text, 16)
+        }
         Send 'DONE'
     } catch {
         Send ('ERROR|' + $_.Exception.Message)

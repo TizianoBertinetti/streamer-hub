@@ -68,3 +68,27 @@ def test_rejects_foreign_or_dangerous_zips(tmp_path):
 
     with pytest.raises(ValueError):
         read_backup(str(tmp_path / "no_existe.zip"))
+
+
+def test_roundtrip_keeps_ai_character_files_with_subfolders(tmp_path):
+    src, dst = tmp_path / "pc1", tmp_path / "pc2"
+    make_app(src, {}, {})
+    model = src / "backend" / "public_aichar" / "chars" / "pato" / "modelo"
+    os.makedirs(model)
+    (model / "pato.model3.json").write_text("{}", encoding="utf-8")
+    (src / "backend" / "public_aichar" / "chars" / "pato" / "idle.png").write_bytes(b"PNG")
+    zpath = str(tmp_path / "copia.zip")
+    written = export_backup(zpath, str(src))
+    assert "backend/public_aichar/chars/pato/modelo/pato.model3.json" in written
+    assert "backend/public_aichar/chars/pato/idle.png" in written
+
+    make_app(dst, {}, {})
+    import_backup(zpath, str(dst))
+    assert (dst / "backend" / "public_aichar" / "chars" / "pato" / "idle.png").read_bytes() == b"PNG"
+
+    loose = tmp_path / "suelto.zip"
+    with zipfile.ZipFile(loose, "w") as zf:
+        zf.writestr("manifest.json", json.dumps({"app": "streamer-hub", "format": 1}))
+        zf.writestr("backend/public_aichar/chars/suelto.js", "x")   # fuera de la carpeta de un personaje
+    with pytest.raises(ValueError):
+        read_backup(str(loose))

@@ -41,14 +41,20 @@ def load_audio(path, start=0.0, end=None):
     return np.frombuffer(p.stdout, dtype=np.float32)
 
 
-def transcribe(path, model="small", language="es", start=0.0, end=None):
-    """Palabras [{s, e, w}] del audio del clip (tiempos del archivo). Tarda: correr en un hilo.
-    `language` vacío o None: lo detecta solo."""
+def whisper_model(model="small"):
+    """Modelo de faster-whisper cargado una sola vez (lo comparten el Clipper y el micrófono
+    de los Personajes IA). La primera vez lo baja: tarda."""
     from faster_whisper import WhisperModel
     with _lock:
         if model not in _models:
             _models[model] = WhisperModel(model, device="cpu", compute_type="int8")
-        wm = _models[model]
+        return _models[model]
+
+
+def transcribe(path, model="small", language="es", start=0.0, end=None):
+    """Palabras [{s, e, w}] del audio del clip (tiempos del archivo). Tarda: correr en un hilo.
+    `language` vacío o None: lo detecta solo."""
+    wm = whisper_model(model)
     audio = load_audio(path, start, end)
     if not len(audio):
         return []

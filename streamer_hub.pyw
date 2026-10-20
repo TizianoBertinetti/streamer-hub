@@ -24,6 +24,9 @@ from PySide6.QtWidgets import (
     QStatusBar,
 )
 
+from aichar import AiCharEngine
+from aichar_mic import MicListener
+from aichar_ui import AiCharUI
 from alerts_ui import AlertsUI
 from casino import CasinoEngine
 from casino_ui import CasinoUI
@@ -154,6 +157,16 @@ class StreamerHub(QMainWindow):
             lambda: self.emit_socket("community_state", self.community.overlay_state()))
         self.community.start_timer()
 
+        # --- Personajes IA: leen el chat o te escuchan y contestan con voz en OBS ---
+        self.aichar = AiCharEngine(self.settings["aichar"], self.tts_engine, self.emit_socket, self,
+                                   streamer=lambda: self.settings.get("kick_profile", ""))
+        sio_signals.chat_received.connect(self.aichar.handle_chat)
+        sio_signals.alert_received.connect(self.aichar.handle_alert)
+        sio_signals.aichar_done.connect(self.aichar.on_overlay_done)
+        self.aichar_mic = MicListener(self.settings["aichar"]["mic"], self)
+        self.aichar.speaking.connect(self.aichar_mic.set_muted)
+        self.aichar.start_timer()
+
         # --- Clipper: clips de los mejores momentos (canales de Kick y tu stream) ---
         self.clip_library = ClipLibrary(self.settings["clipper"].get("folder"))
         self.clipper = ClipperEngine(self.settings["clipper"], self.clip_library, self,
@@ -199,6 +212,7 @@ class StreamerHub(QMainWindow):
 
         self.build_ui()
         self.clipper.restore(self.obs_controller)
+        self.aichar_ui.restart_mic()
 
         # Registrar hotkeys iniciales
         hk_warnings = self.deck_controller.reload_hotkeys()
@@ -251,6 +265,8 @@ class StreamerHub(QMainWindow):
         if hasattr(self, 'obs_worker'):
             self.obs_worker.disconnect_now()
         self.tts_engine.shutdown()
+        self.aichar.shutdown()
+        self.aichar_mic.stop()
         self.clipper.shutdown()
         self.clipper_ui.shutdown()
         self.kickplays.release_all()
@@ -302,7 +318,7 @@ class StreamerHub(QMainWindow):
     def refresh_tool_states(self):
         for key, section in (("tts.enabled", "tts"), ("alerts.enabled", "alerts"), ("videoshare.enabled", "videoshare"),
                              ("emotes.enabled", "emotes"), ("nowplaying.enabled", "nowplaying"),
-                             ("community.enabled", "community")):
+                             ("community.enabled", "community"), ("aichar.enabled", "aichar")):
             on = bool(self.settings.get(section, {}).get("enabled", True))
             self.set_status(key, "ok" if on else "idle", "Activo" if on else "Apagado")
 
@@ -374,12 +390,43 @@ class StreamerHub(QMainWindow):
         reg.register(DeckAction(
             id="clipper.clip_now", name="Clipper: Clip ahora", category="Clipper",
             action_type="trigger", handler=lambda **p: self._deck_clip()))
+        reg.register(DeckAction(
+            id="aichar.enabled", name="Personajes IA: On/Off", category="Personajes IA",
+            action_type="toggle", handler=lambda **p: self._deck_aichar(),
+            get_state=lambda: self.aichar.enabled))
+        reg.register(DeckAction(
+            id="aichar.push", name="Personajes IA: Pulsar para hablar", category="Personajes IA",
+            action_type="toggle", handler=lambda **p: self._deck_aichar_push(),
+            get_state=lambda: self.aichar_mic.state == "recording"))
+        reg.register(DeckAction(
+            id="aichar.stop", name="Personajes IA: Callar", category="Personajes IA",
+            action_type="trigger", handler=lambda **p: self._deck_aichar_stop()))
 
     def _deck_clip(self):
         got = self.clipper.clip_now()
         if got:
             return ActionResult(True, f"Clipper: momento marcado ({len(got)})")
         return ActionResult(False, "Clipper: no hay ninguna fuente en vivo")
+
+    def _deck_aichar(self):
+        self.aichar.set_enabled(not self.aichar.enabled)
+        self.schedule_settings_save()
+        self.refresh_tool_states()
+        if hasattr(self, "aichar_ui"):
+            self.aichar_ui.sync_enabled()
+        return ActionResult(True, f"Personajes IA {'ACTIVADOS' if self.aichar.enabled else 'APAGADOS'}", True,
+                            self.aichar.enabled)
+
+    def _deck_aichar_push(self):
+        if self.aichar_mic.mode != "push":
+            return ActionResult(False, "Personajes IA: elegí «Pulsar para hablar» en el Panel", True, False)
+        recording = self.aichar_mic.toggle_push()
+        return ActionResult(True, "Personajes IA: grabando" if recording else "Personajes IA: enviado",
+                            True, recording)
+
+    def _deck_aichar_stop(self):
+        self.aichar.stop()
+        return ActionResult(True, "Personajes IA: silencio")
 
     def _deck_casino(self):
         self.casino.set_enabled(not self.casino.enabled)
@@ -470,6 +517,7 @@ class StreamerHub(QMainWindow):
         self.casino_ui = CasinoUI(self)
         self.community_ui = CommunityUI(self)
         self.clipper_ui = ClipperUI(self)
+        self.aichar_ui = AiCharUI(self)
 
         tools = [
             ("home", "00", "Inicio", "Inicio",
@@ -522,7 +570,12 @@ class StreamerHub(QMainWindow):
              [("En vivo", self.clipper_ui.create_live_page), ("Clips", self.clipper_ui.create_library_page),
               ("Editor", self.clipper_ui.create_editor_page), ("Ajustes", self.clipper_ui.create_settings_page),
               ("Información", self.clipper_ui.create_info_page)], None),
-            ("settings", "11", "Ajustes", "Ajustes",
+            ("aichar", "11", "Personajes IA", "Personajes IA",
+             "Personajes con personalidad propia que leen el chat o te escuchan y hablan en OBS.",
+             [("Panel", self.aichar_ui.create_page), ("Personajes", self.aichar_ui.create_characters_page),
+              ("IA y chat", self.aichar_ui.create_ai_page), ("Vista previa", self.aichar_ui.create_preview_page),
+              ("Información", self.aichar_ui.create_info_page)], None),
+            ("settings", "12", "Ajustes", "Ajustes",
              "Perfil de Kick, apariencia, copia de seguridad y puertos locales.",
              None, self.settings_ui.create_settings_page),
         ]
@@ -545,6 +598,7 @@ class StreamerHub(QMainWindow):
         self.tool_pages["nowplaying"].header.add_right(self.status_badge("nowplaying.enabled"))
         self.tool_pages["community"].header.add_right(self.status_badge("community.enabled"))
         self.tool_pages["clipper"].header.add_right(self.status_badge("clipper"))
+        self.tool_pages["aichar"].header.add_right(self.status_badge("aichar.enabled"))
 
         root.addWidget(self.build_sidebar())
         root.addWidget(self.pages, 1)
@@ -709,6 +763,7 @@ class StreamerHub(QMainWindow):
             ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
             ("community", "Encuestas, predicciones, metas y rankings del chat.", "community.enabled"),
             ("clipper", "Clips de los mejores momentos de cualquier directo, con editor.", "clipper"),
+            ("aichar", "Personajes con IA que leen el chat, te escuchan y hablan en OBS.", "aichar.enabled"),
             ("settings", "Perfil de Kick, apariencia, copia de seguridad y puertos locales.", None),
         ]
         for i, (key, desc, badge_key) in enumerate(entries):
@@ -750,6 +805,7 @@ class StreamerHub(QMainWindow):
             self.emit_socket("casino_state", self.casino.state())
             self.emit_socket("chaos_state", self.chaos.overlay_state())
             self.emit_socket("community_state", self.community.overlay_state())
+            self.aichar.send_state()
         else:
             self.multichat_ui.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 

@@ -50,6 +50,20 @@
   - `clip_subs.py` — subtítulos con faster-whisper (opcional, se instala desde la app; el audio se
     decodifica con ffmpeg) y el `.ass` con la palabra resaltada.
   - `clipper_ui.py` + `clip_widgets.py` — pestañas, línea de tiempo, selector de zonas y video (QVideoSink).
+- Personajes IA (al estilo de los de DougDoug):
+  - `aichar.py` — motor: a quién va cada mensaje (comando del personaje, `!ia` al principal, nombrarlo,
+    uno al azar, alertas, micrófono), cola de a uno con prioridad para lo del streamer, memoria por
+    personaje, limpieza de la respuesta y expresión elegida por la IA (`[feliz] ...`). La voz se graba a
+    `backend/public_aichar/speech/*.wav` con un worker SAPI propio (`tts_worker.ps1` con `file`) y la
+    reproduce el overlay, que mueve la boca con el volumen y avisa `aichar_done`. Imágenes y modelos
+    Live2D copiados a `backend/public_aichar/chars/<id>/` (no versionado; entra en la copia de seguridad).
+  - `aichar_llm.py` — Gemini (`generateContent`) u OpenAI (`chat/completions`, o un servicio compatible)
+    con urllib; la clave va en `hub_settings.json` → `aichar`.
+  - `aichar_mic.py` — micrófono con QtMultimedia a 16 kHz y faster-whisper (el mismo modelo que el
+    Clipper, `clip_subs.whisper_model`): pulsar para hablar o siempre escuchando (corta por silencio).
+  - `aichar_ui.py` — pestañas Panel, Personajes, IA y chat, Vista previa e Información.
+  - Overlay en `backend/public_aichar/`: PNG (boca cerrada/abierta y rebote) o Live2D Cubism 3/4 con
+    pixi-live2d-display (lo baja de internet la primera vez). `?char=<id>` muestra uno solo.
 - `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
   ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
 - `games_ui.py` — pestañas de la sección Juegos.
@@ -76,6 +90,7 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - `http://127.0.0.1:3006/` — Casino (mesa chica en una esquina; pantalla completa).
 - `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
 - `http://127.0.0.1:3008/` — Comunidad: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking (pantalla completa; la esquina con `?pos=top-left`, `bottom-right`, etc.).
+- `http://127.0.0.1:3009/` — Personajes IA (pantalla completa, con «Controlar el audio desde OBS»: la voz sale por acá); `?char=<id>` muestra un solo personaje.
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -132,7 +147,15 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   MultiChat, VideoShare, TTS, Alertas, Control Deck y Ajustes pasaron a su `*_ui.py` y la base a
   `hub_server.py`, sin cambios de comportamiento (capturas de las 43 pestañas idénticas antes y después).
 
+- Personajes IA (20/10/2026): herramienta nueva. Personajes con personalidad, voz SAPI y apariencia
+  propia (PNG con boca abierta y expresiones, o Live2D) que contestan al chat, al micrófono (faster-whisper)
+  y a las alertas con Gemini u OpenAI, en un overlay de OBS con globo y boca sincronizada con la voz.
+  Acciones del Deck: on/off, pulsar para hablar y callar.
+
 ## 🐛 Pendiente / ideas
+- Personajes IA: probar en Windows la voz a .wav con SAPI y un modelo Live2D real (acá solo se probó el
+  overlay PNG en Chromium y la carga fallida de Live2D sin internet). Ideas: que dos personajes charlen
+  entre ellos, voces de ElevenLabs o similares, y leerle al personaje el contexto del juego.
 - Clipper: subir los clips solos (YouTube Data API: ~100 subidas por día; TikTok exige auditoría para
   publicar en público), resumen al final del stream desde la grabación completa, ranking de clips por
   puntaje y el volumen del audio como señal extra. La fuente "Mi stream" se probó con un OBS simulado:
