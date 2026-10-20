@@ -149,11 +149,18 @@ class CommunityEngine(QObject):
     def _platform_ok(self, platform) -> bool:
         return bool((self.settings.get("platforms") or {}).get(str(platform), True))
 
+    def _arm(self):
+        # El reloj solo corre mientras hay algo que contar o guardar
+        if not self.timer.isActive():
+            self.timer.start()
+
     def _changed(self):
         self._dirty = True
+        self._arm()
 
     def _emit_now(self):
         self._dirty = False
+        self._arm()
         self.state_changed.emit()
 
     # --- Reloj ---
@@ -186,6 +193,8 @@ class CommunityEngine(QObject):
             self._save()
         if changed:
             self._emit_now()
+        if not (self.poll or self.pred or self._dirty or self._stats_dirty):
+            self.timer.stop()
 
     # --- Encuesta ---
     def start_poll(self, question, options, seconds=None) -> bool:

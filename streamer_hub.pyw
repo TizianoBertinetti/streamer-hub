@@ -85,6 +85,39 @@ from videoshare_ui import VideoShareUI
 import ui_kit as ui
 
 
+class LazyWebView(QWebEngineView):
+    """Vista web que no carga nada hasta que se muestra por primera vez.
+
+    La app arma ~10 vistas previas al abrir (una por pestaña de overlay); cada una trae su página de Chromium.
+    Así `setUrl` y `setHtml` quedan guardados y recién se aplican al ver la pestaña (después se comporta normal)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._live = False
+        self._pending = None
+
+    def setUrl(self, url):
+        if self._live:
+            super().setUrl(url)
+        else:
+            self._pending = ("url", (url,))
+
+    def setHtml(self, html, *args):
+        if self._live:
+            super().setHtml(html, *args)
+        else:
+            self._pending = ("html", (html, *args))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._live:
+            self._live = True
+            if self._pending:
+                kind, args = self._pending
+                self._pending = None
+                (super().setUrl if kind == "url" else super().setHtml)(*args)
+
+
 class StreamerHub(QMainWindow):
     # Registro del Deck: los mensajes pueden llegar desde hilos (reversión de reglas)
     deck_log_requested = Signal(str, bool)
@@ -131,6 +164,7 @@ class StreamerHub(QMainWindow):
         self.deck_log_requested.connect(self.deck_ui._append_deck_log_now)
 
         # --- Ajustes de la app, VideoShare y TTS ---
+        self._state_emit = {}
         self._settings_save_timer = QTimer(self)
         self._settings_save_timer.setSingleShot(True)
         self._settings_save_timer.setInterval(500)
@@ -153,7 +187,7 @@ class StreamerHub(QMainWindow):
         self.kickplays = KickPlaysEngine(self.settings["games"]["kickplays"], parent=self)
         sio_signals.chat_received.connect(self.chaos.handle_chat)
         sio_signals.alert_received.connect(self.chaos.handle_stream_event)
-        self.chaos.state_changed.connect(lambda: self.emit_socket("chaos_state", self.chaos.overlay_state()))
+        self.chaos.state_changed.connect(lambda: self.emit_state_throttled("chaos_state", self.chaos.overlay_state))
         self.chaos.effect_fired.connect(lambda ev: self.emit_socket("chaos_effect", ev))
         sio_signals.chat_received.connect(self.kickplays.handle_chat)
 
@@ -174,7 +208,7 @@ class StreamerHub(QMainWindow):
             self.settings["games"]["casino"], self,
             emotes=lambda: [(n, i["url"]) for n, i in self.emote_library.emotes.items()])
         sio_signals.chat_received.connect(self.casino.handle_chat)
-        self.casino.state_changed.connect(lambda st: self.emit_socket("casino_state", st))
+        self.casino.state_changed.connect(lambda _st: self.emit_state_throttled("casino_state", self.casino.state))
 
         # --- Comunidad: encuestas, predicciones, metas y rankings ---
         self.community = CommunityEngine(self.settings["community"], self, save=self.schedule_settings_save,
@@ -198,7 +232,7 @@ class StreamerHub(QMainWindow):
         sio_signals.chat_received.connect(self.giveaway.handle_chat)
         sio_signals.alert_received.connect(self.community.handle_alert)
         self.community.state_changed.connect(
-            lambda: self.emit_socket("community_state", self.community.overlay_state()))
+            lambda: self.emit_state_throttled("community_state", self.community.overlay_state))
         self.community.start_timer()
 
         # --- Clipper: clips de los mejores momentos (canales de Kick y tu stream) ---
@@ -499,6 +533,32 @@ class StreamerHub(QMainWindow):
                 sio.emit(event, data)
             except Exception:
                 pass
+
+    STATE_EMIT_MS = 200   # como mucho 5 envíos por segundo de cada estado de overlay
+
+    def emit_state_throttled(self, event, getter):
+        """Como emit_socket para los estados de overlay, pero juntando ráfagas (votos, ticks): el primero sale
+        enseguida y los siguientes se funden en un solo envío con el estado más reciente (`getter`)."""
+        slot = self._state_emit.get(event)
+        if slot is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(self.STATE_EMIT_MS)
+            slot = self._state_emit[event] = {"timer": timer, "pending": False, "getter": getter}
+            timer.timeout.connect(lambda e=event: self._flush_state(e))
+        slot["getter"] = getter
+        if slot["timer"].isActive():
+            slot["pending"] = True
+            return
+        self.emit_socket(event, getter())
+        slot["timer"].start()
+
+    def _flush_state(self, event):
+        slot = self._state_emit[event]
+        if slot["pending"]:
+            slot["pending"] = False
+            self.emit_socket(event, slot["getter"]())
+            slot["timer"].start()
 
     # --- JUEGOS EN EL CONTROL DECK ---
     def _register_game_actions(self):
@@ -834,7 +894,7 @@ class StreamerHub(QMainWindow):
             page.tabs.setCurrentIndex(tab)
 
     def make_preview_view(self, autoplay=False):
-        view = QWebEngineView()
+        view = LazyWebView()
         if autoplay:
             view.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
         view.page().setBackgroundColor(QColor(theme.tokens["preview_bg"]))

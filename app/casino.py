@@ -127,8 +127,7 @@ class CasinoEngine(QObject):
         self._seq = 0
         self._timer = QTimer(self)
         self._timer.setInterval(250)
-        self._timer.timeout.connect(self.tick)
-        self._timer.start()
+        self._timer.timeout.connect(self.tick)   # corre solo mientras hay una partida en curso
 
     # ------------------------------------------------------------------
     # Comandos del chat
@@ -231,9 +230,14 @@ class CasinoEngine(QObject):
         self._seq += 1
         getattr(self, f"_start_{item['game']}")(item)
 
+    def _arm(self):
+        if not self._timer.isActive():
+            self._timer.start()
+
     def tick(self):
         cur = self.current
         if not cur:
+            self._timer.stop()
             return
         now = self.clock()
         if cur["game"] == "roulette" and cur["phase"] == "betting":
@@ -430,6 +434,8 @@ class CasinoEngine(QObject):
         return out
 
     def _emit_state(self):
+        if self.current:
+            self._arm()
         self.state_changed.emit(self.state())
 
     def describe_queue(self) -> list[str]:

@@ -1,4 +1,5 @@
 const socket = io();
+const MAX_MESSAGES = 100;  // tope de mensajes en el DOM (OBS y navegador)
 const chatContainer = document.getElementById('chat-container');
 
 // isOBS debe definirse PRIMERO antes de cualquier uso
@@ -272,7 +273,7 @@ function addMessage(data, old) {
 
     if (isOBS) {
         window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-        if (chatContainer.children.length > 50) chatContainer.removeChild(chatContainer.firstChild);
+        while (chatContainer.children.length > MAX_MESSAGES) chatContainer.removeChild(chatContainer.firstChild);
 
         setTimeout(() => {
             if (chatContainer.contains(messageEl)) {
@@ -285,7 +286,7 @@ function addMessage(data, old) {
         }, 20000);
     } else {
         if (isAtBottom && !old) window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-        if (chatContainer.children.length > 1000) chatContainer.removeChild(chatContainer.firstChild);
+        while (chatContainer.children.length > MAX_MESSAGES) chatContainer.removeChild(chatContainer.firstChild);
     }
 }
 

@@ -241,7 +241,12 @@ class ClipperEngine(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(lambda: self.tick())
-        self._timer.start()
+        self._arm()   # arranca solo si ya hay fuentes; add_source lo arranca después
+
+    def _arm(self):
+        # El reloj corre solo mientras hay fuentes que vigilar o momentos esperando su corte
+        if self._timer is not None and not self._timer.isActive() and (self.sources or self.pending):
+            self._timer.start()
 
     def shutdown(self):
         if self._timer:
@@ -257,6 +262,7 @@ class ClipperEngine(QObject):
     # --- Fuentes ---
     def add_source(self, source):
         self.sources[source.id] = source
+        self._arm()
         self.detectors[source.id] = ChatDetector(self.settings.get("sensitivity", "normal"),
                                                  int(self.settings.get("cooldown", 45)))
         self.chat[source.id] = deque(maxlen=300)
@@ -483,6 +489,7 @@ class ClipperEngine(QObject):
                 self.log.emit(f"○ {self.source_name(source_id)}: el momento se unió con el anterior")
                 return other
         self.pending.append(m)
+        self._arm()
         self.moment_found.emit(m)
         what = REASON_NAMES.get(reason, reason)
         self.log.emit(f"○ {self.source_name(source_id)}: {what}" + (f" — {label}" if label else ""))
@@ -529,6 +536,8 @@ class ClipperEngine(QObject):
                 self.pending.remove(m)
                 self.log.emit(f"× {self.source_name(m.source)}: no llegó el video para cortar el momento")
         self.changed.emit()
+        if self._timer is not None and not (self.sources or self.pending):
+            self._timer.stop()
 
     # --- Corte ---
     def _start_cut(self, src, m: Moment):
