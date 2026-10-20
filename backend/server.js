@@ -7,6 +7,7 @@ const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
 const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
+const { isAllowedOrigin } = require('./origin');
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
@@ -77,9 +78,19 @@ function recentChat() {
     return span > 0 ? chatHistory.filter(m => Date.now() - m.t < span) : [];
 }
 
+// Solo las páginas de la propia app (y la app de escritorio) pueden hablar con el servidor: ver origin.js
+function originOk(origin) {
+    return isAllowedOrigin(origin, Object.keys(TOOLS).map(toolPort));
+}
+
 const toolApps = {};
 for (const [toolId, tool] of Object.entries(TOOLS)) {
     const toolApp = express();
+    toolApp.use((req, res, next) => {
+        if (req.method === 'GET' || req.method === 'HEAD' || originOk(req.headers.origin)) return next();
+        console.warn(`[Sistema] Pedido rechazado desde ${req.headers.origin} (${req.method} ${req.path})`);
+        res.status(403).end();
+    });
     toolApp.use(express.json());
     toolApp.use(express.static(path.join(__dirname, tool.publicDir)));
     // Estilo compartido de los overlays (mismo diseño que la app de escritorio)
@@ -937,7 +948,16 @@ let listening = 0;
 for (const [toolId, tool] of Object.entries(TOOLS)) {
     const port = toolPort(toolId);
     const server = http.createServer(toolApps[toolId]);
-    const ioServer = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 4e6 });
+    const ioServer = new Server(server, {
+        cors: { origin: (origin, cb) => cb(null, originOk(origin)) },
+        // Vale para WebSocket y para polling: una web cualquiera no puede ni conectarse
+        allowRequest: (req, cb) => {
+            const ok = originOk(req.headers.origin);
+            if (!ok) console.warn(`[Sistema] Conexión rechazada desde ${req.headers.origin}`);
+            cb(null, ok);
+        },
+        maxHttpBufferSize: 4e6,
+    });
     ioServer.on('connection', onSocketConnection);
     ioServers.push(ioServer);
 
