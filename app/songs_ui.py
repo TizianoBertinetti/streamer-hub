@@ -137,11 +137,19 @@ class SongsUI(QObject):
         form.add_row("Durante", spin_tag)
         screen.add(form)
 
+        mix = ui.Panel("Con videos de VideoShare")
+        form = ui.FormGrid()
+        form.add_full(self._check("La música sigue sonando mientras hay un video", "overlap"))
+        form.add_row("Volumen de la música con video", self._spin("duck", 0, 100, " %"))
+        form.add_full(ui.note("Con la casilla apagada, la música se pausa mientras dura el video. "
+                              "El cambio se aplica al empezar el próximo pedido."))
+        mix.add(form)
+
         self.list_log = ui.log_list(130)
         log = ui.Panel("Actividad", actions=[ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear)])
         log.add(self.list_log)
 
-        lay.addLayout(ui.columns([queue, add, log], [req, screen], stretches=[3, 2]))
+        lay.addLayout(ui.columns([queue, add, log], [req, screen, mix], stretches=[3, 2]))
         return body
 
     # --- Señales del gestor ---

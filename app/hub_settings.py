@@ -110,6 +110,8 @@ DEFAULTS = {
         "tag_mode": "start",         # always / start / never
         "tag_seconds": 10,
         "show_title": True,
+        "overlap": True,             # la música sigue sonando mientras hay un video (si no, se pausa)
+        "duck": 35,                  # volumen de la música (% del suyo) mientras suena un video
         "blocked_users": [],
         "blocked_words": [],
     },

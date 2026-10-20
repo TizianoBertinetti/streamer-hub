@@ -175,6 +175,7 @@ class StreamerHub(QMainWindow):
         sio_signals.video_ended.connect(self.videoshare.on_video_ended)
         # Canciones pedidas: otra cola con las mismas reglas, que solo suena
         self.songs = VideoShareManager(self.settings["songs"], sio, self, channel="music")
+        self.videoshare.mix_settings = self.settings["songs"]
         sio_signals.chat_received.connect(self.songs.handle_chat)
         sio_signals.video_ended.connect(self.songs.on_video_ended)
 

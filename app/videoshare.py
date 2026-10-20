@@ -191,6 +191,7 @@ class VideoShareManager(QObject):
 
     channel = "video"
     nouns, that, the = NOUNS["video"]
+    mix_settings = None   # sección de la que sale cómo se mezclan música y video (la de "songs"); sin ella, la propia
 
     def __init__(self, settings, sio, parent=None, channel="video"):
         super().__init__(parent)
@@ -490,6 +491,7 @@ class VideoShareManager(QObject):
 
     def _payload(self, v):
         cfg = self.settings
+        mix = self.mix_settings if self.mix_settings is not None else cfg
         return {
             "channel": self.channel,
             "type": v["type"], "id": v["id"], "user": v["user"], "playId": v["playId"],
@@ -501,6 +503,8 @@ class VideoShareManager(QObject):
             "vertical": cfg.get("vertical_fit", "center") if v.get("kind") == "short" else "",
             # Ancho / alto del video, para que el cuadro no deje franjas (9:16 si no se pudo saber)
             "aspect": v.get("aspect") or VERTICAL_ASPECT,
+            # Música y video a la vez: es un ajuste de Canciones, pero lo llevan los pedidos de los dos canales
+            "overlap": bool(mix.get("overlap", True)), "duck": int(mix.get("duck", 35)),
         }
 
     def stop(self):

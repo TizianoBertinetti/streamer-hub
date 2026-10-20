@@ -90,6 +90,16 @@ class TestManager(unittest.TestCase):
     def emitted(self, event):
         return [c.args[1:] for c in self.sio.emit.call_args_list if c.args and c.args[0] == event]
 
+    def test_payload_carries_music_mix(self):
+        video = {"type": "youtube", "id": "aaaaaaaaaaa", "user": "ana", "playId": 1}
+        self.assertEqual(self.vs._payload(video)["overlap"], True)       # sin sección de canciones: sus propios valores
+        songs = {"overlap": False, "duck": 20}
+        self.vs.mix_settings = songs
+        payload = self.vs._payload(video)
+        self.assertEqual((payload["overlap"], payload["duck"]), (False, 20))
+        songs["overlap"] = True                                           # se lee en cada pedido, no al armar
+        self.assertEqual(self.vs._payload(video)["overlap"], True)
+
     def test_play_with_limit_and_start(self):
         self.meta["aaaaaaaaaaa"] = parse_youtube_page(yt_page(
             videoDetails__lengthSeconds="900", microformat__category="Gaming"))

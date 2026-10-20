@@ -821,7 +821,9 @@ function onSocketConnection(socket) {
             tagSeconds: num(video.tagSeconds, 600), volume: num(video.volume, 100), fade: video.fade !== false,
             // TikTok y Shorts: forma del cuadro (sin esto la página los muestra a pantalla entera)
             vertical: ['center', 'left', 'right', 'full'].includes(video.vertical) ? video.vertical : '',
-            aspect: Math.min(2.4, Math.max(0.4, Number(video.aspect) || 0.5625))
+            aspect: Math.min(2.4, Math.max(0.4, Number(video.aspect) || 0.5625)),
+            // Música y video a la vez: si se mezclan y a cuánto baja la música mientras suena un video
+            overlap: video.overlap !== false, duck: num(video.duck, 100)
         });
     });
     socket.on('videoshare_stop', (data) => io.emit('videoshare_stop', { channel: channelOf(data) }));

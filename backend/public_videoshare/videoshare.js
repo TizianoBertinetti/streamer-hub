@@ -38,6 +38,8 @@ let musicPending = null;
 let musicVolume = 100;
 let musicPaused = false;    // en pausa a pedido (no por un video)
 let musicWatch = null;
+let mixOverlap = true;      // la música sigue sonando con un video en pantalla (si no, se pausa)
+let mixDuck = 35;           // volumen de la música (% del suyo) mientras suena un video
 let songTimer = null;
 let songVisible = false;
 
@@ -206,12 +208,16 @@ function musicEnded(playId, reason = 'ended') {
     clearMusic();
 }
 
-// La canción suena solo si no está en pausa ni hay un video en pantalla; su rótulo, igual
+// Con un video en pantalla la música baja al `mixDuck` % de su volumen (o se pausa, si no se mezclan)
+const musicLevel = () => Math.round(musicVolume * (current && mixOverlap ? mixDuck / 100 : 1));
+
+// La canción suena si no está en pausa y (no hay un video en pantalla o se mezclan); su rótulo, si no hay video
 function syncMusic() {
     if (!music) return;
-    const hold = musicPaused || !!current;
+    const hold = musicPaused || (!!current && !mixOverlap);
     song.classList.toggle('show', songVisible && !current);
     if (!musicPlayer || typeof musicPlayer.pauseVideo !== 'function') return;
+    if (!isPreview && typeof musicPlayer.setVolume === 'function') musicPlayer.setVolume(musicLevel());
     if (hold) musicPlayer.pauseVideo(); else musicPlayer.playVideo();
 }
 
@@ -231,7 +237,7 @@ function playMusic(video) {
         }
     }
     musicBox.innerHTML = '<div id="music-yt"></div>';
-    musicPlayer = youtubePlayer('music-yt', video, () => musicVolume,
+    musicPlayer = youtubePlayer('music-yt', video, musicLevel,
         (reason) => musicEnded(video.playId, reason),
         (timer) => { musicWatch = timer; syncMusic(); });
     syncMusic();
@@ -239,7 +245,12 @@ function playMusic(video) {
 
 const isMusic = (data) => !!data && data.channel === 'music';
 
-socket.on('videoshare_play', (video) => (isMusic(video) ? playMusic(video) : play(video)));
+socket.on('videoshare_play', (video) => {
+    // Cada pedido trae cómo mezclar música y video (ajuste de Canciones), de cualquiera de los dos canales
+    if (video && typeof video.overlap === 'boolean') mixOverlap = video.overlap;
+    if (video && Number.isFinite(video.duck)) mixDuck = video.duck;
+    if (isMusic(video)) playMusic(video); else play(video);
+});
 socket.on('videoshare_stop', (data) => (isMusic(data) ? clearMusic() : clearStage()));
 socket.on('videoshare_pause', (data) => {
     if (isMusic(data)) { musicPaused = true; syncMusic(); return; }
@@ -254,7 +265,7 @@ socket.on('videoshare_resume', (data) => {
 socket.on('videoshare_volume', (data) => {
     if (isMusic(data)) {
         musicVolume = data.volume;
-        if (musicPlayer && musicPlayer.setVolume && !isPreview) musicPlayer.setVolume(musicVolume);
+        if (musicPlayer && musicPlayer.setVolume && !isPreview) musicPlayer.setVolume(musicLevel());
         return;
     }
     volume = data.volume;
