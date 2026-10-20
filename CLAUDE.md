@@ -40,7 +40,7 @@ configurable en *Ajustes → Puertos y fuentes para OBS*. Al sumar una herramien
    Sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título, descripción, pestañas,
    ayuda y vista previa) dentro de la sección del índice que le toque (*En vivo*, *En pantalla*, *El chat
    juega*, *Después del directo*: se usa durante el directo, se ve en OBS, el chat la juega o se usa al
-   terminar), renumerar las que siguen y sumar su rótulo japonés a `JP` en `ui_theme.py`; con eso aparece
+   terminar), y renumerar las que siguen; con eso aparece
    en el índice lateral. Agregar su tarjeta en `descriptions` de `create_home_page` (en el mismo orden).
    Seguir *Diseño de la interfaz*.
 
@@ -51,19 +51,21 @@ bermellón; tema oscuro de laca negra. **Nada de cyberpunk, neón, futurista ni 
 (cromados, brillos, degradés, translúcidos), ni emojis en títulos o botones.
 El skill `desktop-ui-design` tiene la dirección de arte completa.
 
-- **Fuente de verdad:** `ui_theme.py` (paletas `light`/`dark`, fuentes, hoja de estilos QSS)
-  y `ui_kit.py` (componentes). No usar `setStyleSheet` con colores fijos ni hex sueltos: los
-  colores salen de `theme.color("token")` o del QSS. Un estilo nuevo se agrega al QSS de
-  `ui_theme.py` (por `objectName` o propiedad dinámica) y se prueba en los dos temas.
-- **Armar pantallas con el kit:** `ui.page_body()` + `ui.columns()` + `ui.Panel("Título",
-  "rótulo japonés")`; formularios con `ui.FormGrid`; botones con `ui.button` (una sola acción
+- **Fuente de verdad:** el paquete `uplifto-ui` (repo TizianoBertinetti/uplifto-ui, versión fijada
+  en `requirements.txt`): paletas `light`/`dark`, fuentes, hoja de estilos QSS y componentes, la
+  misma copia para Streamer Hub, Mic Relay y Postulaciones. `app/ui_theme.py` y `app/ui_kit.py`
+  son envoltorios: se importan igual que antes. No usar `setStyleSheet` con colores fijos ni hex
+  sueltos: los colores salen de `theme.color("token")` o del QSS. Un estilo solo de Streamer Hub
+  va en `_EXTRA_QSS` de `app/ui_theme.py`; uno que sirve a cualquier app, en uplifto-ui. Se prueba
+  en los dos temas.
+- **Armar pantallas con el kit:** `ui.page_body()` + `ui.columns()` + `ui.Panel("Título")`; formularios con `ui.FormGrid`; botones con `ui.button` (una sola acción
   `"primary"` por panel; acciones del título del panel `"ghost"` + `size="small"`); estados
   con `self.status_badge("clave")` + `self.set_status(clave, "ok"|"warn"|"error"|"idle", texto)`;
   mensajes de resultado con `ui.status_text` / `ui.set_status_text`; aclaraciones con
   `ui.note` (※); la ayuda de cada herramienta con `ui.DocSheet` (se abre con el botón «Ayuda» del encabezado, no va como pestaña); la vista previa de un overlay va como `side` de la herramienta (botón «Vista previa»), no como pestaña; registros con `ui.log_list` +
   `ui.append_log` (marcas ○ △ ×).
-- **Textos:** español rioplatense, cortos, sin emojis. Rótulos japoneses chicos y correctos
-  (se ocultan solos si no hay fuente con japonés).
+- **Textos:** español rioplatense, cortos, sin emojis ni caracteres japoneses (se abandonaron
+  los rótulos japoneses; del estilo quedan los colores, la tipografía y las marcas ○ △ × ※).
 - **Propiedades dinámicas:** no usar nombres que ya existen en QWidget (`size`, `enabled`…):
   `setProperty` falla callado. Tras cambiar una usada en el QSS, `ui.repolish(widget)`.
 - **Widgets pintados a mano** (como las teclas del Deck): leer colores de `theme` en

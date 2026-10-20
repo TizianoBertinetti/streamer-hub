@@ -89,8 +89,9 @@ Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de 
 - `media.py` + `media_worker.ps1` + `nowplaying_ui.py` — Ahora suena: lee lo que se reproduce en Windows
   (sesiones multimedia: Spotify, navegador, etc.) con PowerShell, sin cuentas ni API. Overlay en
   `backend/public_nowplaying/`.
-- `ui_theme.py` + `ui_kit.py` — sistema de diseño de la interfaz (estilo japonés de los 90):
-  paletas clara/oscura, fuentes, hoja de estilos y componentes. Reglas en `CLAUDE.md`.
+- `ui_theme.py` + `ui_kit.py` — envoltorios del paquete `uplifto-ui` (sistema de diseño común a las
+  apps de Uplifto: paletas clara/oscura, fuentes, hoja de estilos y componentes) con lo propio de
+  Streamer Hub (sello y estilos extra). Reglas en `CLAUDE.md`.
 
 ## Fuentes para OBS (puertos por defecto)
 Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` porque en Windows

@@ -82,7 +82,7 @@ from tts import TtsEngine
 from tts_neural_ui import NeuralVoicesUI
 from tts_online_ui import OnlineVoicesUI
 from tts_ui import TtsUI
-from ui_theme import JP, theme
+from ui_theme import theme
 from videoshare import VideoShareManager
 from videoshare_ui import VideoShareUI
 import ui_kit as ui
@@ -832,7 +832,7 @@ class StreamerHub(QMainWindow):
         tools = [entry for entry in tools if not isinstance(entry, str)]
         self.tool_numbers = {key: (number, title, nav_text) for key, number, title, nav_text, *_ in tools}
         for key, number, title, nav_text, desc, tabs, single, help_page, side in tools:
-            page = ui.ToolPage(number, title, JP[key], desc,
+            page = ui.ToolPage(number, title, desc,
                                tabs=[(text, build()) for text, build in tabs] if tabs else None,
                                page=single() if single else None,
                                help=help_page() if help_page else None,
@@ -893,7 +893,7 @@ class StreamerHub(QMainWindow):
                 nav_lay.addSpacing(9)
                 nav_lay.addWidget(self._nav_section(self.nav_sections[key]))
                 nav_lay.addSpacing(2)
-            item = ui.NavItem(number, nav_text, JP[key])
+            item = ui.NavItem(number, nav_text)
             item.clicked.connect(lambda _=False, k=key: self.show_tool(k))
             self.nav_group.addButton(item)
             self.nav_items[key] = item
@@ -1068,7 +1068,7 @@ class StreamerHub(QMainWindow):
                 i = 0
             number, title, _nav = self.tool_numbers[key]
             badge = self.status_badge(badge_key) if badge_key else None
-            card = ui.ToolCard(number, title, JP[key], desc, badge)
+            card = ui.ToolCard(number, title, desc, badge)
             card.clicked.connect(lambda k=key: self.show_tool(k))
             cards.addWidget(card, i // 3, i % 3)
             i += 1

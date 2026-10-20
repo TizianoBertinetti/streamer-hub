@@ -1,4 +1,5 @@
 PySide6>=6.7
+uplifto-ui @ git+https://github.com/TizianoBertinetti/uplifto-ui@7ec7b5ddf54905c5d774936b7c06752efa767ace
 python-socketio[client]>=5.10
 obsws-python>=1.8.0
 websocket-client>=1.6
