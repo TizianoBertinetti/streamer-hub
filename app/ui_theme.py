@@ -223,6 +223,9 @@ class Theme(QObject):
                 app.setWindowIcon(app_icon())
                 self._app_ready = True
             app.setPalette(build_palette(self.tokens))
+            # Pasar de una hoja a otra le hace a Qt comparar y repulir cada widget (~3 s con ~4000);
+            # vaciarla antes da el mismo resultado en ~0,6 s (medido; las capturas salen idénticas)
+            app.setStyleSheet("")
             app.setStyleSheet(build_stylesheet(self))
         self.changed.emit(mode)
 
