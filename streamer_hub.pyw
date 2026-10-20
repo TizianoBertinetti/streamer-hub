@@ -76,6 +76,8 @@ from rewards_ui import RewardsUI
 from songs_ui import SongsUI
 from settings_ui import SettingsUI
 from summary_ui import SummaryUI
+from subathon import SubathonEngine
+from subathon_ui import SubathonUI
 from tts import TtsEngine
 from tts_neural_ui import NeuralVoicesUI
 from tts_online_ui import OnlineVoicesUI
@@ -236,6 +238,15 @@ class StreamerHub(QMainWindow):
         self.community.state_changed.connect(
             lambda: self.emit_state_throttled("community_state", self.community.overlay_state))
         self.community.start_timer()
+
+        # --- Extensible: contador del subathon que alargan los eventos del stream ---
+        self.subathon = SubathonEngine(self.settings["subathon"], parent=self)
+        sio_signals.alert_received.connect(self.subathon.handle_alert)
+        sio_signals.chat_received.connect(self.subathon.handle_chat)
+        self.subathon.changed.connect(lambda: self.emit_state_throttled("subathon_state", self.subathon.overlay_state))
+        sio_signals.socket_state.connect(
+            lambda ok: ok and self.emit_socket("subathon_state", self.subathon.overlay_state()))
+        self.subathon.start_timer()
 
         # --- Clipper: clips de los mejores momentos (canales de Kick y tu stream) ---
         self.clip_library = ClipLibrary(self.settings["clipper"].get("folder"))
@@ -596,6 +607,25 @@ class StreamerHub(QMainWindow):
         reg.register(DeckAction(
             id="chat.send", name="Chat: Escribir un mensaje (Kick)", category="Chat",
             action_type="trigger", handler=lambda **p: self._deck_say(p.get("text", ""))))
+        reg.register(DeckAction(
+            id="subathon.pause", name="Extensible: Pausar / Reanudar", category="Extensible",
+            action_type="toggle", handler=lambda **p: self._deck_subathon_pause(),
+            get_state=lambda: self.subathon.state == "running"))
+        reg.register(DeckAction(
+            id="subathon.add5", name="Extensible: Sumar 5 minutos", category="Extensible",
+            action_type="trigger", handler=lambda **p: self._deck_subathon_add()))
+
+    def _deck_subathon_pause(self):
+        if not self.subathon.active:
+            return ActionResult(False, "Extensible: primero tocá «Empezar» en la app")
+        self.subathon.toggle_pause()
+        running = self.subathon.state == "running"
+        return ActionResult(True, f"Extensible {'CORRIENDO' if running else 'EN PAUSA'}", True, running)
+
+    def _deck_subathon_add(self):
+        if self.subathon.add(300, "Control Deck", manual=True):
+            return ActionResult(True, "Extensible: +5 min")
+        return ActionResult(False, "Extensible: primero tocá «Empezar» en la app")
 
     def _deck_say(self, text):
         text = str(text or "").strip()
@@ -708,6 +738,7 @@ class StreamerHub(QMainWindow):
         self.alert_sources_ui = AlertSourcesUI(self)
         self.rewards_ui = RewardsUI(self)
         self.summary_ui = SummaryUI(self)
+        self.subathon_ui = SubathonUI(self)
 
         # (clave, número, título, texto del índice, descripción, pestañas o None, página única o None,
         #  ayuda o None, vista previa lateral o None). Los textos sueltos son rótulos de sección del índice.
@@ -755,32 +786,37 @@ class StreamerHub(QMainWindow):
               ("Ranking", self.community_ui.create_board_page),
               ("Pantalla", self.community_ui.create_display_page)], None,
              self.community_ui.create_info_page, None),
+            ("subathon", "09", "Extensible", "Extensible",
+             "Contador del stream extensible: arranca con un tiempo base y lo alargan follows, subs, raids y canjes.",
+             [("Panel", self.subathon_ui.create_dash_page), ("Tiempos", self.subathon_ui.create_times_page),
+              ("Pantalla", self.subathon_ui.create_display_page)], None,
+             self.subathon_ui.create_info_page, self.subathon_ui.create_preview_page),
             "El chat juega",
-            ("chaos", "09", "Chaos Mod", "Chaos Mod",
+            ("chaos", "10", "Chaos Mod", "Chaos Mod",
              "El chat vota efectos en GTA San Andreas y Red Dead Redemption 2.",
              [("Ronda", self.games_ui.create_chaos_page), ("Reglas", self.games_ui.create_rules_page),
               ("Efectos", self.games_ui.create_effects_page), ("Pantalla", self.games_ui.create_display_page)], None,
              self.games_ui.create_info_page, None),
-            ("kickplays", "10", "Kick Plays", "Kick Plays",
+            ("kickplays", "11", "Kick Plays", "Kick Plays",
              "El chat juega: cada comando aprieta teclas en el juego, en anarquía o democracia.",
              None, self.games_ui.create_kickplays_page, self.games_ui.create_kickplays_info, None),
-            ("points", "11", "Puntos del chat", "Puntos del chat",
+            ("points", "12", "Puntos del chat", "Puntos del chat",
              "Puntos propios del canal, el casino y los sorteos.",
              [("Puntos", self.rewards_ui.create_points_page), ("Casino", self.casino_ui.create_page),
               ("Sorteos", self.rewards_ui.create_giveaway_page)], None,
              self.rewards_ui.create_info_page, None),
             "Después del directo",
-            ("clipper", "12", "Clipper", "Clipper",
+            ("clipper", "13", "Clipper", "Clipper",
              "Corta los mejores momentos de directos y VODs de Kick, los edita para TikTok, Shorts o Reels "
              "y los sube a YouTube.",
              [("En vivo", self.clipper_ui.create_live_page), ("VODs", self.clipper_ui.create_vod_page),
               ("Clips", self.clipper_ui.create_library_page), ("Editor", self.clipper_ui.create_editor_page),
               ("Preferencias", self.clipper_ui.create_settings_page)], None,
              self.clipper_ui.create_info_page, None),
-            ("summary", "13", "Resumen", "Resumen",
+            ("summary", "14", "Resumen", "Resumen",
              "Lo que pasó en el directo: mensajes, eventos y los que más escribieron.",
              None, self.summary_ui.create_page, None, None),
-            ("settings", "14", "Ajustes", "Ajustes",
+            ("settings", "15", "Ajustes", "Ajustes",
              "Perfil de Kick, apariencia, copia de seguridad, puertos y fuentes para OBS.",
              None, self.settings_ui.create_settings_page, None, None),
         ]
@@ -814,6 +850,7 @@ class StreamerHub(QMainWindow):
         self.tool_pages["nowplaying"].header.add_right(self.status_badge("nowplaying.enabled"))
         self.tool_pages["community"].header.add_right(self.status_badge("community.enabled"))
         self.tool_pages["clipper"].header.add_right(self.status_badge("clipper"))
+        self.tool_pages["subathon"].header.add_right(self.status_badge("subathon"))
 
         root.addWidget(self.build_sidebar())
         root.addWidget(self.pages, 1)
@@ -860,9 +897,11 @@ class StreamerHub(QMainWindow):
             item.clicked.connect(lambda _=False, k=key: self.show_tool(k))
             self.nav_group.addButton(item)
             self.nav_items[key] = item
-            # Ajustes queda fijo abajo, fuera del scroll: siempre a mano aunque la ventana sea baja
-            if key != "settings":
-                nav_lay.addWidget(item)
+            if key == "settings":
+                nav_lay.addSpacing(8)
+                nav_lay.addWidget(self._nav_separator())
+                nav_lay.addSpacing(8)
+            nav_lay.addWidget(item)
         nav_lay.addStretch(1)
         self.nav_scroll = QScrollArea()
         self.nav_scroll.setObjectName("navScroll")
@@ -871,8 +910,6 @@ class StreamerHub(QMainWindow):
         self.nav_scroll.setFrameShape(QFrame.NoFrame)
         self.nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         lay.addWidget(self.nav_scroll, 1)
-        lay.addWidget(self._nav_separator())
-        lay.addWidget(self.nav_items["settings"])
 
         lay.addWidget(self._nav_separator())
         profile = QHBoxLayout()
@@ -937,7 +974,7 @@ class StreamerHub(QMainWindow):
         page = self.tool_pages[key]
         self.pages.setCurrentWidget(page)
         self.nav_items[key].setChecked(True)
-        if key != "settings" and self.nav_scroll.isVisible():
+        if self.nav_scroll.isVisible():
             self.nav_scroll.ensureWidgetVisible(self.nav_items[key], 0, 0)
         if tab is not None and page.tabs is not None:
             page.tabs.setCurrentIndex(tab)
@@ -1010,6 +1047,7 @@ class StreamerHub(QMainWindow):
             "emotes": ("Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
             "nowplaying": ("Lo que suena en Spotify o YouTube, en OBS.", "nowplaying.enabled"),
             "community": ("Encuestas, predicciones, metas y rankings del chat.", "community.enabled"),
+            "subathon": ("Contador del extensible: follows, subs, raids y canjes suman tiempo.", "subathon"),
             "chaos": ("El chat vota efectos en GTA San Andreas y RDR2.", "chaos.game"),
             "kickplays": ("Los comandos del chat aprietan teclas en el juego.", None),
             "points": ("Puntos del canal, casino y sorteos.", None),

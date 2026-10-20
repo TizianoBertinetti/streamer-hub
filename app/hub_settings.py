@@ -332,6 +332,21 @@ DEFAULTS = {
         "alert": True,             # mostrar al ganador como alerta en OBS
         "announce": True,          # avisar en el chat de Kick
     },
+    "subathon": {
+        # Extensible (subathon.py): segundos que suma cada evento. El estado del contador va en subathon.json
+        "base_minutes": 120,       # tiempo con el que arranca
+        "follow": 30,              # una sola vez por persona en cada extensible
+        "sub": 300,                # sub y resub
+        "gift": 300,               # por cada sub regalada
+        "raid": 300,
+        "raid_viewer": 0,          # además, por cada espectador de la raid
+        "rewards": [],             # canjes de puntos de Kick: [{"title", "seconds"}]
+        "cap_minutes": 0,          # el contador no pasa de este tiempo (0 = sin tope)
+        "title": "Extensible",
+        "style": "paper",          # paper / lacquer
+        "position": "top-right",
+        "show_added": True,        # mostrar «+30 s» en el overlay con cada evento
+    },
     "clipper": {
         "folder": "",              # vacío = Videos\Streamer Hub\Clips
         "channels": [],            # canales de Kick vigilados: [{"slug", "quality"}]

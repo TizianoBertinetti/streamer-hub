@@ -546,6 +546,23 @@ class Panel(QFrame):
         self._header_layout.addWidget(widget, 0, Qt.AlignVCenter)
         return widget
 
+    # Los textos con salto de línea (aclaraciones de FormGrid, notas) necesitan más alto cuanto más angosto
+    # es el panel. Qt calcula el sizeHint para el ancho preferido y, con la política Maximum, el panel no
+    # pasaba de ahí: al achicar la ventana los textos se cortaban y quedaba un hueco debajo. El sizeHint
+    # usa el ancho real y se recalcula cuando cambia.
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        if self.width() > 0 and self.hasHeightForWidth():
+            needed = self.heightForWidth(self.width())
+            if needed > 0:
+                hint.setHeight(needed)
+        return hint
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self.updateGeometry()
+
 
 class FormGrid(QGridLayout):
     """Formulario de dos columnas: etiqueta / campo."""

@@ -141,6 +141,7 @@ JP = {
     "emotes": "",
     "nowplaying": "",
     "community": "",
+    "subathon": "",
     "chaos": "",
     "kickplays": "",
     "points": "",
@@ -448,6 +449,8 @@ QLabel[role="status"][state="warn"] { color: ${warn_ink}; }
 QLabel[role="status"][state="error"] { color: ${err_ink}; }
 QLabel[role="status"][state="idle"] { color: ${ink_2}; }
 QLabel[role="trackTitle"] { font-family: "${f_display}"; font-size: 18px; color: ${ink}; }
+#subathonTime { font-family: "${f_display}"; font-size: 48px; color: ${ink}; }
+#subathonTime[state="paused"], #subathonTime[state="ended"], #subathonTime[state="idle"] { color: ${ink_3}; }
 #clipPreview { background: ${preview_bg}; border: 1px solid ${line_strong}; color: ${preview_ink}; }
 #coverArt { background: ${field_ro}; border: 1px solid ${line_strong}; color: ${shu};
             font-family: "${f_jp}"; font-size: 30px; font-weight: 700; }

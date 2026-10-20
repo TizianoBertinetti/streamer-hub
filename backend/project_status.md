@@ -39,6 +39,10 @@ Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de 
   185 efectos en `assets/chaos_effects_rdr2.json` (nombre, categoría, gravedad y frecuencia propios;
   se regenera con `mods/ChaosModRDR/tools`). El .asi compilado va en `assets/mods/rdr2` y
   `chaos_rdr2.py` lo instala en la carpeta del juego. Ajustes propios de RDR2 en `chaos.rdr2`.
+- `subathon.py` + `subathon_ui.py` — Extensible: contador que arranca con un tiempo base y que alargan follows
+  (una vez por persona en cada extensible), subs, subs regaladas, raids y canjes de Kick por título. Corre
+  con el reloj de la PC; el estado y los follows que ya sumaron van en `subathon.json`. Overlay en
+  `backend/public_subathon/` (cuenta hasta `ends_at`).
 - `community.py` + `community_ui.py` — Votaciones y metas: encuestas y predicciones (el chat vota con el número;
   los mods las manejan con `!encuesta` / `!prediccion`), metas que avanzan con follows, subs, regalos,
   donaciones o bits, y rankings (chat, subs regalados, donaciones, bits, aciertos). Sin reloj propio:
@@ -100,6 +104,7 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - `http://127.0.0.1:3006/` — Casino (mesa chica en una esquina; pantalla completa).
 - `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
 - `http://127.0.0.1:3008/` — Votaciones y metas: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking; `/all.html` todo junto (pantalla completa; el lugar de cada cosa se elige en Votaciones y metas → Pantalla).
+- `http://127.0.0.1:3009/` — Extensible (contador del subathon con el último tiempo sumado; pantalla completa, el lugar se elige en Extensible → Pantalla).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -228,6 +233,11 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   «Vista previa» de Alertas, Emotes y Ahora suena a un panel lateral (`ToolPage(help=, side=)`; si no
   entra, la ventana se ensancha). La pestaña Ajustes del Clipper se llama Preferencias. Inicio agrupa las
   tarjetas por sección y los links para OBS pasaron a Ajustes → Puertos y fuentes para OBS.
+
+- Extensible (20/10/2026): herramienta nueva en *En pantalla* (puerto 3009). Tiempo base, segundos por follow,
+  sub/resub, sub regalada, raid (+ por espectador) y por canje de puntos de Kick, tope opcional, pausa y
+  ajuste a mano. Los follows repetidos (dejar de seguir y volver) no suman. Teclas del Deck: pausar/reanudar
+  y +5 min. En TikTok los regalos no cuentan como subs regaladas.
 
 ## 🐛 Pendiente / ideas
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.

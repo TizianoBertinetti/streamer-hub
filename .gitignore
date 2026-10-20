@@ -35,3 +35,7 @@ emotes_cache.json.tmp
 
 # Sonidos e imágenes propios de las alertas (los copia la app)
 backend/public_alerts/custom/
+
+# Estado del Extensible (contador y follows que ya sumaron)
+subathon.json
+subathon.json.tmp
