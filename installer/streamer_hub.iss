@@ -114,7 +114,7 @@ begin
       Result := False;
 end;
 
-{ Arma {app}\.venv con el Python de la PC e instala las versiones fijadas. Al actualizar se reusa. }
+// Arma .venv en la carpeta de la app con el Python de la PC e instala las versiones fijadas. Al actualizar se reusa.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   App, Log: String;
