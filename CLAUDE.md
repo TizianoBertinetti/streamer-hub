@@ -51,8 +51,9 @@ bermellón; tema oscuro de laca negra. **Nada de cyberpunk, neón, futurista ni 
 (cromados, brillos, degradés, translúcidos), ni emojis en títulos o botones.
 El skill `desktop-ui-design` tiene la dirección de arte completa.
 
-- **Fuente de verdad:** el paquete `uplifto-ui` (repo TizianoBertinetti/uplifto-ui, versión fijada
-  en `requirements.txt`): paletas `light`/`dark`, fuentes, hoja de estilos QSS y componentes, la
+- **Fuente de verdad:** el paquete `uplifto-ui` (repo TizianoBertinetti/uplifto-ui; la app lleva
+  una copia en `app/uplifto_ui/` que no se edita: se cambia en uplifto-ui y se vuelve a copiar con su
+  `copiar_a_app.py`): paletas `light`/`dark`, fuentes, hoja de estilos QSS y componentes, la
   misma copia para Streamer Hub, Mic Relay y Postulaciones. `app/ui_theme.py` y `app/ui_kit.py`
   son envoltorios: se importan igual que antes. No usar `setStyleSheet` con colores fijos ni hex
   sueltos: los colores salen de `theme.color("token")` o del QSS. Un estilo solo de Streamer Hub
