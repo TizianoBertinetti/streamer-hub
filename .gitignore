@@ -39,3 +39,8 @@ backend/public_alerts/custom/
 # Estado del Extensible (contador y follows que ya sumaron)
 subathon.json
 subathon.json.tmp
+
+# Basura que no se versiona (limpieza del 20/10/2026)
+*.hprof
+.agents/
+backups/
