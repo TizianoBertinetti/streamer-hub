@@ -371,12 +371,12 @@ class EmotesUI:
                     item.setIcon(icon)
 
     # ------------------------------------------------------------------
-    # Vista previa e información
+    # Vista previa (panel lateral) y ayuda
     # ------------------------------------------------------------------
     def create_preview_page(self):
         body, lay = ui.page_body(scroll=False)
         lay.addWidget(ui.label("Vista previa del overlay. Usá «Probar combo» y «Probar lluvia» en el Panel.",
-                               "muted"))
+                               "muted", wrap=True))
         self.view = self.hub.make_preview_view()
         self.hub.register_preview(self.view, "emotes")
         lay.addWidget(self.hub.preview_frame(self.view), 1)

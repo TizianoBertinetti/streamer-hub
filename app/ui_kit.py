@@ -13,7 +13,7 @@ Para pantallas nuevas usá estos bloques en vez de armar estilos a mano
 - StatusBadge ...... estado con luz: "ok" | "warn" | "error" | "idle".
 - CopyField ........ link de solo lectura + botón Copiar (links para OBS).
 - NowPlaying ....... franja "reproduciendo / en silencio".
-- DocSheet ......... hoja de manual para las pestañas "Información".
+- DocSheet ......... hoja de manual para el diálogo «Ayuda» de cada herramienta.
 - note() ........... aclaración con ※.  status_text() / set_status_text(): mensajes de resultado.
 - log_list() ....... lista de registro (monoespaciada). Marcas: ○ ok, △ aviso, × error.
 """
@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QButtonGroup,
+    QDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -41,6 +42,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSplitter,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -332,11 +334,18 @@ class ToolHeader(QWidget):
 
 
 class ToolPage(QWidget):
-    """Página de una herramienta: ToolHeader + pestañas (o una sola página sin pestañas)."""
+    """Página de una herramienta: ToolHeader + pestañas (o una sola página sin pestañas).
+
+    `help`: hoja de ayuda (una DocSheet en un page_body); se abre con el botón «Ayuda» del encabezado.
+    `side`: vista previa del overlay; se muestra a la derecha de las pestañas con el botón «Vista previa»,
+    así se ve el cambio mientras se edita. Arranca cerrada (las vistas web cargan recién al abrirla)."""
+
+    SIDE_SHARE = 0.32                 # parte del ancho que ocupa la vista previa al abrirla
+    SIDE_MIN, SIDE_MAX = 240, 420
 
     def __init__(self, number: str, title: str, jp: str = "", description: str = "",
                  tabs: Sequence[tuple[str, QWidget]] | None = None, page: QWidget | None = None,
-                 parent=None):
+                 help: QWidget | None = None, side: QWidget | None = None, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -350,12 +359,99 @@ class ToolPage(QWidget):
             self.tabs.tabBar().setCursor(Qt.PointingHandCursor)
             for text, widget in tabs:
                 self.tabs.addTab(widget, text)
-            layout.addWidget(self.tabs, 1)
+            main = self.tabs
         else:
+            main = QWidget()
+            col = QVBoxLayout(main)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(0)
             base = QFrame()
             base.setObjectName("toolBaseline")
-            layout.addWidget(base)
-            layout.addWidget(page, 1)
+            col.addWidget(base)
+            col.addWidget(page, 1)
+
+        self._main = main
+        self._page = page
+        self.side: QWidget | None = None
+        self.btn_side: QPushButton | None = None
+        if side is not None:
+            self.side = QFrame()
+            self.side.setObjectName("toolSide")
+            side_lay = QVBoxLayout(self.side)
+            side_lay.setContentsMargins(0, 0, 0, 0)
+            side_lay.addWidget(side)
+            self.side.hide()
+            self._splitter = QSplitter(Qt.Horizontal)
+            self._splitter.setObjectName("toolSplitter")
+            self._splitter.setChildrenCollapsible(False)
+            self._splitter.setHandleWidth(1)
+            self._splitter.addWidget(main)
+            self._splitter.addWidget(self.side)
+            self._splitter.setStretchFactor(0, 1)
+            self._splitter.setStretchFactor(1, 0)
+            layout.addWidget(self._splitter, 1)
+            self.btn_side = button("Vista previa", "ghost", "small", checkable=True, on_click=self.set_side_visible,
+                                   tooltip="Muestra el overlay al lado, para ver los cambios mientras editás")
+            self.header.add_right(self.btn_side)
+        else:
+            layout.addWidget(main, 1)
+
+        self._help = help
+        self._help_dialog: QDialog | None = None
+        self._title = title
+        if help is not None:
+            self.header.add_right(button("Ayuda", "ghost", "small", on_click=self.show_help,
+                                         tooltip="Cómo se usa esta herramienta"))
+
+    def _content_min_width(self) -> int:
+        """Ancho que necesitan las pestañas para no cortarse (sus page_body no tienen scroll horizontal)."""
+        pages = [self.tabs.widget(i) for i in range(self.tabs.count())] if self.tabs else [self._page]
+        need = 0
+        for page in pages:
+            inner = page.widget() if isinstance(page, QScrollArea) and page.widget() else page
+            need = max(need, inner.minimumSizeHint().width())
+        return need + 40   # + barra de scroll vertical y aire para los textos que hacen salto de línea
+
+    def set_side_visible(self, visible: bool):
+        if self.side is None:
+            return
+        self.btn_side.setChecked(visible)
+        if not visible:
+            self.side.hide()
+            self._main.setMinimumWidth(0)
+            return
+        # Con la vista previa abierta, las pestañas conservan su ancho mínimo: si no entra, la ventana se ensancha
+        need = self._content_min_width()
+        self._main.setMinimumWidth(need)
+        self.side.setMinimumWidth(self.SIDE_MIN)
+        self.side.show()
+        win = self.window()
+        extra = need + self.SIDE_MIN - self._splitter.width()
+        if extra > 0 and not win.isMaximized():
+            avail = win.screen().availableGeometry()
+            frame = win.frameGeometry()
+            win.resize(min(win.width() + extra, avail.width() - (frame.width() - win.width())), win.height())
+            frame = win.frameGeometry()
+            if frame.right() > avail.right():
+                win.move(max(avail.left(), avail.right() - frame.width()), frame.top())
+        total = max(self._splitter.width(), need + self.SIDE_MIN)
+        side = int(min(max(total * self.SIDE_SHARE, self.SIDE_MIN), self.SIDE_MAX, total - need))
+        self._splitter.setSizes([total - side, side])
+
+    def show_help(self):
+        if self._help is None:
+            return
+        if self._help_dialog is None:
+            dlg = QDialog(self.window())
+            dlg.setWindowTitle(f"Ayuda · {self._title}")
+            dlg.resize(680, 620)
+            lay = QVBoxLayout(dlg)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(self._help)
+            self._help_dialog = dlg
+        self._help_dialog.show()
+        self._help_dialog.raise_()
+        self._help_dialog.activateWindow()
 
 
 def page_body(scroll: bool = True, spacing: int = GAP, top: int = 18):
@@ -787,7 +883,7 @@ class ToolCard(QFrame):
 
 
 # ---------------------------------------------------------------------------
-# Documentación (pestañas "Información")
+# Documentación (diálogo «Ayuda» de cada herramienta)
 # ---------------------------------------------------------------------------
 
 _CODE_RE = re.compile(r"`([^`]+)`")

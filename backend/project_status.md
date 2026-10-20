@@ -1,4 +1,4 @@
-# 🦭 Streamer Hub (MultiChat de Uplifto) - Project Status
+# 🦭 Streamer Hub (de Uplifto) - Project Status
 
 **Ubicación:** `E:\Proyectos\Uplifto's stream utilities\streamer_hub`
 
@@ -39,7 +39,7 @@ Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de 
   185 efectos en `assets/chaos_effects_rdr2.json` (nombre, categoría, gravedad y frecuencia propios;
   se regenera con `mods/ChaosModRDR/tools`). El .asi compilado va en `assets/mods/rdr2` y
   `chaos_rdr2.py` lo instala en la carpeta del juego. Ajustes propios de RDR2 en `chaos.rdr2`.
-- `community.py` + `community_ui.py` — Comunidad: encuestas y predicciones (el chat vota con el número;
+- `community.py` + `community_ui.py` — Votaciones y metas: encuestas y predicciones (el chat vota con el número;
   los mods las manejan con `!encuesta` / `!prediccion`), metas que avanzan con follows, subs, regalos,
   donaciones o bits, y rankings (chat, subs regalados, donaciones, bits, aciertos). Sin reloj propio:
   `tick()` cada segundo. Las metas y el ranking de siempre quedan en `hub_settings.json` → `community`.
@@ -76,8 +76,8 @@ Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de 
   - `clipper_ui.py` + `clip_widgets.py` — pestañas, línea de tiempo, selector de zonas y video (QVideoSink).
 - `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
   ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
-- `games_ui.py` — pestañas de la sección Juegos.
-- `casino.py` + `casino_ui.py` — Casino del chat (pestaña de Juegos): tragamonedas, ruleta y blackjack
+- `games_ui.py` — pestañas de Chaos Mod y la página de Kick Plays.
+- `casino.py` + `casino_ui.py` — Casino del chat (pestaña de Puntos del chat): tragamonedas, ruleta y blackjack
   sin puntos, una partida a la vez con cola. Overlay chico de esquina en `backend/public_casino/`.
 - `emotes.py` + `emotes_ui.py` — Emotes: biblioteca de 7TV cargada desde links (set, usuario o emote) en
   `emotes_cache.json` (no versionado), servida en `/api/emotes` para el MultiChat; combos y lluvia de
@@ -99,7 +99,7 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - `http://127.0.0.1:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
 - `http://127.0.0.1:3006/` — Casino (mesa chica en una esquina; pantalla completa).
 - `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
-- `http://127.0.0.1:3008/` — Comunidad: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking; `/all.html` todo junto (pantalla completa; el lugar de cada cosa se elige en Comunidad → Pantalla).
+- `http://127.0.0.1:3008/` — Votaciones y metas: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking; `/all.html` todo junto (pantalla completa; el lugar de cada cosa se elige en Votaciones y metas → Pantalla).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -219,9 +219,19 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   metas y ranking tienen cada uno su zona (9 lugares), márgenes y tamaño (`community.layout`, viaja en
   `community_state.layout`). Fuente nueva `/all.html` con todo junto. `?pos=` en el link sigue mandando.
 
+- Índice reorganizado (20/10/2026): la app se llama Streamer Hub. El índice lateral va por secciones según
+  cuándo se usa cada herramienta: *En vivo* (Chat, TTS, Control Deck), *En pantalla* (Alertas, VideoShare,
+  Emotes, Ahora suena, Votaciones y metas), *El chat juega* (Chaos Mod, Kick Plays, Puntos del chat) y
+  *Después del directo* (Clipper, Resumen); Ajustes queda fijo abajo y el resto scrollea si la ventana es
+  baja. Juegos se partió en Chaos Mod y Kick Plays; Comunidad en Votaciones y metas, Puntos del chat
+  (Puntos, Casino y Sorteos) y Resumen. Las pestañas «Información» pasaron a un botón «Ayuda» y las
+  «Vista previa» de Alertas, Emotes y Ahora suena a un panel lateral (`ToolPage(help=, side=)`; si no
+  entra, la ventana se ensancha). La pestaña Ajustes del Clipper se llama Preferencias. Inicio agrupa las
+  tarjetas por sección y los links para OBS pasaron a Ajustes → Puertos y fuentes para OBS.
+
 ## 🐛 Pendiente / ideas
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.
-- Puntos: un ranking de puntos en el overlay de Comunidad y apuestas con puntos en las predicciones.
+- Puntos: un ranking de puntos en el overlay de Votaciones y metas y apuestas con puntos en las predicciones.
 - Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).
 - Aviso de versión: publicar el JSON de la última versión en una dirección pública y cargar `UPDATE_URL`.
 - Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),

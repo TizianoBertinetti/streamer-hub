@@ -1,4 +1,4 @@
-"""Herramienta Comunidad: encuestas, predicciones, metas y rankings del chat.
+"""Herramienta Votaciones y metas: encuestas, predicciones, metas y rankings del chat.
 
 La lógica vive en community.py; acá solo la interfaz (con ui_kit, ver CLAUDE.md).
 """
@@ -69,7 +69,7 @@ class PositionGrid(QWidget):
 
 
 class CommunityUI:
-    """Arma las pestañas de Comunidad. `hub` es la ventana principal (StreamerHub)."""
+    """Arma las pestañas de Votaciones y metas. `hub` es la ventana principal (StreamerHub)."""
 
     def __init__(self, hub):
         self.hub = hub
@@ -442,7 +442,7 @@ class CommunityUI:
 
         general = ui.Panel("General")
         form = ui.FormGrid()
-        self.cb_enabled = QCheckBox("Comunidad activa (cuenta chat, votos y eventos)")
+        self.cb_enabled = QCheckBox("Votaciones y metas activas (cuentan chat, votos y eventos)")
         self.cb_enabled.setChecked(bool(cfg.get("enabled", True)))
         self.cb_enabled.toggled.connect(self._set_enabled)
         form.add_full(self.cb_enabled)
@@ -559,12 +559,12 @@ class CommunityUI:
                            if started else "Ya hay una encuesta y una predicción en curso.")
 
     # ------------------------------------------------------------------
-    # Información
+    # Ayuda
     # ------------------------------------------------------------------
     def create_info_page(self):
         body, lay = ui.page_body()
         doc = ui.DocSheet()
-        doc.heading("Comunidad")
+        doc.heading("Votaciones y metas")
         doc.paragraph("Encuestas, predicciones, metas y rankings con los datos del chat y de las alertas, "
                       "para mostrar en OBS.")
         doc.steps([

@@ -84,8 +84,10 @@ class SettingsUI(QObject):
         backup.add(ui.note("La copia incluye la contraseña de OBS si la cargaste: guardala en un lugar "
                            "privado. Al importar, lo que había antes queda en _archive."))
 
-        lay.addLayout(ui.columns([profile, appearance, boot, backup], [self.create_ports_window()],
-                                 stretches=[2, 3]))
+        lay.addLayout(ui.columns([profile, appearance], [boot, backup]))
+        # Los links para OBS necesitan ancho: el panel de puertos va abajo, a lo ancho
+        lay.addWidget(self.create_ports_window())
+        lay.addStretch(1)
         return body
 
     def _set_flag(self, key, value):
@@ -145,16 +147,16 @@ class SettingsUI(QObject):
 
     def create_ports_window(self):
         """Un puerto por herramienta con fuente de navegador (las de backend/tools.json)."""
-        panel = ui.Panel("Puertos locales")
-        panel.add(ui.label("Cada herramienta usa su propio puerto local. Si cambiás uno, "
-                           "actualizá también el link de esa fuente en OBS.", "muted", wrap=True))
+        panel = ui.Panel("Puertos y fuentes para OBS")
+        panel.add(ui.label("Agregá cada link en OBS como Fuente de navegador. Cada herramienta usa su propio "
+                           "puerto local: si cambiás uno, el link se actualiza solo, pero hay que cambiarlo "
+                           "también en OBS.", "muted", wrap=True))
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(8)
         grid.setColumnStretch(2, 1)
         self.port_spins = {}
-        self.port_url_labels = {}
         for row, (tool_id, tool) in enumerate(TOOLS.items()):
             grid.addWidget(ui.field_label(tool['name']), row, 0)
             spin = QSpinBox()
@@ -163,9 +165,7 @@ class SettingsUI(QObject):
             spin.setMinimumWidth(96)
             self.port_spins[tool_id] = spin
             grid.addWidget(spin, row, 1)
-            url_lbl = ui.label(obs_url(tool_id), "url", selectable=True)
-            self.port_url_labels[tool_id] = url_lbl
-            grid.addWidget(url_lbl, row, 2)
+            grid.addWidget(self.hub.obs_link(tool_id), row, 2)
         panel.add(grid)
 
         panel.add(ui.button_row(
@@ -211,8 +211,6 @@ class SettingsUI(QObject):
         for tool_id, fields in self.hub.obs_link_fields.items():
             for field, path in fields:
                 field.setText(tool_url(tool_id, path) if path else obs_url(tool_id))
-        for tool_id, lbl in self.port_url_labels.items():
-            lbl.setText(obs_url(tool_id))
         self.hub.lbl_ports_summary.setText(self.hub.ports_summary())
 
         ui.set_status_text(self.lbl_ports_status, "ok", "Puertos guardados. Reiniciando el servidor…")

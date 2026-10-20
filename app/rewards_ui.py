@@ -1,4 +1,4 @@
-"""Comunidad → Sorteos y Puntos.
+"""Puntos del chat → Puntos y Sorteos (y su hoja de ayuda, que también explica el Casino).
 
 La lógica está en giveaway.py y points.py. Acá solo la interfaz (ui_kit, ver CLAUDE.md).
 """
@@ -171,7 +171,7 @@ class RewardsUI(QObject):
                      hint="Hace falta la cuenta conectada en MultiChat → Escribir y moderar. Sin ella los puntos "
                           "se cuentan igual, pero el saldo solo se ve acá.")
         use.add(form)
-        use.add(ui.note("La entrada de los sorteos también se puede cobrar en puntos (Comunidad → Sorteos)."))
+        use.add(ui.note("La entrada de los sorteos también se puede cobrar en puntos (pestaña Sorteos)."))
 
         board = ui.Panel("Saldos", grow=True, actions=[
             ui.button("Poner todo en cero", "ghost", "small", on_click=self._reset_points),
@@ -222,3 +222,36 @@ class RewardsUI(QObject):
         if answer == QMessageBox.Yes:
             self.points.reset()
             self._refresh_points()
+
+    def create_info_page(self):
+        body, lay = ui.page_body()
+        doc = ui.DocSheet()
+        doc.heading("Puntos del canal")
+        doc.paragraph("Puntos propios de la app: el chat los gana participando y los gasta en el casino y en los "
+                      "sorteos. Son independientes de los puntos de Kick y de las otras plataformas.")
+        doc.bullets([
+            "En **Puntos → Cómo se ganan** elegí cuántos da cada mensaje (con espera entre uno y otro), un follow, "
+            "una sub, una sub regalada, una raid o acertar una predicción.",
+            "Desde el chat: `!puntos` muestra el saldo y `!dar` le pasa puntos a otro (los comandos se pueden cambiar).",
+            "La tabla **Saldos** muestra quién tiene más; se guarda sola y entra en la copia de seguridad.",
+        ])
+        doc.heading("Sorteos")
+        doc.bullets([
+            "Escribí el premio y abrí el sorteo: el chat se anota con la palabra elegida (por defecto `!sorteo`).",
+            "Podés limitarlo a subs, darles más chances a los subs y cobrar la entrada en puntos.",
+            "«Sacar ganador» elige a uno de los anotados; si no contesta, volvé a sacar.",
+        ])
+        doc.heading("Casino")
+        doc.bullets([
+            "`!slots`: tragamonedas. Tres iguales gana; tres 7 es el premio mayor.",
+            "`!ruleta rojo` (negro, par, impar, verde o un número): abre una ronda; durante unos segundos "
+            "se suman todos los que apuesten y después gira una vez para todos.",
+            "`!bj`: una mano de blackjack contra la banca. Solo el que la empezó juega con `!pedir` y "
+            "`!plantarse`; si no contesta, se planta solo.",
+            "Se juega de a una partida; las demás esperan en la cola de la mesa.",
+        ])
+        doc.note("No usa los puntos del canal de Kick ni de otra plataforma. Si querés, jugar puede costar "
+                 "puntos de la app y ganar puede darlos (pestaña Puntos).")
+        lay.addWidget(doc)
+        lay.addStretch(1)
+        return body

@@ -186,7 +186,7 @@ class ClipperUI(QObject):
         self.rows_box = QVBoxLayout()
         self.rows_box.setSpacing(10)
         self.empty_rows = ui.empty_state("Todavía no vigilás ningún canal. Sumá uno a la izquierda, o prendé "
-                                         "«Mi stream» en Ajustes para clipear tu propio directo.")
+                                         "«Mi stream» en Preferencias para clipear tu propio directo.")
         self.rows_box.addWidget(self.empty_rows)
         watch.add(self.rows_box)
 
@@ -280,7 +280,7 @@ class ClipperUI(QObject):
         form = ui.FormGrid()
         form.add_row("Sacar", self.cb_vod_count,
                      hint="Fuertes: el chat a 4 veces lo normal o más, un grito parecido, o los dos juntos. "
-                          "Largo, sensibilidad, calidad y voz: en Ajustes.")
+                          "Largo, sensibilidad, calidad y voz: en Preferencias.")
         scan.add(form)
         self.btn_scan = ui.button("Buscar momentos", "primary", on_click=self._scan_vod)
         self.btn_scan_cancel = ui.button("Cancelar", on_click=self._cancel_vod)
@@ -671,7 +671,7 @@ class ClipperUI(QObject):
         if not clip:
             return
         if not self.youtube.connected:
-            ui.set_status_text(self.lbl_batch, "warn", "Conectá tu cuenta de YouTube en Ajustes.")
+            ui.set_status_text(self.lbl_batch, "warn", "Conectá tu cuenta de YouTube en Preferencias.")
             return
         has_export = any(os.path.exists(e.get("file", "")) for e in clip.get("exports") or [])
         self.queue.add([clip], upload=True, export=not has_export)
@@ -925,7 +925,7 @@ class ClipperUI(QObject):
         export.add(form)
         self.btn_export = ui.button("Exportar", "primary", on_click=self._export_clip)
         self.btn_upload = ui.button("Subir a YouTube", on_click=lambda: self._export_clip(upload=True),
-                                    tooltip="Exporta y sube a la cuenta conectada en Ajustes")
+                                    tooltip="Exporta y sube a la cuenta conectada en Preferencias")
         self.btn_open_export = ui.button("Abrir carpeta", "ghost", on_click=lambda: open_path(
             self.library.exports_dir()))
         export.add(ui.button_row(self.btn_export, self.btn_upload, self.btn_open_export))
@@ -1431,7 +1431,7 @@ class ClipperUI(QObject):
             ui.set_status_text(self.lbl_export, "error", "No se pudo leer el video del clip.")
             return
         if upload and not self.youtube.connected:
-            ui.set_status_text(self.lbl_export, "warn", "Conectá tu cuenta de YouTube en Ajustes.")
+            ui.set_status_text(self.lbl_export, "warn", "Conectá tu cuenta de YouTube en Preferencias.")
             return
         self.btn_export.setEnabled(False)
         self.btn_upload.setEnabled(False)
@@ -1442,7 +1442,7 @@ class ClipperUI(QObject):
         self._sync_batch()
 
     # ------------------------------------------------------------------
-    # Ajustes
+    # Preferencias
     # ------------------------------------------------------------------
     def create_settings_page(self):
         body, lay = ui.page_body()
@@ -1570,7 +1570,7 @@ class ClipperUI(QObject):
         form.add_row("", self.chk_shorts)
         yt.add(form)
         yt.add(ui.note("Hace falta un proyecto propio de Google Cloud (gratis, una vez): los pasos están en "
-                       "Información. YouTube toma como Short un video vertical de hasta 3 minutos."))
+                       "la Ayuda. YouTube toma como Short un video vertical de hasta 3 minutos."))
         self._sync_youtube()
         return yt
 
@@ -1680,7 +1680,7 @@ class ClipperUI(QObject):
         ui.set_status_text(self.lbl_obs, "ok" if ok else "error", msg)
 
     # ------------------------------------------------------------------
-    # Información
+    # Ayuda
     # ------------------------------------------------------------------
     def create_info_page(self):
         body, lay = ui.page_body()
@@ -1703,7 +1703,7 @@ class ClipperUI(QObject):
         doc.steps([
             "En OBS: Ajustes → Salida → Búfer de repetición, activalo (2 minutos o más) y encendelo.",
             "Conectá OBS en **Control Deck → Conexión OBS**.",
-            "En **Ajustes** del Clipper, prendé **Clipear mi stream**.",
+            "En **Preferencias** del Clipper, prendé **Clipear mi stream**.",
             "Cortan clips: los picos de tu chat, `!clip` (de los mods, o de quien elijas), los regalos y "
             "donaciones grandes, las raids y la acción **Clipper: clip ahora** del Control Deck.",
         ])
@@ -1740,7 +1740,7 @@ class ClipperUI(QObject):
             "usuario de prueba.",
             "En **Credenciales → Crear credenciales → ID de cliente de OAuth**, elegí **App de escritorio** y "
             "descargá el archivo JSON.",
-            "En **Ajustes** del Clipper: **Elegir credenciales** (ese archivo) y **Conectar**.",
+            "En **Preferencias** del Clipper: **Elegir credenciales** (ese archivo) y **Conectar**.",
         ])
         doc.bullets([
             "Mientras el proyecto está en prueba, Google vence el permiso a los 7 días. Para que no venza, "

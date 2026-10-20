@@ -1,4 +1,4 @@
-"""Pestaña Casino de la sección Juegos: tragamonedas, ruleta y blackjack para el chat.
+"""Pestaña Casino de Puntos del chat: tragamonedas, ruleta y blackjack para el chat.
 
 La lógica vive en casino.py; acá solo la interfaz (con ui_kit, ver CLAUDE.md).
 """

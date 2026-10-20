@@ -38,14 +38,14 @@ class WelcomeDialog(QDialog):
 
         obs = ui.Panel("2 · El chat en OBS")
         obs.add(ui.label("Copiá este link y agregalo en OBS como Fuente de navegador. Los links de las demás "
-                         "herramientas están en Inicio → Fuentes para OBS.", "muted", wrap=True))
+                         "herramientas están en Ajustes → Puertos y fuentes para OBS.", "muted", wrap=True))
         obs.add(hub.obs_link("multichat"))
         lay.addWidget(obs)
 
         self.btn_start = ui.button("Guardar y empezar", "primary", on_click=self.finish)
         lay.addLayout(ui.button_row(ui.button("Ahora no", "ghost", on_click=self.reject), self.btn_start,
                                     align="right"))
-        lay.addWidget(ui.note("Cada herramienta tiene una pestaña «Información» que explica cómo se usa."))
+        lay.addWidget(ui.note("Cada herramienta tiene un botón «Ayuda», arriba a la derecha, que explica cómo se usa."))
 
     def _on_typed(self, _text):
         self.verified = ""

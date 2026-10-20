@@ -1,4 +1,4 @@
-"""Pestañas de la sección Juegos: Chaos Mod (GTA SA y RDR2), lista de efectos y Kick Plays.
+"""Herramientas Chaos Mod (GTA SA y RDR2: ronda, reglas, efectos y pantalla) y Kick Plays.
 
 La lógica vive en chaos.py y kickplays.py; acá solo la interfaz (con ui_kit, ver CLAUDE.md).
 """
@@ -56,7 +56,7 @@ CONNECTION_NOTES = {
 
 
 class GamesUI:
-    """Arma las pestañas de Juegos. `hub` es la ventana principal (StreamerHub)."""
+    """Arma las pestañas de Chaos Mod y la página de Kick Plays. `hub` es la ventana principal (StreamerHub)."""
 
     def __init__(self, hub):
         self.hub = hub
@@ -1004,7 +1004,7 @@ class GamesUI:
             title = self.kp.backend.foreground_title().strip()
             self.btn_kp_detect.setEnabled(True)
             self.btn_kp_detect.setText("Detectar (3 s)")
-            if title and "MultiChat de Uplifto" not in title:
+            if title and self.hub.windowTitle() not in title:
                 self.inp_kp_window.setText(title)
                 self.kp.settings["window_title"] = title
                 self._save()
@@ -1121,7 +1121,7 @@ class GamesUI:
                           limit=200, newest_first=True)
 
     # ------------------------------------------------------------------
-    # Información
+    # Ayuda
     # ------------------------------------------------------------------
     def create_info_page(self):
         body, lay = ui.page_body()
@@ -1131,7 +1131,7 @@ class GamesUI:
                       "vota cada ronda entre tres efectos.")
         doc.steps([
             "Instalá el mod (TrilogyChaosMod.SA.asi y su .toml) en la carpeta del GTA San Andreas.",
-            "En **Chaos Mod**, tocá **Iniciar Chaos** y abrí el juego: se conecta solo.",
+            "En **Ronda**, tocá **Iniciar Chaos** y abrí el juego: se conecta solo.",
             "El chat vota con `1`, `2` o `3`. Con *La app* cuentan los votos de Kick, TikTok, Twitch y YouTube.",
             "Para que el mod no cuente los votos de Kick por su cuenta, elegí su archivo .toml en "
             "**Pantalla → Archivo del mod** y poné `ChatroomId = 0` con el botón. Con *La app* los votos "
@@ -1153,6 +1153,13 @@ class GamesUI:
             "**Eventos del stream:** un sub, una donación o un raid pueden lanzar un efecto (suave, al azar "
             "o heavy) o el fuego rápido, con un mínimo por tipo.",
         ])
+        lay.addWidget(doc)
+        lay.addStretch(1)
+        return body
+
+    def create_kickplays_info(self):
+        body, lay = ui.page_body()
+        doc = ui.DocSheet()
         doc.heading("Kick Plays")
         doc.paragraph("El chat juega: cada comando del chat aprieta teclas en el juego, como Twitch Plays.")
         doc.bullets([
@@ -1166,16 +1173,6 @@ class GamesUI:
         ])
         doc.note("Algunos juegos que corren como administrador no aceptan teclas de programas comunes: "
                  "en ese caso abrí la app como administrador.")
-        doc.heading("Casino")
-        doc.bullets([
-            "`!slots`: tragamonedas. Tres iguales gana; tres 7 es el premio mayor.",
-            "`!ruleta rojo` (negro, par, impar, verde o un número): abre una ronda; durante unos segundos "
-            "se suman todos los que apuesten y después gira una vez para todos.",
-            "`!bj`: una mano de blackjack contra la banca. Solo el que la empezó juega con `!pedir` y "
-            "`!plantarse`; si no contesta, se planta solo.",
-            "Se juega de a una partida; las demás esperan en la cola de la mesa.",
-        ])
-        doc.note("Es solo para divertirse: no usa los puntos del canal de ninguna plataforma.")
         lay.addWidget(doc)
         lay.addStretch(1)
         return body

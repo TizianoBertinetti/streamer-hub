@@ -570,7 +570,7 @@ class AlertsUI(QObject):
 
     def create_alerts_viewer(self):
         body, lay = ui.page_body(scroll=False)
-        lay.addWidget(ui.label("Así se ve el overlay en OBS. Probá una alerta desde el Panel.", "muted"))
+        lay.addWidget(ui.label("Así se ve el overlay en OBS. Probá una alerta desde el Panel.", "muted", wrap=True))
         self.alerts_web_view = self.hub.make_preview_view(autoplay=True)
         if sio.connected:
             self.alerts_web_view.setUrl(QUrl(obs_url("alerts")))

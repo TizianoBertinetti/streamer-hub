@@ -1,4 +1,4 @@
-"""Comunidad → Resumen: lo que pasó en el stream desde que se abrió la app.
+"""Resumen (Después del directo): lo que pasó en el stream desde que se abrió la app.
 
 Los números los lleva stream_summary.py. Acá solo la interfaz (ui_kit, ver CLAUDE.md).
 """

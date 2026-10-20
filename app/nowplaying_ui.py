@@ -302,11 +302,11 @@ class NowPlayingUI:
             ui.append_log(self.list_log, f"[{datetime.now():%H:%M:%S}] {line}", limit=300)
 
     # ------------------------------------------------------------------
-    # Vista previa e información
+    # Vista previa (panel lateral) y ayuda
     # ------------------------------------------------------------------
     def create_preview_page(self):
         body, lay = ui.page_body(scroll=False)
-        lay.addWidget(ui.label("Vista previa del overlay. Usá «Mostrar ahora» en el Panel.", "muted"))
+        lay.addWidget(ui.label("Vista previa del overlay. Usá «Mostrar ahora» en el Panel.", "muted", wrap=True))
         self.view = self.hub.make_preview_view()
         self.hub.register_preview(self.view, "nowplaying")
         lay.addWidget(self.hub.preview_frame(self.view), 1)

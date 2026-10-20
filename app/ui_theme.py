@@ -141,8 +141,11 @@ JP = {
     "emotes": "",
     "nowplaying": "",
     "community": "",
+    "chaos": "",
+    "kickplays": "",
+    "points": "",
     "clipper": "",
-    "games": "",
+    "summary": "",
     "settings": "",
 }
 
@@ -372,6 +375,8 @@ QStatusBar QLabel { color: ${ink_3}; font-size: 12px; }
 #toolTitle { font-family: "${f_display}"; font-size: 28px; color: ${ink}; }
 #toolDesc { color: ${ink_2}; }
 #toolBaseline { background: ${line_strong}; border: none; min-height: 1px; max-height: 1px; }
+#toolSide { background: ${paper}; }
+#toolSplitter::handle { background: ${line}; width: 1px; }
 #hrule { background: ${line}; border: none; min-height: 1px; max-height: 1px; }
 
 /* ---------- Pestañas (índice) ---------- */
@@ -399,7 +404,7 @@ QTabBar::tab:selected {
 #panelBody { background: transparent; }
 #subPanel { background: ${field_ro}; border: 1px solid ${line}; }
 
-/* Hoja de documento (pestañas "Información") */
+/* Hoja de documento (diálogo «Ayuda» de cada herramienta) */
 #docSheet { background: ${panel}; border: 1px solid ${line}; }
 #docHeading { font-size: 14px; font-weight: 700; color: ${ink}; }
 #docHeadingJp { font-family: "${f_jp}"; font-size: 11px; color: ${ink_3}; }
