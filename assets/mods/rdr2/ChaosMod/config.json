@@ -1095,6 +1095,66 @@
             "chance": 5
         },
         {
+            "id": "spawn_twitch_viewer_enemy",
+            "name": "Alguien del chat te ataca",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "player_invisible",
+            "name": "Sos invisible",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "giant_player",
+            "name": "Sos un gigante",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "tiny_player",
+            "name": "Sos diminuto",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "ignite_horse",
+            "name": "Tu caballo se prende fuego",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "giant_horse",
+            "name": "Caballo gigante",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "invisible_horse",
+            "name": "Caballo invisible",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "set_hurricane_weather",
+            "name": "Huracán",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "set_sandstorm_weather",
+            "name": "Tormenta de arena",
+            "enabled": true,
+            "chance": 5
+        },
+        {
+            "id": "set_hail_weather",
+            "name": "Granizo",
+            "enabled": true,
+            "chance": 5
+        },
+        {
             "id": "everyone_is_lenny",
             "name": "Todos son Lenny",
             "enabled": true,

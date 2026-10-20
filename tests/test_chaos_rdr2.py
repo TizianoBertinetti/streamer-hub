@@ -61,8 +61,8 @@ def wait_until(condition, timeout=5.0):
 
 def test_rdr2_effects_have_their_own_levels():
     effects = load_effects(effects_path("rdr2"))
-    assert len(effects) == 185
-    assert len({e.id for e in effects}) == 185
+    assert len(effects) == 195
+    assert len({e.id for e in effects}) == 195
     for e in effects:
         assert e.name and e.category
         assert e.severity in SEVERITY_NAMES and e.rarity in RARITY_WEIGHTS
@@ -106,7 +106,7 @@ def test_set_game_switches_effects_and_transport_only_when_stopped():
     assert engine.game == "sa" and isinstance(engine.server, ChaosServer)
     sa_count = len(engine.effects)
     assert engine.set_game("rdr2")
-    assert engine.settings["game"] == "rdr2" and len(engine.effects) == 185 != sa_count
+    assert engine.settings["game"] == "rdr2" and len(engine.effects) == 195 != sa_count
     assert isinstance(engine.server, ChaosClient)
     engine.server = FakeTransport()
     engine.start()
@@ -146,7 +146,7 @@ def test_rdr2_mod_messages_hello_status_and_viewer_name():
     engine.log.connect(lambda msg, ok: logs.append((msg, ok)))
     ids = [{"id": e.id, "name": e.name, "timed": True, "duration": 30} for e in engine.effects[:-1]]
     engine._on_game_message({"type": "hello", "data": {"version": "1.3.0-hub", "enabled": True, "effects": ids}})
-    assert engine.mod_info["version"] == "1.3.0-hub" and engine.mod_info["effects"] == 184
+    assert engine.mod_info["version"] == "1.3.0-hub" and engine.mod_info["effects"] == 194
     assert any("no tiene 1 efecto" in msg for msg, ok in logs if not ok)
 
     engine._on_game_message({"type": "status", "data": {"enabled": False}})

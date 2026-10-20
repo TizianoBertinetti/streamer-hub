@@ -1800,6 +1800,106 @@
         "enabled": true
     },
     {
+        "id": "spawn_twitch_viewer_enemy",
+        "name": "Alguien del chat te ataca",
+        "name_en": "Spawn Hostile Twitch Viewer",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "player_invisible",
+        "name": "Sos invisible",
+        "name_en": "Invisible Player",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "giant_player",
+        "name": "Sos un gigante",
+        "name_en": "Giant Player",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "tiny_player",
+        "name": "Sos diminuto",
+        "name_en": "Tiny Player",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "ignite_horse",
+        "name": "Tu caballo se prende fuego",
+        "name_en": "Ignite Horse",
+        "category": "Caballos y carretas",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "giant_horse",
+        "name": "Caballo gigante",
+        "name_en": "Giant Horse",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "invisible_horse",
+        "name": "Caballo invisible",
+        "name_en": "Invisible Horse",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "set_hurricane_weather",
+        "name": "Huracán",
+        "name_en": "Set Hurricane Weather",
+        "category": "Clima y tiempo",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_sandstorm_weather",
+        "name": "Tormenta de arena",
+        "name_en": "Set Sandstorm Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_hail_weather",
+        "name": "Granizo",
+        "name_en": "Set Hail Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
         "id": "everyone_is_lenny",
         "name": "Todos son Lenny",
         "name_en": "Nearby Peds Are Lenny",
