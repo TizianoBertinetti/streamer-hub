@@ -1,6 +1,6 @@
 name: Instalador
 
-# Arma el instalador de Windows (Python y Node propios, Inno Setup) y lo deja como artefacto.
+# Arma el instalador de Windows (Inno Setup; Python y Node los instala el usuario) y lo deja como artefacto.
 on:
   workflow_dispatch:
   push:
@@ -21,15 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Solo para correr el script: la app usa el Python que el script baja a runtime\python
+      # Python para correr el script y, al probar la instalación, para crear el .venv de la app
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
 
-      # npm para `npm ci` del backend; la misma versión que el node.exe que se empaqueta
+      # npm para `npm ci` del backend; Node también lo usa la prueba de la instalación
       - uses: actions/setup-node@v4
         with:
-          node-version: "24.22.0"
+          node-version: "24"
 
       - name: Inno Setup
         shell: pwsh
@@ -49,29 +49,22 @@ jobs:
       - name: Armar
         run: python tools/armar_instalador.py build --version ${{ steps.version.outputs.value }}
 
-      # Prueba de humo: el Python y el Node empaquetados arrancan solos, sin los del sistema
-      - name: Probar lo empaquetado
-        shell: pwsh
-        working-directory: build/Streamer Hub
-        run: |
-          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot"
-          .\runtime\python\python.exe -I -c "import PySide6.QtWebEngineWidgets, socketio, obsws_python, websocket; print('python ok')"
-          if ($LASTEXITCODE) { exit 1 }
-          Push-Location backend
-          ..\runtime\node\node.exe -e "for (const m of ['express','socket.io','axios','tmi.js','tiktok-live-connector','youtube-chat']) require(m); console.log('node ok')"
-          if ($LASTEXITCODE) { exit 1 }
-          Pop-Location
-
-      # Instalación silenciosa en el runner: el .exe instala y deja la app donde se espera
-      - name: Instalar en silencio
+      # Instalación silenciosa en el runner: crea el .venv con el Python de la PC y deja todo donde se espera
+      - name: Instalar en silencio y probar
         shell: pwsh
         run: |
           $exe = Get-ChildItem build -Filter "*Instalar.exe" | Select-Object -First 1
           Start-Process $exe.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
           $app = "$env:LOCALAPPDATA\Programs\Streamer Hub"
-          foreach ($f in "streamer_hub.pyw","VERSION","backend\config.json","runtime\python\pythonw.exe","runtime\node\node.exe") {
-            if (-not (Test-Path "$app\$f")) { Write-Error "Falta $f"; exit 1 }
+          foreach ($f in "streamer_hub.pyw","VERSION","LEEME.txt","backend\config.json",".venv\Scripts\pythonw.exe") {
+            if (-not (Test-Path "$app\$f")) { Get-Content "$app\instalacion.log" -ErrorAction SilentlyContinue; Write-Error "Falta $f"; exit 1 }
           }
+          & "$app\.venv\Scripts\python.exe" -c "import PySide6.QtWebEngineWidgets, socketio, obsws_python, websocket; print('python ok')"
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location "$app\backend"
+          node -e "for (const m of ['express','socket.io','axios','tmi.js','tiktok-live-connector','youtube-chat']) require(m); console.log('node ok')"
+          if ($LASTEXITCODE) { exit 1 }
+          Pop-Location
 
       - uses: actions/upload-artifact@v4
         with:

@@ -247,13 +247,14 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   (`backend/config_schema.js`). Kick Plays compara también el ejecutable de la ventana y nunca manda teclas
   a un navegador. Los registros llevan marcas ○ △ × ＋ ※ en vez de emojis (test que lo controla).
 - Instalador de Windows (20/10/2026, auditoría 2.6): `tools/armar_instalador.py` + `installer/streamer_hub.iss`
-  (Inno Setup) arman `Streamer Hub <versión> - Instalar.exe` con Python 3.14 (paquete NuGet oficial) y Node 24 LTS
-  propios en `runtime/`, versiones exactas de `requirements-lock.txt` y `npm ci`. Se instala por usuario, sin
+  (Inno Setup) arman `Streamer Hub <versión> - Instalar.exe` (unos pocos MB). No trae Python ni Node: el usuario
+  los instala (pantalla «Antes de instalar», `installer/antes_de_instalar.txt`, que queda como LEEME.txt). Si falta
+  Python 3.10+ avisa y no sigue; si falta Node, avisa. Al instalar crea `.venv` con el Python de la PC e instala
+  `requirements-lock.txt` (versiones exactas); los paquetes de Node van adentro (`npm ci`). Por usuario, sin
   administrador, en %LocalAppData%\Programs\Streamer Hub, con desinstalador; al actualizar no pisa
-  `backend/config.json`. La app pone `runtime/node` primero en el PATH (`hub_paths.add_bundled_runtime`).
-  ffmpeg es opcional (winget desde el instalador). El CI (`.github/workflows/instalador.yml`) lo arma, prueba lo
-  empaquetado, lo instala en silencio y lo sube como artefacto. Falta: firma de código (certificado) y cargar
-  `UPDATE_URL`. El .zip de `tools/empaquetar.py` queda como alternativa.
+  `backend/config.json`. ffmpeg es opcional (winget desde el instalador). El CI (`.github/workflows/instalador.yml`)
+  lo arma, lo instala en silencio, prueba el .venv y los paquetes de Node, y lo sube como artefacto. Falta: firma
+  de código (certificado) y cargar `UPDATE_URL`. El .zip de `tools/empaquetar.py` queda como alternativa.
 
 ## 🐛 Pendiente / ideas
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.

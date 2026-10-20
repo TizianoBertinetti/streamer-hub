@@ -1,0 +1,34 @@
+﻿STREAMER HUB - Antes de instalar
+===============================
+
+Streamer Hub necesita dos programas que se instalan aparte (son gratis):
+
+1. Python 3.10 o mas nuevo
+   https://www.python.org/downloads/
+   Al instalarlo, marca la casilla "Add python.exe to PATH".
+
+2. Node.js, version LTS
+   https://nodejs.org
+
+Opcional: ffmpeg, solo para el Clipper (cortar y exportar clips). Este
+instalador te ofrece instalarlo con winget, o se baja de
+https://www.gyan.dev/ffmpeg/builds/
+
+Tambien se pueden instalar desde una consola con winget:
+   winget install -e --id Python.Python.3.14
+   winget install -e --id OpenJS.NodeJS.LTS
+   winget install -e --id Gyan.FFmpeg
+
+Si te falta Python, el instalador te avisa y se cierra: instalalo y volve
+a abrirlo. Durante la instalacion hace falta internet: se bajan las
+bibliotecas de Python que usa la app (unos 300 MB, una sola vez).
+
+Despues de instalar
+-------------------
+- La app se abre desde el menu Inicio o el acceso del escritorio.
+- Inicio > Requisitos muestra si falta algo.
+- Tus ajustes se guardan en la carpeta de la app
+  (%LocalAppData%\Programs\Streamer Hub). Al actualizar no se pisan; al
+  desinstalar quedan ahi por si los queres conservar.
+- Si algo falla al instalar, el detalle queda en instalacion.log, en esa
+  misma carpeta.

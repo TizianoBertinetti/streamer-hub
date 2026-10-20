@@ -1,4 +1,5 @@
-# Versiones exactas que lleva el instalador (Python 3.14, Windows x64). Las arma tools/armar_instalador.py.
+# Versiones exactas que el instalador pone en el .venv de la app (Windows x64; resueltas para Python 3.14,
+# sirven desde 3.10: PySide6 trae ruedas abi3).
 # Para actualizar: subir los mínimos en requirements.txt, probar la app y regenerar esta lista con
 #   pip install --dry-run --ignore-installed --report r.json --platform win_amd64 --python-version 3.14 --only-binary=:all: --target x -r requirements.txt
 bidict==0.24.1
