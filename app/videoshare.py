@@ -231,17 +231,17 @@ class VideoShareManager(QObject):
         if not lower.startswith(cmd + " "):
             return
         if self.is_user_blocked(user):
-            self._log(f"🚫 Ignorado pedido de @{user} (usuario bloqueado)")
+            self._log(f"× Ignorado pedido de @{user} (usuario bloqueado)")
             return
         if not has_permission(cfg.get("permission", "all"), badges):
-            self._log(f"🚫 @{user} no tiene permiso para pedir {self.nouns}")
+            self._log(f"× @{user} no tiene permiso para pedir {self.nouns}")
             return
         privileged = is_mod(badges)
         key = (platform, user.lower())
         now = time.monotonic()
         wait = int(cfg.get("user_cooldown", 0)) - (now - self._last_request.get(key, -1e9))
         if wait > 0 and not privileged:
-            self._log(f"⏱️ @{user} en cooldown ({int(wait) + 1}s restantes)")
+            self._log(f"△ @{user} en cooldown ({int(wait) + 1}s restantes)")
             return
         if self.add_request(msg[len(cmd):].strip(), user, privileged):
             self._last_request[key] = now
@@ -254,11 +254,11 @@ class VideoShareManager(QObject):
         if not self.current:
             return
         if is_mod(badges):
-            self._log(f"⏭️ @{user} (mod) saltó {self.the}")
+            self._log(f"○ @{user} (mod) saltó {self.the}")
             self.play_next()
             return
         if self.settings.get("requester_can_skip", True) and user.lower() == self.current["user"].lower():
-            self._log(f"⏭️ @{user} saltó su pedido")
+            self._log(f"○ @{user} saltó su pedido")
             self.play_next()
             return
         needed = int(self.settings.get("skip_votes", 0))
@@ -267,10 +267,10 @@ class VideoShareManager(QObject):
         self._skip_votes.add((platform, user.lower()))
         count = len(self._skip_votes)
         if count >= needed:
-            self._log(f"⏭️ El chat saltó {self.the} ({count}/{needed} votos)")
+            self._log(f"○ El chat saltó {self.the} ({count}/{needed} votos)")
             self.play_next()
         else:
-            self._log(f"🗳️ @{user} votó saltar ({count}/{needed})")
+            self._log(f"○ @{user} votó saltar ({count}/{needed})")
 
     def add_request(self, text, user, privileged=False):
         """Lo que viene después del comando: un link o, si se permite buscar, el nombre."""
@@ -281,7 +281,7 @@ class VideoShareManager(QObject):
                 or not self.settings.get("search", False):
             return self.add_url(first, user, privileged)
         if not self.settings.get("youtube", True):
-            self._log(f"🚫 youtube está desactivado (pedido de @{user})")
+            self._log(f"× youtube está desactivado (pedido de @{user})")
             return False
         self._search(text[:120], user, privileged)
         return True
@@ -304,7 +304,7 @@ class VideoShareManager(QObject):
         cap = int(self.settings.get("max_length", 0)) * 60 if rule.get("mode", "full") == "full" else 0
         found = pick_result(results, cap)
         if not found:
-            self._log(f"❓ No se encontró nada para «{query}» (@{user})")
+            self._log(f"△ No se encontró nada para «{query}» (@{user})")
             return
         self._request("youtube", found["id"], user, privileged, f"https://youtu.be/{found['id']}")
 
@@ -319,7 +319,7 @@ class VideoShareManager(QObject):
         elif TT_SHORT_RE.search(url):
             self._resolve_tiktok_short(url, user, privileged)
         else:
-            self._log(f"❓ Link no reconocido de @{user}: {url}")
+            self._log(f"△ Link no reconocido de @{user}: {url}")
             return False
         return True
 
@@ -338,7 +338,7 @@ class VideoShareManager(QObject):
             if match:
                 self._request("tiktok", match.group(1), user, privileged, final_url)
             else:
-                self._log(f"❓ No se pudo resolver el link corto de TikTok de @{user}")
+                self._log(f"△ No se pudo resolver el link corto de TikTok de @{user}")
             reply.deleteLater()
 
         reply.finished.connect(done)
@@ -347,11 +347,11 @@ class VideoShareManager(QObject):
     def _request(self, vtype, vid, user, privileged, url):
         cfg = self.settings
         if not cfg.get(vtype, True):
-            self._log(f"🚫 {vtype} está desactivado (pedido de @{user})")
+            self._log(f"× {vtype} está desactivado (pedido de @{user})")
             return
         if (any(v["id"] == vid for v in self.queue) or (self.current and self.current["id"] == vid)
                 or (vtype, vid) in self._pending):
-            self._log(f"🔁 {self.that} ya está en la cola (@{user})")
+            self._log(f"△ {self.that} ya está en la cola (@{user})")
             return
         if not privileged and not self._has_room(user):
             return
@@ -365,10 +365,10 @@ class VideoShareManager(QObject):
         cfg = self.settings
         per_user = sum(1 for v in self.queue if v["user"].lower() == user.lower())
         if per_user >= int(cfg["max_per_user"]):
-            self._log(f"📛 @{user} ya tiene {per_user} en la cola")
+            self._log(f"× @{user} ya tiene {per_user} en la cola")
             return False
         if len(self.queue) >= int(cfg["max_queue"]):
-            self._log(f"📛 Cola llena, descartado pedido de @{user}")
+            self._log(f"× Cola llena, descartado pedido de @{user}")
             return False
         return True
 
@@ -423,7 +423,7 @@ class VideoShareManager(QObject):
         video["kind"] = classify(video)
         reason = self.reject_reason(video, meta)
         if reason:
-            self._log(f"🚫 Rechazado pedido de @{video['user']}: {reason}")
+            self._log(f"× Rechazado pedido de @{video['user']}: {reason}")
             return
         # Mientras se buscaban los datos pudo llenarse la cola
         if not video["privileged"] and not self._has_room(video["user"]):
@@ -431,10 +431,10 @@ class VideoShareManager(QObject):
         video["limit"] = play_limit(self.settings, video)
         self.queue.append(video)
         name = video["title"] or f"{video['type']} {video['id']}"
-        self._log(f"➕ @{video['user']} pidió «{name}» ({KINDS[video['kind']].lower()}, "
+        self._log(f"＋ @{video['user']} pidió «{name}» ({KINDS[video['kind']].lower()}, "
                   f"{format_duration(video['duration'])})")
         if not meta:
-            self._log("⚠️ No se pudieron obtener los datos; se reproduce igual")
+            self._log("△ No se pudieron obtener los datos; se reproduce igual")
         self._emit_queue()
         if self.settings["autoplay"] and self.current is None and not self._next_timer.isActive():
             self.play_next()
@@ -474,7 +474,7 @@ class VideoShareManager(QObject):
             self.stop()
             return
         if not self.sio.connected:
-            self._log("⚠️ El servidor no está conectado, no se puede reproducir")
+            self._log("△ El servidor no está conectado, no se puede reproducir")
             return
         video = self.queue.pop(0)
         self._play_id += 1
@@ -486,7 +486,7 @@ class VideoShareManager(QObject):
         self.sio.emit("videoshare_play", self._payload(self.current))
         self.now_playing.emit(self._describe(self.current))
         detail = f" — se corta a los {video['limit']}s" if video["limit"] else ""
-        self._log(f"▶️ Reproduciendo pedido de @{video['user']}{detail}")
+        self._log(f"○ Reproduciendo pedido de @{video['user']}{detail}")
         self._emit_queue()
 
     def _payload(self, v):
@@ -555,9 +555,9 @@ class VideoShareManager(QObject):
                 or (data or {}).get("playId") != self.current["playId"]:
             return
         if (data or {}).get("reason") == "limit":
-            self._log(f"✂️ Cortado a los {self.current.get('limit')}s")
+            self._log(f"○ Cortado a los {self.current.get('limit')}s")
         elif (data or {}).get("reason") == "error":
-            self._log("⚠️ El reproductor no pudo reproducirlo, se pasa al siguiente")
+            self._log("△ El reproductor no pudo reproducirlo, se pasa al siguiente")
         self.current = None
         self._set_paused(False)
         self.now_playing.emit("")

@@ -239,6 +239,14 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   ajuste a mano. Los follows repetidos (dejar de seguir y volver) no suman. Teclas del Deck: pausar/reanudar
   y +5 min. En TikTok los regalos no cuentan como subs regaladas.
 
+- Seguridad para publicar (20/10/2026, auditoría C-03/04/05/08/09/15): las claves (contraseña de OBS en
+  hub_settings.json; kick.json, youtube.json y alert_sources.json en %APPDATA%) se guardan cifradas con DPAPI
+  (`app/secret_store.py`; los archivos viejos en claro se leen y se cifran al guardar). La copia de seguridad
+  ya no lleva la contraseña de OBS y al importar se conserva la de la PC. `tools/empaquetar.py` arma el zip
+  por lista blanca. `POST /api/config` solo acepta los datos de conexión como textos cortos
+  (`backend/config_schema.js`). Kick Plays compara también el ejecutable de la ventana y nunca manda teclas
+  a un navegador. Los registros llevan marcas ○ △ × ＋ ※ en vez de emojis (test que lo controla).
+
 ## 🐛 Pendiente / ideas
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.
 - Puntos: un ranking de puntos en el overlay de Votaciones y metas y apuestas con puntos en las predicciones.

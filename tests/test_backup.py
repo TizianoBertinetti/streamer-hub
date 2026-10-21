@@ -68,3 +68,19 @@ def test_rejects_foreign_or_dangerous_zips(tmp_path):
 
     with pytest.raises(ValueError):
         read_backup(str(tmp_path / "no_existe.zip"))
+
+
+def test_obs_password_never_goes_in_the_zip_and_survives_import(tmp_path):
+    src, dst = tmp_path / "pc1", tmp_path / "pc2"
+    make_app(src, {"obs_password": "secreta", "tts": {"enabled": True}}, {})
+    zpath = str(tmp_path / "copia.zip")
+    export_backup(zpath, str(src))                                    # desde el disco
+    export_backup(str(tmp_path / "mem.zip"), str(src), settings={"obs_password": "secreta", "x": 1})
+    for path in (zpath, str(tmp_path / "mem.zip")):
+        with zipfile.ZipFile(path) as zf:
+            assert b"secreta" not in zf.read("hub_settings.json")
+
+    make_app(dst, {"obs_password": "la-de-esta-pc"}, {})
+    import_backup(zpath, str(dst))
+    data = json.loads((dst / "hub_settings.json").read_text(encoding="utf-8"))
+    assert data == {"obs_password": "la-de-esta-pc", "tts": {"enabled": True}}

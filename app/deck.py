@@ -705,12 +705,12 @@ class PanicManager:
             }
             # Silenciar todo
             apply_states({"tts": False, "alerts": False, "videoshare": False})
-            return True, "🔇 Silenciar Todo ACTIVADO (TTS, Alertas y VideoShare apagados)", True
+            return True, "○ Silenciar Todo ACTIVADO (TTS, Alertas y VideoShare apagados)", True
         else:
             to_restore = copy.deepcopy(self._saved_state)
             self._saved_state = None
             apply_states(to_restore)
-            return True, "🔊 Silenciar Todo DESACTIVADO (Estados restaurados)", False
+            return True, "○ Silenciar Todo DESACTIVADO (Estados restaurados)", False
 
 
 # ============================================================================

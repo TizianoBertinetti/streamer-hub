@@ -233,7 +233,7 @@ class TtsEngine(QObject):
             worker.voices_listed.connect(self._on_voices_listed)
             worker.ready.connect(self._pump)
             worker.finished_job.connect(self._on_job_finished)
-            worker.crashed.connect(lambda msg: self._log(f"⚠️ {msg}"))
+            worker.crashed.connect(lambda msg: self._log(f"△ {msg}"))
             self.workers[arch] = worker
         # Las voces neuronales (Piper) son un worker más: el resto del motor no las distingue
         neural = NeuralWorker(self)
@@ -314,7 +314,7 @@ class TtsEngine(QObject):
 
         # 1. Lista negra de usuarios
         if self.is_user_blocked(username):
-            self._log(f"🚫 Ignorado mensaje de @{username} (usuario bloqueado)")
+            self._log(f"× Ignorado mensaje de @{username} (usuario bloqueado)")
             return
 
         # 2. Canjes de puntos de Kick con el título configurado
@@ -343,7 +343,7 @@ class TtsEngine(QObject):
 
         # 6. Permisos por rol
         if not has_permission(cfg.get("permission", "all"), badges):
-            self._log(f"🚫 @{username} no tiene permiso para usar el TTS")
+            self._log(f"× @{username} no tiene permiso para usar el TTS")
             return
 
         # 7. Cooldown (privilegiados saltean)
@@ -353,7 +353,7 @@ class TtsEngine(QObject):
         cooldown_time = int(cfg.get("cooldown", 0))
         wait = cooldown_time - (now - self._last_use.get(key, -1e9))
         if wait > 0 and not privileged:
-            self._log(f"⏱️ @{username} en cooldown ({int(wait)}s restantes)")
+            self._log(f"△ @{username} en cooldown ({int(wait)}s restantes)")
             return
         if self._enqueue(username, platform, text, voice):
             self._last_use[key] = now
@@ -381,21 +381,21 @@ class TtsEngine(QObject):
             return False
 
         if not is_mod(badges):
-            self._log(f"🚫 @{username} intentó usar comando de moderación sin permisos")
+            self._log(f"× @{username} intentó usar comando de moderación sin permisos")
             return True
 
         if matched_action == "skip":
             self.skip()
-            self._log(f"⏭️ @{username} omitió el mensaje actual vía chat")
+            self._log(f"○ @{username} omitió el mensaje actual vía chat")
         elif matched_action == "clear":
             self.clear()
-            self._log(f"🧹 @{username} vació la cola vía chat")
+            self._log(f"○ @{username} vació la cola vía chat")
         elif matched_action == "pause":
             self.set_paused(True)
-            self._log(f"⏸️ @{username} pausó el TTS vía chat")
+            self._log(f"○ @{username} pausó el TTS vía chat")
         elif matched_action == "resume":
             self.set_paused(False)
-            self._log(f"▶️ @{username} reanudó el TTS vía chat")
+            self._log(f"○ @{username} reanudó el TTS vía chat")
 
         return True
 
@@ -405,7 +405,7 @@ class TtsEngine(QObject):
             return False
 
         if not has_permission(self.settings.get("permission", "all"), badges):
-            self._log(f"🚫 @{username} no tiene permiso para usar el TTS")
+            self._log(f"× @{username} no tiene permiso para usar el TTS")
             return True
 
         enabled_voices = [
@@ -419,10 +419,10 @@ class TtsEngine(QObject):
         # "!voz" sin argumentos -> listar voces con número
         if not arg:
             if not enabled_voices:
-                self._log(f"🗣️ @{username}: no hay voces habilitadas")
+                self._log(f"○ @{username}: no hay voces habilitadas")
             else:
                 lista = ", ".join(f"{i+1}. {short_voice_name(n)}" for i, n in enumerate(enabled_voices))
-                self._log(f"🗣️ @{username} voces disponibles: {lista}")
+                self._log(f"○ @{username} voces disponibles: {lista}")
             return True
 
         # "!voz reset" -> restablecer preferencia
@@ -432,9 +432,9 @@ class TtsEngine(QObject):
             if key in user_voices:
                 del user_voices[key]
                 self.settings_updated.emit()
-                self._log(f"🔄 @{username} restableció su voz a la predeterminada")
+                self._log(f"○ @{username} restableció su voz a la predeterminada")
             else:
-                self._log(f"ℹ️ @{username} no tenía voz preferida configurada")
+                self._log(f"※ @{username} no tenía voz preferida configurada")
             return True
 
         # "!voz <n|nombre parcial>"
@@ -459,9 +459,9 @@ class TtsEngine(QObject):
             key = f"{platform.lower()}:{username.lower()}"
             self.settings.setdefault("user_voices", {})[key] = selected
             self.settings_updated.emit()
-            self._log(f"🎤 @{username} fijó su voz preferida a {short_voice_name(selected)}")
+            self._log(f"○ @{username} fijó su voz preferida a {short_voice_name(selected)}")
         else:
-            self._log(f"⚠️ @{username}: voz '{arg}' no encontrada o deshabilitada")
+            self._log(f"△ @{username}: voz '{arg}' no encontrada o deshabilitada")
 
         return True
 
@@ -514,10 +514,10 @@ class TtsEngine(QObject):
     def _enqueue(self, username, platform, text, voice, source="chat"):
         text, reason = self.clean_text(text)
         if text is None:
-            self._log(f"🧹 Filtrado mensaje de @{username} ({reason})")
+            self._log(f"○ Filtrado mensaje de @{username} ({reason})")
             return False
         if len(self.queue) >= int(self.settings.get("max_queue", 20)):
-            self._log(f"📛 Cola llena, descartado mensaje de @{username}")
+            self._log(f"× Cola llena, descartado mensaje de @{username}")
             return False
 
         # Límite por usuario en cola
@@ -525,14 +525,14 @@ class TtsEngine(QObject):
         if max_user > 0 and username:
             user_count = sum(1 for item in self.queue if (item.get("user") or "").lower() == username.lower())
             if user_count >= max_user:
-                self._log(f"📛 Límite de mensajes en cola alcanzado para @{username} ({user_count}/{max_user})")
+                self._log(f"× Límite de mensajes en cola alcanzado para @{username} ({user_count}/{max_user})")
                 return False
 
         if voice not in self.voices:
             voice = self.settings.get("default_voice", "")
         self.queue.append({"user": username, "platform": platform, "text": text,
                            "voice": voice, "source": source})
-        self._log(f"➕ @{username} ({source}, {short_voice_name(voice)}): {text}")
+        self._log(f"＋ @{username} ({source}, {short_voice_name(voice)}): {text}")
         self._emit_queue()
         self._pump()
         return True
@@ -589,7 +589,7 @@ class TtsEngine(QObject):
     def remove(self, index):
         if 0 <= index < len(self.queue):
             item = self.queue.pop(index)
-            self._log(f"🗑️ Eliminado de la cola: @{item['user']}")
+            self._log(f"○ Eliminado de la cola: @{item['user']}")
             self._emit_queue()
 
     def clear(self):
@@ -598,7 +598,7 @@ class TtsEngine(QObject):
 
     def set_paused(self, paused):
         self.paused = paused
-        self._log("⏸️ TTS en pausa" if paused else "▶️ TTS reanudado")
+        self._log("○ TTS en pausa" if paused else "○ TTS reanudado")
         self._pump()
 
     def _pump(self):
@@ -627,11 +627,11 @@ class TtsEngine(QObject):
         self.now_playing.emit("")
         if item:
             if ok:
-                self._log(f"🔊 Leído: @{item['user'] or 'prueba'}")
+                self._log(f"○ Leído: @{item['user'] or 'prueba'}")
             elif error == "omitido":
-                self._log(f"⏭️ Omitido: @{item['user'] or 'prueba'}")
+                self._log(f"○ Omitido: @{item['user'] or 'prueba'}")
             else:
-                self._log(f"❌ Error leyendo mensaje de @{item['user'] or 'prueba'}: {error}")
+                self._log(f"× Error leyendo mensaje de @{item['user'] or 'prueba'}: {error}")
         self._pump()
 
     def _describe(self, item):
