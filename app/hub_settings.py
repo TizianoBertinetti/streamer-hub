@@ -414,6 +414,9 @@ DEFAULTS = {
         "max_sentences": 2,
         "max_chars": 300,          # se corta la respuesta si la IA se va de largo
         "history": 8,              # intercambios que recuerda cada personaje
+        "moderation": True,        # Gemini con filtros estrictos / OpenAI con su API de moderación
+        "max_per_hour": 60,        # tope de pedidos a la IA por hora (0 = sin tope): cuida la factura
+        "banned_words": [],        # además de las del Texto a voz; se detectan aunque vengan disfrazadas
         "streamer_name": "",       # vacío = el perfil de Kick
         "rules": ("- Nunca digas insultos discriminatorios, contenido sexual ni nada que pueda hacer "
                   "que suspendan el canal.\n"
@@ -432,7 +435,7 @@ DEFAULTS = {
             "listen": False,       # escucha el chat: cada tanto comenta lo que se escribió en ese rato
             "listen_seconds": 30,
             "alerts": False,       # comenta subs, regalos, donaciones y raids
-            "permission": "all",   # all / subs / mods
+            "permission": "subs",  # all / subs / mods (subs incluye VIPs y mods): lo que dicen sale al aire
             "cooldown": 30,        # segundos entre mensajes de un mismo usuario
             "max_queue": 4,
             "max_wait": 60,        # descarta lo que espera más que esto
