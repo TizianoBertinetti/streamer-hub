@@ -3,9 +3,8 @@ import re
 
 import pytest
 from PySide6.QtWidgets import QApplication
-
-from uplifto_ui.theme import _state_key
 from ui_theme import PALETTES, STATES, build_stylesheet, theme
+from uplifto_ui.theme import _state_key
 
 app = QApplication.instance() or QApplication([])
 
