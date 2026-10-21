@@ -694,6 +694,18 @@ class AiCharUI(QObject):
         char.setdefault("images", {})[key] = value
         self.png_fields[key].setText(value)
         self._save(resend=True)
+        self._warn_opaque(path)
+
+    def _warn_opaque(self, path):
+        if not aichar.has_transparency(path):
+            QMessageBox.information(
+                self.hub, "Imagen sin fondo transparente",
+                "Esta imagen no tiene partes transparentes, así que en OBS se va a ver con su fondo "
+                "(un recuadro blanco o del color que traiga).
+
+Usá un PNG con fondo transparente. Si "
+                "lo bajaste de internet, muchas veces el «fondo a cuadritos» está pintado: pasalo por un "
+                "quitafondos (remove.bg, Photoshop, etc.) y volvé a cargarlo.")
 
     def _clear_image(self, key):
         char = self._char()
@@ -724,6 +736,7 @@ class AiCharUI(QObject):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self.hub, "Imagen", str(e))
             return
+        self._warn_opaque(path)
         exps = char.setdefault("expressions", [])
         found = next((e for e in exps if e.get("name") == name), None)
         if found:
@@ -749,6 +762,7 @@ class AiCharUI(QObject):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self.hub, "Imagen", str(e))
             return
+        self._warn_opaque(path)
         self._fill_expressions()
         self._save(resend=True)
 

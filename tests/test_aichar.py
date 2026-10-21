@@ -484,3 +484,18 @@ def test_voice_kind_and_mp3_length(tmp_path):
     mp3.write_bytes(b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xf3\x64\xc4" + b"\0" * 11996)
     assert abs(aichar.mp3_seconds(str(mp3)) - 2.0) < 0.01
     assert aichar.audio_seconds(str(tmp_path / "nada.mp3")) == 0.0
+
+
+def test_has_transparency_spots_jpgs_and_painted_backgrounds(tmp_path):
+    from PySide6.QtGui import QColor, QImage
+    clear = QImage(32, 32, QImage.Format_ARGB32)
+    clear.fill(QColor(0, 0, 0, 0))
+    clear.setPixelColor(16, 16, QColor("red"))
+    clear.save(str(tmp_path / "ok.png"))
+    painted = QImage(32, 32, QImage.Format_ARGB32)
+    painted.fill(QColor("white"))                     # PNG con alfa pero el fondo pintado
+    painted.save(str(tmp_path / "pintado.png"))
+    painted.save(str(tmp_path / "foto.jpg"))
+    assert aichar.has_transparency(str(tmp_path / "ok.png"))
+    assert not aichar.has_transparency(str(tmp_path / "pintado.png"))
+    assert not aichar.has_transparency(str(tmp_path / "foto.jpg"))

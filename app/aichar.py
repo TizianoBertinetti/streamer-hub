@@ -206,6 +206,18 @@ def copy_image(char_id: str, src: str, prefix: str, root: str = CHARS_DIR) -> st
     return f"chars/{safe_name(char_id)}/{name}"
 
 
+def has_transparency(path: str) -> bool:
+    """Si la imagen tiene partes transparentes (un JPG o un PNG con el fondo pintado se ve con un recuadro)."""
+    from PySide6.QtGui import QImage
+    img = QImage(path)
+    if img.isNull() or not img.hasAlphaChannel():
+        return False
+    img = img.convertToFormat(QImage.Format_ARGB32)
+    step = max(1, min(img.width(), img.height()) // 64)
+    return any(img.pixelColor(x, y).alpha() < 250
+               for y in range(0, img.height(), step) for x in range(0, img.width(), step))
+
+
 def live2d_expressions(model_json: str) -> list[str]:
     try:
         with open(model_json, encoding="utf-8-sig") as f:
