@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QProcess, Signal, Slot
 from PySide6.QtWidgets import QComboBox, QProgressBar
 
 import tts_neural as neural
+from hub_paths import PIP_USER
 import ui_kit as ui
 
 
@@ -85,7 +86,7 @@ class NeuralVoicesUI(QObject):
         proc = QProcess(self)
         self._pip = proc
         proc.setProgram(sys.executable.replace("pythonw.exe", "python.exe"))
-        proc.setArguments(["-m", "pip", "install", "--user", "piper-tts"])
+        proc.setArguments(["-m", "pip", "install", *PIP_USER, "piper-tts"])
 
         def done(code, _status):
             self.btn_install.setEnabled(True)

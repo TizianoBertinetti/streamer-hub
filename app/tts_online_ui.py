@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, QProcess
 from PySide6.QtWidgets import QComboBox
 
 import tts_online as online
+from hub_paths import PIP_USER
 import ui_kit as ui
 
 SAMPLE = "Hola chat, así suena esta voz."
@@ -78,7 +79,7 @@ class OnlineVoicesUI(QObject):
         proc = QProcess(self)
         self._pip = proc
         proc.setProgram(sys.executable.replace("pythonw.exe", "python.exe"))
-        proc.setArguments(["-m", "pip", "install", "--user", "--upgrade", "edge-tts"])
+        proc.setArguments(["-m", "pip", "install", *PIP_USER, "--upgrade", "edge-tts"])
 
         def done(code, _status):
             self.btn_install.setEnabled(True)
