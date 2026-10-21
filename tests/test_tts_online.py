@@ -70,3 +70,32 @@ def test_streamlabs_error_says_why(tmp_path):
         assert "Voice not found" in str(e)
     else:
         raise AssertionError("tenía que fallar")
+
+
+def test_stuck_tts_job_is_skipped_so_the_queue_keeps_going(monkeypatch):
+    """Si una voz se traba (SAPI colgado, red que no contesta), el mensaje se omite y sigue la cola."""
+    import copy
+    import time as _time
+
+    from PySide6.QtCore import QCoreApplication
+    QCoreApplication.instance() or QCoreApplication([])
+    from hub_settings import DEFAULTS
+    from tts import TtsEngine
+
+    engine = TtsEngine(copy.deepcopy(DEFAULTS["tts"]))
+    engine.voices = {"Voz": "64"}
+    worker = engine.workers["64"]
+    skipped = []
+    monkeypatch.setattr(worker, "skip", lambda: skipped.append(1))
+    engine.current = {"user": "ana", "platform": "kick", "text": "hola", "spoken": "ana dice: hola",
+                      "voice": "Voz", "source": "chat"}
+    worker.busy = True
+    engine._started = _time.monotonic()
+    engine._check_stuck()
+    assert skipped == []                                   # recién empezó
+    engine._started -= engine.job_limit("ana dice: hola") + 1
+    engine._check_stuck()
+    assert skipped == [1]                                  # trabado: se reinicia el worker
+    worker.busy = False                                    # y si el worker ni siquiera está ocupado...
+    engine._check_stuck()
+    assert engine.current is None                          # ...se suelta igual

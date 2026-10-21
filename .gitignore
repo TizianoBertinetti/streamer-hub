@@ -37,6 +37,10 @@ emotes_cache.json.tmp
 # Sonidos e imágenes propios de las alertas (los copia la app)
 backend/public_alerts/custom/
 
+# Personajes IA: imágenes y modelos copiados por la app, y las voces generadas
+backend/public_aichar/chars/
+backend/public_aichar/speech/
+
 # Estado del Extensible (contador y follows que ya sumaron)
 subathon.json
 subathon.json.tmp

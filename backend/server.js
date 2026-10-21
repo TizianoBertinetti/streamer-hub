@@ -244,6 +244,8 @@ let chaosState = null;
 let communityState = null;
 // Último estado del Extensible (contador del subathon)
 let subathonState = null;
+// Personajes en escena de Personajes IA (imágenes, modelo Live2D, posición)
+let aicharState = null;
 
 const safeUrl = (u) => (typeof u === 'string' && /^(https:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/.test(u)) ? u : '';
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
@@ -794,6 +796,7 @@ function onSocketConnection(socket) {
     if (chaosState) socket.emit('chaos_state', chaosState);
     if (communityState) socket.emit('community_state', communityState);
     if (subathonState) socket.emit('subathon_state', subathonState);
+    if (aicharState) socket.emit('aichar_state', aicharState);
 
     // Alertas: la app manda los ajustes nuevos y el overlay los aplica en caliente
     socket.on('update_alerts_config', (newConfig) => {
@@ -915,6 +918,46 @@ function onSocketConnection(socket) {
         casinoState = data;
         io.emit('casino_state', data);
     });
+
+    // Personajes IA: la app decide quién habla; el overlay reproduce la voz y avisa cuando termina
+    const aicharAsset = (v) => {
+        const p = clip(v, 300);
+        return /^chars\/[\w\-. /]+$/.test(p) && !p.includes('..') ? p : '';
+    };
+    socket.on('aichar_state', (data) => {
+        if (!data || typeof data !== 'object' || !Array.isArray(data.characters)) return;
+        aicharState = {
+            subtitles: data.subtitles !== false,
+            only_talking: data.only_talking !== false,
+            characters: data.characters.slice(0, 12).map(c => ({
+                id: clip(c.id, 40), name: clip(c.name, 60),
+                kind: c.kind === 'live2d' ? 'live2d' : 'png',
+                idle: aicharAsset(c.idle), talk: aicharAsset(c.talk), model: aicharAsset(c.model),
+                mouth: /^[\w]{1,60}$/.test(c.mouth || '') ? c.mouth : 'ParamMouthOpenY',
+                expressions: (Array.isArray(c.expressions) ? c.expressions : []).slice(0, 30).map(e => ({
+                    name: clip(e && e.name, 40), idle: aicharAsset(e && e.idle), talk: aicharAsset(e && e.talk)
+                })),
+                position: ['left', 'center', 'right'].includes(c.position) ? c.position : 'right',
+                height: Math.min(1080, Math.max(120, Math.floor(Number(c.height) || 480))),
+                mirror: !!c.mirror, bounce: Math.min(300, Math.max(0, Math.floor(Number(c.bounce) || 0)))
+            }))
+        };
+        io.emit('aichar_state', aicharState);
+    });
+    socket.on('aichar_think', (data) => io.emit('aichar_think', { char: clip(data && data.char, 40) }));
+    socket.on('aichar_say', (data) => {
+        if (!data || typeof data !== 'object') return;
+        const audio = typeof data.audio === 'string' && /^speech\/[\w-]+\.(wav|mp3)$/.test(data.audio) ? data.audio : '';
+        io.emit('aichar_say', {
+            id: Math.floor(Number(data.id) || 0), char: clip(data.char, 40), text: clip(data.text, 1200),
+            expression: clip(data.expression, 40), audio,
+            duration: Math.min(120, Math.max(0, Number(data.duration) || 0)),
+            volume: Math.min(1, Math.max(0, Number(data.volume ?? 1) || 0)),
+            speed: Math.min(2, Math.max(0.5, Number(data.speed) || 1)), muted: !!data.muted
+        });
+    });
+    socket.on('aichar_stop', () => io.emit('aichar_stop'));
+    socket.on('aichar_done', (data) => io.emit('aichar_done', { id: Math.floor(Number(data && data.id) || 0) }));
 
     // Ahora suena: la app manda el tema y si se muestra; se guarda para los que entran después
     socket.on('nowplaying_state', (data) => {

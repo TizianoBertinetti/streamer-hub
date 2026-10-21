@@ -103,6 +103,7 @@ class SocketSignals(QObject):
     socket_state = Signal(bool)
     video_ended = Signal(dict)
     alert_received = Signal(dict)
+    aichar_done = Signal(dict)
 
 sio_signals = SocketSignals()
 sio = socketio.Client(reconnection_delay=1, reconnection_delay_max=5)
@@ -130,6 +131,10 @@ def on_videoshare_ended(data):
 @sio.on('stream_event')
 def on_stream_event(data):
     sio_signals.alert_received.emit(data or {})
+
+@sio.on('aichar_done')
+def on_aichar_done(data):
+    sio_signals.aichar_done.emit(data or {})
 
 
 class KickFetchThread(QThread):
