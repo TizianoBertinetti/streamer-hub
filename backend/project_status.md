@@ -100,7 +100,8 @@ Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de 
     `backend/public_aichar/speech/*.wav` con un worker SAPI propio (`tts_worker.ps1` con `file`) y la
     reproduce el overlay, que mueve la boca con el volumen y avisa `aichar_done`. Imágenes y modelos
     Live2D copiados a `backend/public_aichar/chars/<id>/` (no versionado; entra en la copia de seguridad).
-  - `aichar_llm.py` — Gemini (`generateContent`) u OpenAI (`chat/completions`, o un servicio compatible)
+  - `aichar_llm.py` — Gemini 3 (`generateContent`; 3.8 Flash, 3.5 Flash-Lite o 3.1 Pro, con `thinkingLevel: low`;
+    un modelo 2.x viejo de los ajustes pasa solo a 3.8 Flash) u OpenAI (`chat/completions`, o un servicio compatible)
     con urllib. Las claves van en `hub_settings.json` → `aichar`, cifradas con DPAPI (`SECRET_KEYS`), y
     no entran en la copia de seguridad.
   - `aichar_mic.py` — micrófono con QtMultimedia a 16 kHz y faster-whisper (el mismo modelo que el

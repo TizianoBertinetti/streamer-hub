@@ -406,11 +406,11 @@ DEFAULTS = {
         "enabled": True,
         "provider": "gemini",      # gemini / openai
         "gemini_key": "",          # las claves se guardan cifradas (SECRET_KEYS)
-        "gemini_model": "gemini-2.5-flash",
+        "gemini_model": "gemini-3.8-flash",
         "openai_key": "",
         "openai_model": "gpt-4.1-mini",
         "openai_base": "",         # vacío = api.openai.com (sirve para servicios compatibles)
-        "temperature": 0.9,
+        "temperature": 1.0,        # Google recomienda 1.0 para Gemini 3
         "max_sentences": 2,
         "max_chars": 300,          # se corta la respuesta si la IA se va de largo
         "history": 8,              # intercambios que recuerda cada personaje

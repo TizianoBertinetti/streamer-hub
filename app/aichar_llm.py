@@ -10,12 +10,14 @@ import urllib.error
 import urllib.request
 
 PROVIDERS = (("gemini", "Gemini"), ("openai", "OpenAI"))
-GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro")
+# Los que acepta Google AI Studio (los 2.x ya no se pueden usar con claves nuevas)
+GEMINI_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview")
 OPENAI_MODELS = ("gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-5-mini")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 OPENAI_URL = "https://api.openai.com/v1"
 TIMEOUT = 40
 MAX_TOKENS = 400
+GEMINI_MAX_TOKENS = 2048  # en Gemini el razonamiento también cuenta para el tope
 
 
 class LlmError(Exception):
@@ -32,13 +34,22 @@ def build_gemini(system: str, messages: list[dict], model: str, temperature: flo
     """(url, cuerpo) de generateContent. messages: [{"role": "user"|"assistant", "text"}]."""
     contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["text"]}]}
                 for m in messages]
-    config = {"temperature": float(temperature), "maxOutputTokens": MAX_TOKENS}
-    if "flash" in model and "2.5" in model:
-        # Sin "pensar": responde en la mitad de tiempo y el tope de tokens no se va en el razonamiento
-        config["thinkingConfig"] = {"thinkingBudget": 0}
+    config = {"temperature": float(temperature), "maxOutputTokens": GEMINI_MAX_TOKENS}
+    if model.startswith("gemini-3"):
+        # Que piense poco: contesta antes (Gemini 3 piensa a fondo si no se le dice; "minimal" no lo
+        # aceptan todos los modelos)
+        config["thinkingConfig"] = {"thinkingLevel": "low"}
     body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
             "generationConfig": config}
     return GEMINI_URL.format(model=model), body
+
+
+def gemini_model(cfg: dict) -> str:
+    """El modelo elegido, o el primero de la lista si quedó uno viejo (2.x) de una versión anterior."""
+    model = (cfg.get("gemini_model") or "").strip()
+    if not model or model.startswith(("gemini-1", "gemini-2")):
+        return GEMINI_MODELS[0]
+    return model
 
 
 def parse_gemini(data: dict) -> str:
@@ -106,7 +117,7 @@ def _post(url: str, body: dict, headers: dict) -> dict:
 def complete(cfg: dict, system: str, messages: list[dict]) -> str:
     """Texto de la respuesta según los ajustes (sección "aichar"). Lanza LlmError."""
     provider = cfg.get("provider", "gemini")
-    temperature = cfg.get("temperature", 0.9)
+    temperature = cfg.get("temperature", 1.0)
     if provider == "openai":
         key = (cfg.get("openai_key") or "").strip()
         if not key:
@@ -117,5 +128,5 @@ def complete(cfg: dict, system: str, messages: list[dict]) -> str:
     key = (cfg.get("gemini_key") or "").strip()
     if not key:
         raise LlmError("falta la clave de Gemini (IA y chat)")
-    url, body = build_gemini(system, messages, cfg.get("gemini_model") or GEMINI_MODELS[0], temperature)
+    url, body = build_gemini(system, messages, gemini_model(cfg), temperature)
     return parse_gemini(_post(url, body, {"x-goog-api-key": key}))
