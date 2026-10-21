@@ -23,7 +23,7 @@ INCLUDE = (
     "backend/tools.json", "backend/public",   # backend/public y backend/public_<herramienta>/
 )
 # Aun dentro de la lista blanca, nunca: estado del usuario y basura de ejecución
-SKIP_DIRS = {"__pycache__", "custom", "node_modules", "_archive", ".pytest_cache"}
+SKIP_DIRS = {"__pycache__", "custom", "chars", "speech", "node_modules", "_archive", ".pytest_cache"}
 SKIP_FILES = {"hub_settings.json", "emotes_cache.json", "points.json", "subathon.json", "chat_history.json",
               "config.json", "kick.json", "youtube.json", "alert_sources.json", ".server.pid"}
 SKIP_EXT = {".pyc", ".log", ".zip", ".rar", ".exe", ".tmp", ".hprof", ".bak"}

@@ -1,0 +1,296 @@
+"""Tests de los Personajes IA (aichar.py y aichar_llm.py): a quién va cada mensaje, la cola,
+la respuesta de la IA y lo que se le manda al overlay. Sin red ni voces: la IA es una función falsa."""
+import copy
+import json
+import random
+
+import pytest
+from PySide6.QtCore import QCoreApplication
+
+import aichar
+import aichar_llm
+from aichar import AiCharEngine
+from hub_settings import DEFAULTS
+
+
+class FakeAI:
+    def __init__(self, replies=None):
+        self.replies = list(replies or [])
+        self.calls = []
+
+    def __call__(self, cfg, system, messages):
+        self.calls.append((system, messages))
+        reply = self.replies.pop(0) if self.replies else "Respuesta."
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def make(replies=None, **chat):
+    cfg = copy.deepcopy(DEFAULTS["aichar"])
+    cfg["chat"].update(chat)
+    pato = cfg["characters"][0]
+    gato = aichar.new_character("Gato Nervioso")
+    gato.update({"id": "gato", "aliases": "gatito", "command": "!gato"})
+    cfg["characters"].append(gato)
+    clock = [1000.0]
+    events = []
+    ai = FakeAI(replies)
+    eng = AiCharEngine(cfg, None, lambda ev, data: events.append((ev, data)), clock=lambda: clock[0],
+                       rng=random.Random(3), complete=ai, threaded=False)
+    exchanges = []
+    eng.exchange.connect(exchanges.append)
+    return eng, clock, events, ai, exchanges, pato, gato
+
+
+def chat(eng, user, msg, badges=None, platform="kick"):
+    eng.handle_chat({"platform": platform, "username": user, "message": msg, "badges": badges or []})
+
+
+def said(events):
+    return [d for ev, d in events if ev == "aichar_say"]
+
+
+def finish(eng):
+    eng.on_overlay_done({"id": eng.current["id"]})
+    QCoreApplication.processEvents()
+
+
+# --- A quién va cada mensaje ---
+def test_route_by_command_general_command_and_name():
+    eng, *_ , pato, gato = make()
+    assert eng.route("!gato hola") == (gato, "hola")
+    assert eng.route("!ia qué onda") == (pato, "qué onda")        # el principal es el primero
+    eng.settings["main"] = "gato"
+    assert eng.route("!ia qué onda")[0] is gato
+    assert eng.route("che gatito, ¿todo bien?") == (gato, "che gatito, ¿todo bien?")
+    assert eng.route("el patote")[0] is None                     # palabra entera, no un pedazo
+    assert eng.route("!gato") == (None, None)                    # comando sin texto
+    gato["active"] = False
+    assert eng.route("!gato hola") == (None, None)               # fuera de escena no contesta
+
+
+def test_mentions_can_be_turned_off():
+    eng, *_ = make(mentions=False)
+    assert eng.route("pato decime algo") == (None, None)
+
+
+def test_chat_filters_bots_platforms_permissions_and_cooldown():
+    eng, clock, events, ai, *_ = make(cooldown=30)
+    chat(eng, "Nightbot", "!pato hola")
+    eng.settings["chat"]["platforms"]["tiktok"] = False
+    chat(eng, "ana", "!pato hola", platform="tiktok")
+    assert ai.calls == []
+
+    eng.settings["chat"]["permission"] = "mods"
+    chat(eng, "ana", "!pato hola")
+    assert ai.calls == []
+    chat(eng, "mod1", "!pato hola", badges=[{"type": "moderator"}])
+    assert len(ai.calls) == 1
+    finish(eng)
+
+    eng.settings["chat"]["permission"] = "all"
+    chat(eng, "ana", "!pato uno")
+    finish(eng)
+    chat(eng, "ana", "!pato dos")                                # en cooldown
+    assert len(ai.calls) == 2
+    clock[0] += 31
+    chat(eng, "ana", "!pato tres")
+    assert len(ai.calls) == 3
+
+
+# --- La respuesta ---
+def test_reply_is_cleaned_remembered_and_sent_to_overlay():
+    eng, clock, events, ai, exchanges, pato, _ = make(["[Feliz] *se ríe* ¡Hola, **Ana**! 😀 https://x.com"])
+    pato["expressions"] = [{"name": "feliz", "idle": "chars/pato/feliz.png", "talk": ""}]
+    chat(eng, "Ana", "!pato hola")
+    system, messages = ai.calls[0]
+    assert "Pato Sabio" in system and "[feliz]" in system
+    assert messages[-1] == {"role": "user", "text": "Ana (kick): hola"}
+    say = said(events)[0]
+    assert say["text"] == "¡Hola, Ana!"
+    assert say["expression"] == "feliz" and say["char"] == "pato" and say["audio"] == ""
+    assert ("aichar_think", {"char": "pato"}) in events
+    assert exchanges[-1]["kind"] == "out"
+    assert eng.phase == "speaking"
+    finish(eng)
+    assert eng.current is None and eng.phase == ""
+    # Se acuerda de la charla para la próxima
+    clock[0] += 31                           # pasado el cooldown
+    chat(eng, "Ana", "!pato y ahora?")
+    _, messages = ai.calls[1]
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+    assert messages[1]["text"].startswith("[feliz] ")
+
+
+def test_history_is_capped():
+    eng, *_ = make()
+    eng.settings["history"] = 1
+    for i in range(3):
+        eng.ask(eng.main(), "Streamer", f"msg {i}")
+        finish(eng)
+    assert len(eng.history["pato"]) == 2
+
+
+def test_ai_error_is_reported_and_queue_moves_on():
+    eng, clock, events, ai, exchanges, *_ = make([aichar_llm.LlmError("falta la clave"), "Bien."])
+    chat(eng, "ana", "!pato hola")
+    chat(eng, "beto", "!pato chau")
+    QCoreApplication.processEvents()
+    assert [e["kind"] for e in exchanges] == ["in", "error", "in", "out"]
+    assert ("aichar_stop", {}) in events
+    assert said(events)[0]["text"] == "Bien."
+
+
+def test_direct_says_text_without_ai():
+    eng, clock, events, ai, *_ = make()
+    eng.ask(eng.main(), "Prueba", "Probando, probando", direct=True)
+    assert ai.calls == [] and said(events)[0]["text"] == "Probando, probando"
+
+
+def test_stop_while_thinking_ignores_late_answer():
+    eng, clock, events, ai, *_ = make()
+    eng.threaded = True
+    eng.complete = lambda *a: "tarde"
+    eng.ask(eng.main(), "Streamer", "hola")
+    req_id = eng.current["id"]
+    eng.stop()
+    eng._on_llm_done(req_id, "tarde", "")
+    assert said(events) == [] and eng.current is None
+
+
+# --- La cola ---
+def test_mic_and_panel_go_before_chat_and_queue_limits():
+    eng, clock, events, ai, *_ = make(max_queue=2, max_wait=60)
+    chat(eng, "ana", "!pato uno")           # este se atiende ya
+    chat(eng, "beto", "!pato dos")
+    chat(eng, "caro", "!pato tres")
+    chat(eng, "dani", "!pato cuatro")       # cola llena
+    eng.handle_mic("che pato, escuchame")
+    assert [r["who"] for r in eng.queue] == ["Streamer", "beto", "caro"]
+    finish(eng)
+    assert eng.current["who"] == "Streamer"
+    clock[0] += 61                           # lo del chat ya es viejo
+    finish(eng)
+    assert eng.current is None and eng.queue == []
+
+
+def test_mic_goes_to_named_character_or_main():
+    eng, clock, events, ai, *_ = make()
+    eng.handle_mic("gatito, ¿qué opinás?")
+    assert eng.current["char"] == "gato"
+    finish(eng)
+    eng.handle_mic("qué día largo")
+    assert eng.current["char"] == "pato"
+    finish(eng)
+    assert eng.handle_mic("nadie me escucha", need_name=True) is False
+    assert ai.calls[0][1][-1]["text"] == "Streamer (micrófono): gatito, ¿qué opinás?"
+
+
+def test_alerts_only_when_enabled():
+    eng, clock, events, ai, *_ = make()
+    eng.handle_alert({"type": "raid", "username": "Amigo", "amount": 40, "platform": "kick"})
+    assert ai.calls == []
+    eng.settings["chat"]["alerts"] = True
+    eng.handle_alert({"type": "follow", "username": "Amigo"})
+    assert ai.calls == []
+    eng.handle_alert({"type": "raid", "username": "Amigo", "amount": 40, "platform": "kick"})
+    assert ai.calls[0][1][-1]["text"] == "[Evento] Amigo llegó con una raid de 40 personas en Kick"
+
+
+def test_random_mode_picks_a_recent_message():
+    eng, clock, events, ai, *_ = make(random=True, random_seconds=30)
+    chat(eng, "ana", "qué buen juego")
+    chat(eng, "beto", "!comando")            # los comandos no cuentan
+    eng.tick()
+    assert ai.calls == []                    # todavía no pasó el tiempo
+    clock[0] += 31
+    eng.tick()
+    assert ai.calls[0][1][-1]["text"] == "ana (kick): qué buen juego"
+
+
+def test_speaking_ends_on_its_own_if_overlay_never_answers():
+    eng, clock, events, *_ = make()
+    eng.ask(eng.main(), "Streamer", "hola")
+    assert eng.phase == "speaking"
+    clock[0] += said(events)[0]["duration"] + 4
+    eng.tick()
+    assert eng.current is None
+
+
+# --- Funciones sueltas ---
+def test_clean_reply_and_expressions():
+    assert aichar.split_expression("[ENOJADO] ¡No!", ["enojado"]) == ("enojado", "¡No!")
+    assert aichar.split_expression("[raro] Hola", ["enojado"]) == ("", "Hola")
+    assert aichar.split_expression("Hola", ["enojado"]) == ("", "Hola")
+    long = "Primera oración bastante larga. " * 10
+    out = aichar.clean_reply(long, 100)
+    assert len(out) <= 100 and out.endswith(".")
+    assert aichar.bleep("sos un tonto", ["tonto"]) == "sos un bip"
+
+
+def test_overlay_only_gets_copied_assets():
+    char = aichar.new_character("X")
+    char["images"] = {"idle": "chars/abc/idle.png", "talk": "C:/Users/yo/foto.png"}
+    char["live2d"]["model"] = "chars/abc/../../server.js"
+    char["kind"] = "live2d"
+    out = aichar.overlay_character(char)
+    assert out["idle"] == "chars/abc/idle.png" and out["talk"] == "" and out["model"] == ""
+    assert out["kind"] == "png"              # sin modelo válido, se muestra como PNG
+
+
+def test_copy_image_and_live2d(tmp_path):
+    src = tmp_path / "Mi foto ñ.png"
+    src.write_bytes(b"PNG")
+    path = aichar.copy_image("abc", str(src), "idle", root=str(tmp_path / "chars"))
+    assert aichar.asset(path) == path
+    with pytest.raises(ValueError):
+        aichar.copy_image("abc", str(tmp_path / "x.exe"), "idle", root=str(tmp_path / "chars"))
+
+    model = tmp_path / "modelo"
+    model.mkdir()
+    (model / "Hiyori.model3.json").write_text(json.dumps(
+        {"FileReferences": {"Moc": "h.moc3", "Expressions": [{"Name": "Smile", "File": "s.exp3.json"}]}}))
+    (model / "h.moc3").write_bytes(b"MOC")
+    out, exps = aichar.copy_live2d("abc", str(model / "Hiyori.model3.json"), root=str(tmp_path / "chars"))
+    assert out == "chars/abc/live2d/modelo.model3.json" and exps == ["Smile"]
+    assert (tmp_path / "chars" / "abc" / "live2d" / "h.moc3").exists()
+    aichar.remove_files("abc", root=str(tmp_path / "chars"))
+    assert not (tmp_path / "chars" / "abc").exists()
+
+
+# --- Gemini / OpenAI (sin red) ---
+def test_gemini_request_and_response():
+    url, body = aichar_llm.build_gemini("sistema", [{"role": "user", "text": "hola"},
+                                                    {"role": "assistant", "text": "qué tal"}],
+                                        "gemini-2.5-flash", 0.8)
+    assert url.endswith("/models/gemini-2.5-flash:generateContent")
+    assert [c["role"] for c in body["contents"]] == ["user", "model"]
+    assert body["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+    _, pro = aichar_llm.build_gemini("s", [], "gemini-2.5-pro", 0.8)
+    assert "thinkingConfig" not in pro["generationConfig"]
+    data = {"candidates": [{"content": {"parts": [{"text": "pienso", "thought": True}, {"text": "Hola"}]}}]}
+    assert aichar_llm.parse_gemini(data) == "Hola"
+    with pytest.raises(aichar_llm.LlmError):
+        aichar_llm.parse_gemini({"promptFeedback": {"blockReason": "SAFETY"}})
+
+
+def test_openai_request_and_response():
+    url, body = aichar_llm.build_openai("sistema", [{"role": "user", "text": "hola"}], "gpt-4.1-mini", 0.7)
+    assert url == "https://api.openai.com/v1/chat/completions"
+    assert body["messages"][0] == {"role": "system", "content": "sistema"}
+    assert body["temperature"] == 0.7
+    _, reasoning = aichar_llm.build_openai("s", [], "gpt-5-mini", 0.7, base="https://openrouter.ai/api/v1/")
+    assert "temperature" not in reasoning
+    assert aichar_llm.parse_openai({"choices": [{"message": {"content": " Hola "}}]}) == "Hola"
+    with pytest.raises(aichar_llm.LlmError):
+        aichar_llm.parse_openai({"error": {"message": "Incorrect API key"}})
+
+
+def test_missing_key_fails_before_network():
+    cfg = copy.deepcopy(DEFAULTS["aichar"])
+    with pytest.raises(aichar_llm.LlmError, match="Gemini"):
+        aichar_llm.complete(cfg, "s", [])
+    cfg["provider"] = "openai"
+    with pytest.raises(aichar_llm.LlmError, match="OpenAI"):
+        aichar_llm.complete(cfg, "s", [])

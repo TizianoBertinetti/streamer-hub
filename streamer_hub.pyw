@@ -32,6 +32,9 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
+from aichar import AiCharEngine
+from aichar_mic import MicListener
+from aichar_ui import AiCharUI
 from alert_sources_ui import AlertSourcesUI
 from alerts_ui import AlertsUI
 from casino import CasinoEngine
@@ -248,6 +251,16 @@ class StreamerHub(QMainWindow):
             lambda ok: ok and self.emit_socket("subathon_state", self.subathon.overlay_state()))
         self.subathon.start_timer()
 
+        # --- Personajes IA: leen el chat o te escuchan y contestan con voz en OBS ---
+        self.aichar = AiCharEngine(self.settings["aichar"], self.tts_engine, self.emit_socket, self,
+                                   streamer=lambda: self.settings.get("kick_profile", ""))
+        sio_signals.chat_received.connect(self.aichar.handle_chat)
+        sio_signals.alert_received.connect(self.aichar.handle_alert)
+        sio_signals.aichar_done.connect(self.aichar.on_overlay_done)
+        self.aichar_mic = MicListener(self.settings["aichar"]["mic"], self)
+        self.aichar.speaking.connect(self.aichar_mic.set_muted)
+        self.aichar.start_timer()
+
         # --- Clipper: clips de los mejores momentos (canales de Kick y tu stream) ---
         self.clip_library = ClipLibrary(self.settings["clipper"].get("folder"))
         self.clipper = ClipperEngine(self.settings["clipper"], self.clip_library, self,
@@ -296,6 +309,7 @@ class StreamerHub(QMainWindow):
 
         self.build_ui()
         self.clipper.restore(self.obs_controller)
+        self.aichar_ui.restart_mic()
 
         # Registrar hotkeys iniciales
         hk_warnings = self.deck_controller.reload_hotkeys()
@@ -434,6 +448,8 @@ class StreamerHub(QMainWindow):
         if hasattr(self, 'obs_worker'):
             self.obs_worker.disconnect_now()
         self.tts_engine.shutdown()
+        self.aichar.shutdown()
+        self.aichar_mic.stop()
         self.clipper.shutdown()
         self.clipper_ui.shutdown()
         self.alert_sources_ui.sources.shutdown()
@@ -506,7 +522,7 @@ class StreamerHub(QMainWindow):
     def refresh_tool_states(self):
         for key, section in (("tts.enabled", "tts"), ("alerts.enabled", "alerts"), ("videoshare.enabled", "videoshare"),
                              ("emotes.enabled", "emotes"), ("nowplaying.enabled", "nowplaying"),
-                             ("community.enabled", "community")):
+                             ("community.enabled", "community"), ("aichar.enabled", "aichar")):
             on = bool(self.settings.get(section, {}).get("enabled", True))
             self.set_status(key, "ok" if on else "idle", "Activo" if on else "Apagado")
 
@@ -614,6 +630,37 @@ class StreamerHub(QMainWindow):
         reg.register(DeckAction(
             id="subathon.add5", name="Extensible: Sumar 5 minutos", category="Extensible",
             action_type="trigger", handler=lambda **p: self._deck_subathon_add()))
+        reg.register(DeckAction(
+            id="aichar.enabled", name="Personajes IA: On/Off", category="Personajes IA",
+            action_type="toggle", handler=lambda **p: self._deck_aichar(),
+            get_state=lambda: self.aichar.enabled))
+        reg.register(DeckAction(
+            id="aichar.push", name="Personajes IA: Pulsar para hablar", category="Personajes IA",
+            action_type="toggle", handler=lambda **p: self._deck_aichar_push(),
+            get_state=lambda: self.aichar_mic.state == "recording"))
+        reg.register(DeckAction(
+            id="aichar.stop", name="Personajes IA: Callar", category="Personajes IA",
+            action_type="trigger", handler=lambda **p: self._deck_aichar_stop()))
+
+    def _deck_aichar(self):
+        self.aichar.set_enabled(not self.aichar.enabled)
+        self.schedule_settings_save()
+        self.refresh_tool_states()
+        if hasattr(self, "aichar_ui"):
+            self.aichar_ui.sync_enabled()
+        return ActionResult(True, f"Personajes IA {'ACTIVADOS' if self.aichar.enabled else 'APAGADOS'}", True,
+                            self.aichar.enabled)
+
+    def _deck_aichar_push(self):
+        if self.aichar_mic.mode != "push":
+            return ActionResult(False, "Personajes IA: elegí «Pulsar para hablar» en el Panel", True, False)
+        recording = self.aichar_mic.toggle_push()
+        return ActionResult(True, "Personajes IA: grabando" if recording else "Personajes IA: enviado",
+                            True, recording)
+
+    def _deck_aichar_stop(self):
+        self.aichar.stop()
+        return ActionResult(True, "Personajes IA: silencio")
 
     def _deck_subathon_pause(self):
         if not self.subathon.active:
@@ -739,6 +786,7 @@ class StreamerHub(QMainWindow):
         self.rewards_ui = RewardsUI(self)
         self.summary_ui = SummaryUI(self)
         self.subathon_ui = SubathonUI(self)
+        self.aichar_ui = AiCharUI(self)
 
         # (clave, número, título, texto del índice, descripción, pestañas o None, página única o None,
         #  ayuda o None, vista previa lateral o None). Los textos sueltos son rótulos de sección del índice.
@@ -760,63 +808,68 @@ class StreamerHub(QMainWindow):
              "Botonera estilo Stream Deck con hotkeys globales, control de OBS y automatizaciones.",
              [("Botonera", self.deck_ui.create_deck_dash), ("Conexión OBS", self.deck_ui.create_deck_obs_dash),
               ("Reglas por evento", self.deck_ui.create_deck_rules_dash)], None, None, None),
+            ("aichar", "04", "Personajes IA", "Personajes IA",
+             "Personajes con personalidad propia que leen el chat o te escuchan y hablan en OBS con Gemini u OpenAI.",
+             [("Panel", self.aichar_ui.create_page), ("Personajes", self.aichar_ui.create_characters_page),
+              ("IA y chat", self.aichar_ui.create_ai_page)], None,
+             self.aichar_ui.create_info_page, self.aichar_ui.create_preview_page),
             "En pantalla",
-            ("alerts", "04", "Alertas", "Alertas",
+            ("alerts", "05", "Alertas", "Alertas",
              "Overlay animado de follows, subs, regalos, bits, donaciones y raids, con estilo propio por tipo.",
              [("Panel", self.alerts_ui.create_alerts_dash), ("Personalización", self.alerts_ui.create_custom_page),
               ("Importar", self.alert_sources_ui.create_page)], None,
              self.alerts_ui.create_alerts_info, self.alerts_ui.create_alerts_viewer),
-            ("videoshare", "05", "VideoShare", "VideoShare",
+            ("videoshare", "06", "VideoShare", "VideoShare",
              "Tus viewers comparten videos de YouTube y TikTok desde el chat.",
              [("Panel", self.videoshare_ui.create_videoshare_dash), ("Configuración", self.videoshare_ui.create_videoshare_config),
               ("Canciones", self.songs_ui.create_page),
               ("Reproductor", self.videoshare_ui.create_videoshare_viewer)], None,
              self.videoshare_ui.create_videoshare_info, None),
-            ("emotes", "06", "Emotes", "Emotes",
+            ("emotes", "07", "Emotes", "Emotes",
              "Emotes de 7TV para el chat y efectos en pantalla: combos y lluvia de emotes.",
              [("Panel", self.emotes_ui.create_effects_page), ("Emotes 7TV", self.emotes_ui.create_library_page)], None,
              self.emotes_ui.create_info_page, self.emotes_ui.create_preview_page),
-            ("nowplaying", "07", "Ahora suena", "Ahora suena",
+            ("nowplaying", "08", "Ahora suena", "Ahora suena",
              "Muestra en OBS lo que suena en Spotify, YouTube u otro reproductor de Windows.",
              None, self.nowplaying_ui.create_page,
              self.nowplaying_ui.create_info_page, self.nowplaying_ui.create_preview_page),
-            ("community", "08", "Votaciones y metas", "Votaciones y metas",
+            ("community", "09", "Votaciones y metas", "Votaciones y metas",
              "Encuestas, predicciones, metas y rankings del chat, en pantalla.",
              [("Votaciones", self.community_ui.create_votes_page), ("Metas", self.community_ui.create_goals_page),
               ("Ranking", self.community_ui.create_board_page),
               ("Pantalla", self.community_ui.create_display_page)], None,
              self.community_ui.create_info_page, None),
-            ("subathon", "09", "Extensible", "Extensible",
+            ("subathon", "10", "Extensible", "Extensible",
              "Contador del stream extensible: arranca con un tiempo base y lo alargan follows, subs, raids y canjes.",
              [("Panel", self.subathon_ui.create_dash_page), ("Tiempos", self.subathon_ui.create_times_page),
               ("Pantalla", self.subathon_ui.create_display_page)], None,
              self.subathon_ui.create_info_page, self.subathon_ui.create_preview_page),
             "El chat juega",
-            ("chaos", "10", "Chaos Mod", "Chaos Mod",
+            ("chaos", "11", "Chaos Mod", "Chaos Mod",
              "El chat vota efectos en GTA San Andreas y Red Dead Redemption 2.",
              [("Ronda", self.games_ui.create_chaos_page), ("Reglas", self.games_ui.create_rules_page),
               ("Efectos", self.games_ui.create_effects_page), ("Pantalla", self.games_ui.create_display_page)], None,
              self.games_ui.create_info_page, None),
-            ("kickplays", "11", "Kick Plays", "Kick Plays",
+            ("kickplays", "12", "Kick Plays", "Kick Plays",
              "El chat juega: cada comando aprieta teclas en el juego, en anarquía o democracia.",
              None, self.games_ui.create_kickplays_page, self.games_ui.create_kickplays_info, None),
-            ("points", "12", "Puntos del chat", "Puntos del chat",
+            ("points", "13", "Puntos del chat", "Puntos del chat",
              "Puntos propios del canal, el casino y los sorteos.",
              [("Puntos", self.rewards_ui.create_points_page), ("Casino", self.casino_ui.create_page),
               ("Sorteos", self.rewards_ui.create_giveaway_page)], None,
              self.rewards_ui.create_info_page, None),
             "Después del directo",
-            ("clipper", "13", "Clipper", "Clipper",
+            ("clipper", "14", "Clipper", "Clipper",
              "Corta los mejores momentos de directos y VODs de Kick, los edita para TikTok, Shorts o Reels "
              "y los sube a YouTube.",
              [("En vivo", self.clipper_ui.create_live_page), ("VODs", self.clipper_ui.create_vod_page),
               ("Clips", self.clipper_ui.create_library_page), ("Editor", self.clipper_ui.create_editor_page),
               ("Preferencias", self.clipper_ui.create_settings_page)], None,
              self.clipper_ui.create_info_page, None),
-            ("summary", "14", "Resumen", "Resumen",
+            ("summary", "15", "Resumen", "Resumen",
              "Lo que pasó en el directo: mensajes, eventos y los que más escribieron.",
              None, self.summary_ui.create_page, None, None),
-            ("settings", "15", "Ajustes", "Ajustes",
+            ("settings", "16", "Ajustes", "Ajustes",
              "Perfil de Kick, apariencia, copia de seguridad, puertos y fuentes para OBS.",
              None, self.settings_ui.create_settings_page, None, None),
         ]
@@ -851,6 +904,7 @@ class StreamerHub(QMainWindow):
         self.tool_pages["community"].header.add_right(self.status_badge("community.enabled"))
         self.tool_pages["clipper"].header.add_right(self.status_badge("clipper"))
         self.tool_pages["subathon"].header.add_right(self.status_badge("subathon"))
+        self.tool_pages["aichar"].header.add_right(self.status_badge("aichar.enabled"))
 
         root.addWidget(self.build_sidebar())
         root.addWidget(self.pages, 1)
@@ -1042,6 +1096,7 @@ class StreamerHub(QMainWindow):
             "multichat": ("Chat unificado de Kick, TikTok, Twitch y YouTube.", "server"),
             "tts": ("Lectura en voz alta del chat, los canjes y las alertas.", "tts.enabled"),
             "deck": ("Botonera con hotkeys globales y control de OBS.", None),
+            "aichar": ("Personajes con IA que leen el chat, te escuchan y hablan en OBS.", "aichar.enabled"),
             "alerts": ("Overlay animado de los eventos del stream.", "alerts.enabled"),
             "videoshare": ("Videos de YouTube y TikTok pedidos desde el chat.", "videoshare.enabled"),
             "emotes": ("Emotes de 7TV, combos y lluvia de emotes en pantalla.", "emotes.enabled"),
@@ -1102,6 +1157,7 @@ class StreamerHub(QMainWindow):
             self.emit_socket("casino_state", self.casino.state())
             self.emit_socket("chaos_state", self.chaos.overlay_state())
             self.emit_socket("community_state", self.community.overlay_state())
+            self.aichar.send_state()
         else:
             self.multichat_ui.update_multichat_status({p: False for p in ("kick", "tiktok", "twitch", "youtube")})
 

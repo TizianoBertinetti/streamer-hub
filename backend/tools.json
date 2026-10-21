@@ -58,5 +58,11 @@
     "defaultPort": 3009,
     "publicDir": "public_subathon",
     "obsPath": "/"
+  },
+  "aichar": {
+    "name": "Personajes IA",
+    "defaultPort": 3010,
+    "publicDir": "public_aichar",
+    "obsPath": "/"
   }
 }
