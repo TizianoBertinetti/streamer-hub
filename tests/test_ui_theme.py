@@ -4,7 +4,7 @@ import re
 import pytest
 from PySide6.QtWidgets import QApplication
 
-import ui_theme
+from uplifto_ui.theme import _state_key
 from ui_theme import PALETTES, STATES, build_stylesheet, theme
 
 app = QApplication.instance() or QApplication([])
@@ -51,8 +51,8 @@ def test_text_is_readable_on_its_background(mode):
 def test_state_colors_exist_for_every_state():
     for state in STATES:
         for part in ("ink", "bg", "dot"):
-            assert ui_theme._state_key(state, part) in PALETTES["light"]
-    assert ui_theme._state_key("desconocido", "ink") == "idle_ink"
+            assert _state_key(state, part) in PALETTES["light"]
+    assert _state_key("desconocido", "ink") == "idle_ink"
 
 
 @pytest.mark.parametrize("mode", sorted(PALETTES))
