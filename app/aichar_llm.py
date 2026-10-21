@@ -18,6 +18,13 @@ OPENAI_URL = "https://api.openai.com/v1"
 TIMEOUT = 40
 MAX_TOKENS = 400
 GEMINI_MAX_TOKENS = 2048  # en Gemini el razonamiento también cuenta para el tope
+REASONING_MAX_TOKENS = 2048  # los de OpenAI que razonan: el razonamiento también se cobra
+# Lo que dice el personaje sale al aire: con la moderación prendida, Gemini corta lo dudoso y lo de
+# OpenAI pasa por su API de moderación (gratis) antes de la voz
+GEMINI_SAFETY = [{"category": c, "threshold": "BLOCK_LOW_AND_ABOVE"} for c in (
+    "HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+    "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")]
+MODERATION_MODEL = "omni-moderation-latest"
 
 
 class LlmError(Exception):
@@ -30,7 +37,8 @@ def _openai_reasoning(model: str) -> bool:
     return m.startswith(("o1", "o3", "o4", "gpt-5"))
 
 
-def build_gemini(system: str, messages: list[dict], model: str, temperature: float) -> tuple[str, dict]:
+def build_gemini(system: str, messages: list[dict], model: str, temperature: float,
+                 moderate: bool = True) -> tuple[str, dict]:
     """(url, cuerpo) de generateContent. messages: [{"role": "user"|"assistant", "text"}]."""
     contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["text"]}]}
                 for m in messages]
@@ -41,6 +49,8 @@ def build_gemini(system: str, messages: list[dict], model: str, temperature: flo
         config["thinkingConfig"] = {"thinkingLevel": "low"}
     body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
             "generationConfig": config}
+    if moderate:
+        body["safetySettings"] = GEMINI_SAFETY
     return GEMINI_URL.format(model=model), body
 
 
@@ -59,6 +69,8 @@ def parse_gemini(data: dict) -> str:
     if not cands:
         reason = (data.get("promptFeedback") or {}).get("blockReason")
         raise LlmError(f"Gemini bloqueó el mensaje ({reason})" if reason else "Gemini no respondió nada")
+    if cands[0].get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"):
+        raise LlmError("la moderación de Gemini bloqueó la respuesta: no se dijo nada")
     parts = (cands[0].get("content") or {}).get("parts") or []
     text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
     if not text:
@@ -71,10 +83,24 @@ def build_openai(system: str, messages: list[dict], model: str, temperature: flo
     msgs = [{"role": "system", "content": system}]
     msgs += [{"role": m["role"], "content": m["text"]} for m in messages]
     body = {"model": model, "messages": msgs}
-    if not _openai_reasoning(model):
+    if _openai_reasoning(model):
+        body["max_completion_tokens"] = REASONING_MAX_TOKENS
+    else:
         body["temperature"] = float(temperature)
         body["max_completion_tokens"] = MAX_TOKENS
     return (base or OPENAI_URL).rstrip("/") + "/chat/completions", body
+
+
+def build_moderation(text: str, base: str = OPENAI_URL) -> tuple[str, dict]:
+    return (base or OPENAI_URL).rstrip("/") + "/moderations", {"model": MODERATION_MODEL, "input": text}
+
+
+def parse_moderation(data: dict) -> bool:
+    """True si la moderación de OpenAI marcó el texto."""
+    if data.get("error"):
+        err = data["error"]
+        raise LlmError(err.get("message") if isinstance(err, dict) else str(err))
+    return any(r.get("flagged") for r in data.get("results") or [])
 
 
 def parse_openai(data: dict) -> str:
@@ -122,11 +148,22 @@ def complete(cfg: dict, system: str, messages: list[dict]) -> str:
         key = (cfg.get("openai_key") or "").strip()
         if not key:
             raise LlmError("falta la clave de OpenAI (IA y chat)")
-        url, body = build_openai(system, messages, cfg.get("openai_model") or OPENAI_MODELS[0], temperature,
-                                 cfg.get("openai_base") or OPENAI_URL)
-        return parse_openai(_post(url, body, {"Authorization": f"Bearer {key}"}))
+        base = cfg.get("openai_base") or OPENAI_URL
+        auth = {"Authorization": f"Bearer {key}"}
+        url, body = build_openai(system, messages, cfg.get("openai_model") or OPENAI_MODELS[0], temperature, base)
+        text = parse_openai(_post(url, body, auth))
+        if cfg.get("moderation", True):
+            # Si la moderación no anda (o un servicio compatible no la tiene), no se dice nada: falla cerrado
+            url, body = build_moderation(text, base)
+            try:
+                flagged = parse_moderation(_post(url, body, auth))
+            except LlmError as e:
+                raise LlmError(f"no se pudo moderar la respuesta ({e}): no se dijo nada") from None
+            if flagged:
+                raise LlmError("la moderación de OpenAI bloqueó la respuesta: no se dijo nada")
+        return text
     key = (cfg.get("gemini_key") or "").strip()
     if not key:
         raise LlmError("falta la clave de Gemini (IA y chat)")
-    url, body = build_gemini(system, messages, gemini_model(cfg), temperature)
+    url, body = build_gemini(system, messages, gemini_model(cfg), temperature, cfg.get("moderation", True))
     return parse_gemini(_post(url, body, {"x-goog-api-key": key}))

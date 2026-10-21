@@ -10,7 +10,7 @@ import copy
 import sys
 import threading
 
-from PySide6.QtCore import QObject, QProcess, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QObject, QProcess, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -249,13 +249,23 @@ class AiCharUI(QObject):
     def _set_enabled(self, value):
         self.engine.set_enabled(value)
         self._save()
+        self.restart_mic()     # apagada, el micrófono se cierra; prendida, vuelve a abrirse
         self.hub.refresh_tool_states()
+
+    def _show_usage(self):
+        if hasattr(self, "lbl_usage"):
+            cap = int(self.cfg.get("max_per_hour", 0) or 0)
+            used = self.engine.calls_last_hour()
+            text = f"{used} en la última hora" + (f" de {cap}" if cap else "") + \
+                   f" · {self.engine.calls_total} desde que abriste la app"
+            ui.set_status_text(self.lbl_usage, "warn" if cap and used >= cap else "idle", text)
 
     def sync_enabled(self):
         if hasattr(self, "cb_enabled"):
             self.cb_enabled.blockSignals(True)
             self.cb_enabled.setChecked(self.engine.enabled)
             self.cb_enabled.blockSignals(False)
+        self.restart_mic()     # prendida o apagada desde el Deck: el micrófono sigue al estado
 
     def _fill_talk_chars(self):
         if not hasattr(self, "cmb_talk_char"):
@@ -316,6 +326,10 @@ class AiCharUI(QObject):
         self.restart_mic()
 
     def restart_mic(self):
+        if not self.engine.enabled:
+            # Con la herramienta apagada no se escucha ni se transcribe nada
+            self.mic.stop()
+            return
         error = self.mic.start()
         if error:
             self._log(f"× {error}")
@@ -822,6 +836,12 @@ class AiCharUI(QObject):
         form.add_row("Tope", self._spin(cfg, "max_chars", 60, 1000, " letras", default=300),
                      hint="Si la IA se va de largo, se corta acá.")
         form.add_row("Memoria", self._spin(cfg, "history", 0, 30, " intercambios", "Sin memoria", default=8))
+        form.add_row("Tope por hora", self._spin(cfg, "max_per_hour", 0, 2000, " pedidos", "Sin tope", default=60),
+                     hint="Cada respuesta es un pedido que se cobra. Al llegar al tope, no contesta hasta "
+                          "que pase la hora.")
+        self.lbl_usage = ui.status_text()
+        form.add_row("Pedidos", self.lbl_usage)
+        form.add_full(self._check("Moderar lo que dicen antes de que salga al aire", cfg, "moderation"))
         brain.add(form)
         self.lbl_test = ui.status_text()
         self.btn_test = ui.button("Probar conexión", "primary", on_click=self._test_ai)
@@ -829,6 +849,18 @@ class AiCharUI(QObject):
         brain.add(self.lbl_test)
         brain.add(ui.note("La clave se guarda cifrada con tu usuario de Windows y no va en la copia de "
                           "seguridad: al restaurarla en otra PC hay que pegarla de nuevo."))
+        brain.add(ui.note("Privacidad: los mensajes del chat (con los nombres de quien escribe), los de las "
+                          "donaciones y lo que digas por micrófono (ya pasado a texto en tu PC) se mandan a "
+                          "Google u OpenAI para que el personaje conteste. Con una clave gratis de Gemini, "
+                          "Google puede usarlos para mejorar sus productos: para un canal con público, "
+                          "conviene una clave paga y avisarlo en el panel del canal."))
+        brain.add(ui.note("La moderación usa los filtros de seguridad de Gemini o la API de moderación de "
+                          "OpenAI. Con un servicio compatible que no tenga moderación, apagala: si no, el "
+                          "personaje no dice nada."))
+        self._usage_timer = QTimer(self)
+        self._usage_timer.timeout.connect(self._show_usage)
+        self._usage_timer.start(5000)
+        self._show_usage()
 
         rules = ui.Panel("Reglas para todos")
         form = ui.FormGrid()
@@ -850,9 +882,13 @@ class AiCharUI(QObject):
                                                                               on_click=self._fill_outputs),
                                                    spacing=6, stretch_end=False),
                      hint="Con una salida de Windows la voz suena desde la app y el overlay solo mueve la boca.")
+        form.add_row("Palabras prohibidas", self._line(cfg, "banned_words", "palabras separadas por coma",
+                                                       as_list=True),
+                     hint="Si la respuesta tiene una, aunque venga con espacios, puntos o números en vez de "
+                          "letras, el personaje no dice nada.")
         rules.add(form)
-        rules.add(ui.note("Se suman a la personalidad de cada personaje. Las palabras prohibidas del "
-                          "Texto a voz se cambian por «bip»."))
+        rules.add(ui.note("Se suman a la personalidad de cada personaje. También cuentan las palabras "
+                          "prohibidas del Texto a voz."))
 
         chat = ui.Panel("Chat")
         c = cfg["chat"]

@@ -12,7 +12,9 @@ alertas, videos pedidos por el chat, encuestas, juegos) y suma herramientas que 
 viven en programas separados: texto a voz, un Control Deck con hotkeys globales, un clipper
 automático y juegos manejados por el chat.
 
-Todo corre en la PC del streamer: sin cuentas, sin API keys y sin servicios pagos.
+Todo corre en la PC del streamer: sin cuentas, sin API keys y sin servicios pagos. La excepción es
+Personajes IA, que necesita una clave de Gemini u OpenAI y les manda lo que contesta (mensajes del chat,
+donaciones y lo que digas por micrófono, ya pasado a texto en tu PC).
 
 <!--
 ## Capturas
@@ -35,7 +37,7 @@ Las herramientas están ordenadas según cuándo se usan:
 | **En vivo** | **Chat** | Chat unificado de las 4 plataformas con badges, emotes (Kick, 7TV, Twitch, YouTube), filtros y menciones; escribir y moderar en Kick (API oficial con OAuth). | `:3000` |
 | | **Texto a voz** | Lee el chat, canjes y alertas con voces de Windows, neuronales (Piper, offline) o en línea; permisos por rol, voz por usuario y moderación por chat. | — |
 | | **Control Deck** | Botonera estilo Stream Deck (3 páginas, acciones encadenadas) con hotkeys globales, cliente de OBS (obs-websocket v5), "pánico" que silencia todo y reglas por evento del stream. | — |
-| | **Personajes IA** | Personajes con personalidad propia que leen el chat o te escuchan por micrófono, contestan con Gemini u OpenAI y hablan en OBS con las voces del TTS, con avatar (imagen o Live2D) que mueve la boca; también comentan solos lo que pasa en el chat. | `:3010` |
+| | **Personajes IA** | Personajes con personalidad propia que leen el chat o te escuchan por micrófono, contestan con Gemini u OpenAI y hablan en OBS con las voces del TTS, con avatar (imagen o Live2D) que mueve la boca; también comentan solos lo que pasa en el chat. Por defecto solo para subs, VIPs y mods, con moderación de lo que dicen, palabras prohibidas (aunque vengan disfrazadas) y un tope de pedidos por hora. | `:3010` |
 | **En pantalla** | **Alertas** | Follows, subs, regalos, bits, donaciones y raids en una cola animada, con mensaje, sonido e imagen por tipo; importa donaciones de Streamlabs y StreamElements. | `:3002` |
 | | **VideoShare** | El chat pide videos (`!play`) y canciones (`!sr`) de YouTube y TikTok; cola con límites por tipo, formato vertical, votos para saltar y moderación. | `:3001` |
 | | **Emotes** | Biblioteca de 7TV cargada desde links; combos y lluvia de emotes en pantalla. | `:3004` |
