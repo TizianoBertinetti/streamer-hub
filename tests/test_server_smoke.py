@@ -7,6 +7,7 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -147,6 +148,39 @@ def test_socketio_client_gets_status_on_connect(server):
         assert received["kick"] is False
     finally:
         sio.disconnect()
+
+
+def post_config(port, data, origin=None):
+    headers = {"Content-Type": "application/json"}
+    if origin:
+        headers["Origin"] = origin
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/config", method="POST",
+                                 data=json.dumps(data).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as res:
+            return res.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def test_other_websites_cannot_change_the_config(server):
+    # Cualquier página abierta en el navegador del streamer podría intentarlo (C-01)
+    port = server["ports"]["multichat"]
+    assert post_config(port, {"mentionKeyword": "hackeado"}, origin="https://sitio-cualquiera.com") == 403
+    assert post_config(port, {"mentionKeyword": "hackeado"}, origin="null") == 403
+    saved = json.loads((server["dir"] / "config.json").read_text(encoding="utf-8"))
+    assert saved["mentionKeyword"] != "hackeado"
+    # Los overlays del propio servidor sí pueden
+    own = f"http://127.0.0.1:{server['ports']['alerts']}"
+    assert post_config(port, {"mentionKeyword": "overlay"}, origin=own) == 200
+
+
+def test_other_websites_cannot_open_a_socket(server):
+    sio = socketio.Client(reconnection=False)
+    with pytest.raises(socketio.exceptions.ConnectionError):
+        sio.connect(f"http://127.0.0.1:{server['ports']['multichat']}", wait_timeout=5,
+                    headers={"Origin": "https://sitio-cualquiera.com"}, transports=["websocket"])
+    sio.disconnect()
 
 
 def test_two_tools_on_the_same_port_stop_the_server(tmp_path):

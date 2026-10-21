@@ -42,5 +42,9 @@ jobs:
       - name: Sintaxis de JavaScript
         run: find backend -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
 
+      - name: Tests del servidor (Node)
+        working-directory: backend
+        run: npm test
+
       - name: Tests
         run: pytest --cov=. --cov-report=term-missing:skip-covered
