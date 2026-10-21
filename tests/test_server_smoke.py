@@ -1,5 +1,6 @@
 """Prueba de humo de backend/server.js: arranca el servidor Node de verdad (sin cuentas, así no
 sale a internet) sobre una copia del backend y revisa cada puerto, la API y Socket.IO."""
+import http.client
 import json
 import os
 import shutil
@@ -25,6 +26,8 @@ pytestmark = [
 with open(os.path.join(BACKEND, "tools.json"), encoding="utf-8") as f:
     TOOLS = json.load(f)
 
+TOKEN = "token-de-prueba"
+
 EMPTY_ACCOUNTS = {"kickUsername": "", "tiktokUsername": "", "twitchUsername": "", "youtubeId": "",
                   "mentionKeyword": ""}
 
@@ -49,7 +52,7 @@ def copy_backend(dest):
 
 def start(backend_dir, config):
     (backend_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
-    env = {**os.environ, "NODE_PATH": os.path.join(BACKEND, "node_modules")}
+    env = {**os.environ, "NODE_PATH": os.path.join(BACKEND, "node_modules"), "HUB_TOKEN": TOKEN}
     return subprocess.Popen(["node", "server.js"], cwd=backend_dir, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8")
 
@@ -124,7 +127,7 @@ def test_config_api_reads_and_persists(server):
     assert json.loads(get(port, "/api/config")[2])["ports"] == server["ports"]
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/config", method="POST",
                                  data=json.dumps({"mentionKeyword": "probando"}).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", "X-Hub-Token": TOKEN})
     with urllib.request.urlopen(req, timeout=5) as res:
         assert json.loads(res.read()) == {"success": True}
     saved = json.loads((server["dir"] / "config.json").read_text(encoding="utf-8"))
@@ -150,10 +153,12 @@ def test_socketio_client_gets_status_on_connect(server):
         sio.disconnect()
 
 
-def post_config(port, data, origin=None):
+def post_config(port, data, origin=None, token=TOKEN):
     headers = {"Content-Type": "application/json"}
     if origin:
         headers["Origin"] = origin
+    if token:
+        headers["X-Hub-Token"] = token
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/config", method="POST",
                                  data=json.dumps(data).encode(), headers=headers)
     try:
@@ -170,9 +175,72 @@ def test_other_websites_cannot_change_the_config(server):
     assert post_config(port, {"mentionKeyword": "hackeado"}, origin="null") == 403
     saved = json.loads((server["dir"] / "config.json").read_text(encoding="utf-8"))
     assert saved["mentionKeyword"] != "hackeado"
-    # Los overlays del propio servidor sí pueden
+    # Sin el token de la app tampoco: ni un overlay ni otro programa de la PC
     own = f"http://127.0.0.1:{server['ports']['alerts']}"
-    assert post_config(port, {"mentionKeyword": "overlay"}, origin=own) == 200
+    assert post_config(port, {"mentionKeyword": "hackeado"}, origin=own, token=None) == 403
+    assert post_config(port, {"mentionKeyword": "hackeado"}, token="otro") == 403
+    assert post_config(port, {"mentionKeyword": "app"}) == 200
+
+
+def raw(port, method, path, host, body=None, origin=None):
+    # urllib no deja cambiar el Host: así se ve un pedido de una web que hizo DNS rebinding
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    headers = {"Host": host, "Content-Type": "text/plain;charset=UTF-8"}
+    if origin:
+        headers["Origin"] = origin
+    conn.request(method, path, body=body, headers=headers)
+    res = conn.getresponse()
+    status, data = res.status, res.read()
+    conn.close()
+    return status, data
+
+
+def test_dns_rebinding_cannot_read_the_config_nor_open_a_socket(server):
+    port = server["ports"]["multichat"]
+    evil = f"rebind.example:{port}"
+    assert raw(port, "GET", "/api/config", evil)[0] == 403
+    assert raw(port, "GET", "/socket.io/?EIO=4&transport=polling", evil)[0] == 403
+    # Con el Host bueno sí: es la página propia
+    assert raw(port, "GET", "/api/config", f"127.0.0.1:{port}")[0] == 200
+
+
+def test_a_polling_session_cannot_be_used_from_another_origin(server):
+    # Un handshake válido y después un POST con Origin ajeno: antes pasaba (allowRequest es solo del handshake)
+    port = server["ports"]["multichat"]
+    host = f"127.0.0.1:{port}"
+    status, data = raw(port, "GET", "/socket.io/?EIO=4&transport=polling", host)
+    assert status == 200
+    sid = json.loads(data[data.index(b"{"):])["sid"]
+    status, _ = raw(port, "POST", f"/socket.io/?EIO=4&transport=polling&sid={sid}", host,
+                    body="40", origin="http://rebind.example")
+    assert status == 403
+
+
+def listen_alerts(port):
+    sio, got = socketio.Client(reconnection=False), []
+    sio.on("stream_event", lambda data: got.append(data))
+    sio.connect(f"http://127.0.0.1:{port}", wait_timeout=10)
+    return sio, got
+
+
+def test_only_the_app_can_send_things_to_the_stream(server):
+    overlay, got = listen_alerts(server["ports"]["alerts"])
+    intruder = socketio.Client(reconnection=False)
+    app = socketio.Client(reconnection=False)
+    try:
+        intruder.connect(f"http://127.0.0.1:{server['ports']['multichat']}", wait_timeout=10)
+        intruder.emit("test_stream_event", {"type": "donation", "username": "intruso", "amount": 999})
+        time.sleep(1)
+        assert not any(e.get("username") == "intruso" for e in got)
+        app.connect(f"http://127.0.0.1:{server['ports']['multichat']}", auth={"token": TOKEN}, wait_timeout=10)
+        app.emit("test_stream_event", {"type": "sub", "username": "laapp"})
+        deadline = time.time() + 5
+        while time.time() < deadline and not any(e.get("username") == "laapp" for e in got):
+            time.sleep(0.05)
+        assert any(e.get("username") == "laapp" for e in got)
+    finally:
+        for c in (overlay, intruder, app):
+            c.disconnect()
 
 
 def test_other_websites_cannot_open_a_socket(server):
