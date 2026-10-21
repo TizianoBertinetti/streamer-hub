@@ -5,7 +5,7 @@ import json
 import random
 
 import pytest
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QObject, Signal
 
 import aichar
 import aichar_llm
@@ -216,6 +216,62 @@ def test_speaking_ends_on_its_own_if_overlay_never_answers():
     clock[0] += said(events)[0]["duration"] + 4
     eng.tick()
     assert eng.current is None
+
+
+class StuckWorker(QObject):
+    """Worker de SAPI que nunca termina (como uno trabado en Windows)."""
+    finished_job = Signal(bool, str)
+    ready = Signal()
+    crashed = Signal(str)
+
+    def __init__(self, arch, parent=None):
+        super().__init__(parent)
+        self.is_ready, self.busy, self.skipped, self.jobs = True, False, 0, []
+
+    def start(self):
+        pass
+
+    def speak(self, *args):
+        self.busy = True
+        self.jobs.append(args)
+
+    def skip(self):
+        self.skipped += 1
+        self.busy = False
+
+
+class FakeTts:
+    voices = {"Voz": "64"}
+    settings = {"default_voice": "Voz", "banned_words": []}
+
+
+def test_stuck_voice_falls_back_to_text_and_next_ones_still_talk(monkeypatch, tmp_path):
+    monkeypatch.setattr(aichar, "SapiWorker", StuckWorker)
+    monkeypatch.setattr(aichar.sys, "platform", "win32")
+    monkeypatch.setattr(aichar, "SPEECH_DIR", str(tmp_path))
+    eng, clock, events, *_ = make(["Uno.", "Dos."])
+    eng.tts = FakeTts()
+    eng.ask(eng.main(), "Streamer", "hola")
+    assert eng.phase == "voice"
+    worker = eng.workers["64"]
+    clock[0] += aichar.VOICE_TIMEOUT
+    eng.tick()
+    assert worker.skipped == 1                       # se reinicia el sintetizador
+    assert eng.phase == "speaking" and said(events)[0]["audio"] == ""   # sale solo el texto
+    finish(eng)
+    eng.ask(eng.main(), "Streamer", "otra")
+    assert eng.phase == "voice" and len(worker.jobs) == 2   # el segundo vuelve a intentar con voz
+
+
+def test_ai_that_never_answers_does_not_block_the_queue():
+    eng, clock, events, *_ = make()
+    eng._run_llm = lambda *a: None                   # la IA no contesta nunca
+    eng.ask(eng.main(), "Streamer", "hola")
+    assert eng.phase == "thinking"
+    clock[0] += aichar.THINK_TIMEOUT
+    eng.tick()
+    assert eng.current is None and ("aichar_stop", {}) in events
+    QCoreApplication.processEvents()
 
 
 # --- Funciones sueltas ---

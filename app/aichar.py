@@ -32,6 +32,8 @@ SPEECH_DIR = os.path.join(PUBLIC_DIR, "speech")
 CHARS_DIR = os.path.join(PUBLIC_DIR, "chars")
 KEEP_SPEECH = 12          # .wav que quedan en speech/ (los más nuevos)
 CHARS_PER_SECOND = 14     # para estimar cuánto dura un texto sin voz
+VOICE_TIMEOUT = 25        # segundos para grabar la voz; si SAPI se traba, se reinicia y sale solo texto
+THINK_TIMEOUT = 75        # segundos esperando a la IA (urllib corta a los 40 por intento)
 
 ALERT_TEXTS = {
     "sub": "{user} se suscribió",
@@ -261,6 +263,7 @@ class AiCharEngine(QObject):
         self._last_random = clock()
         self._seq = 0
         self._deadline = 0.0          # fin del habla si el overlay no avisa
+        self._phase_since = clock()   # cuándo empezó la fase actual (para los tiempos máximos)
         self.workers = {}             # arch -> SapiWorker
         self._pending_voice = None    # (worker, args) esperando que el worker arranque
         self._llm_done.connect(self._on_llm_done)
@@ -416,6 +419,19 @@ class AiCharEngine(QObject):
     def tick(self):
         now = self.clock()
         if self.current and self.phase == "speaking" and now >= self._deadline:
+            self._finish()
+        elif self.current and self.phase == "voice" and now - self._phase_since >= VOICE_TIMEOUT:
+            # Un worker de SAPI trabado dejaría a todos los personajes mudos para siempre
+            self._log("△ La voz tardó demasiado: se reinicia el sintetizador y sale solo el texto")
+            req = self.current
+            self._pending_voice = None
+            for worker in self.workers.values():
+                if worker.busy or not worker.is_ready:
+                    worker.skip()
+            self._say(req, "", len(req["say"]["text"]) / CHARS_PER_SECOND + 1.5)
+        elif self.current and self.phase == "thinking" and now - self._phase_since >= THINK_TIMEOUT:
+            self._log(f"× {self.current['name']}: la IA no contestó a tiempo")
+            self.emit("aichar_stop", {})
             self._finish()
         chat = self.settings.get("chat", {})
         if not (self.enabled and chat.get("random")) or self.current or self.queue:
@@ -624,6 +640,7 @@ class AiCharEngine(QObject):
     # --- Avisos ---
     def _set_phase(self, phase):
         self.phase = phase
+        self._phase_since = self.clock()
         self.phase_changed.emit(phase)
 
     def _emit_queue(self):

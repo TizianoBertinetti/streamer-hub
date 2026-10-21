@@ -46,12 +46,19 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             $stream = New-Object -ComObject SAPI.SpFileStream
             $stream.Format = $format
             $stream.Open($job.file, 3, $false)  # 3 = SSFMCreateForWrite
-            $voice.AudioOutputStream = $stream
+            # Una voz SAPI nueva para cada archivo: la de siempre queda intacta (reusarla con un
+            # archivo ya cerrado puede trabar el trabajo siguiente)
+            $fileVoice = New-Object -ComObject SAPI.SpVoice
+            $fileVoice.Voice = $voice.Voice
+            $fileVoice.Volume = $voice.Volume
+            $fileVoice.Rate = $voice.Rate
+            $fileVoice.AudioOutputStream = $stream
             try {
-                [void]$voice.Speak($job.text, 16)
+                [void]$fileVoice.Speak($job.text, 16)
             } finally {
                 $stream.Close()
-                $voice.AudioOutput = $defaultOutput  # el próximo trabajo vuelve a la placa
+                [void][Runtime.InteropServices.Marshal]::ReleaseComObject($fileVoice)
+                [void][Runtime.InteropServices.Marshal]::ReleaseComObject($stream)
             }
         } else {
             # 16 = SVSFIsNotXML: que el chat no pueda meter etiquetas SAPI (<silence>, <volume>...)
