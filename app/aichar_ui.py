@@ -701,9 +701,7 @@ class AiCharUI(QObject):
             QMessageBox.information(
                 self.hub, "Imagen sin fondo transparente",
                 "Esta imagen no tiene partes transparentes, así que en OBS se va a ver con su fondo "
-                "(un recuadro blanco o del color que traiga).
-
-Usá un PNG con fondo transparente. Si "
+                "(un recuadro blanco o del color que traiga).\n\nUsá un PNG con fondo transparente. Si "
                 "lo bajaste de internet, muchas veces el «fondo a cuadritos» está pintado: pasalo por un "
                 "quitafondos (remove.bg, Photoshop, etc.) y volvé a cargarlo.")
 
