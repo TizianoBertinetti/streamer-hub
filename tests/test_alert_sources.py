@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import websocket  # noqa: E402
 
 import alert_sources as src  # noqa: E402
+import secret_store  # noqa: E402
 
 
 def test_parse_streamlabs():
@@ -131,13 +132,13 @@ def test_external_alerts_store_and_dedupe():
     got = []
     ext.event.connect(got.append)
     ext.set_token("streamlabs", "  abc\n")
-    assert json.load(open(path, encoding="utf-8")) == {"streamlabs": "abc"} and "streamlabs" in ext.workers
+    assert secret_store.load_json(path) == {"streamlabs": "abc"} and "streamlabs" in ext.workers
     ev = src.donation("streamlabs", "ana", 1, "USD", event_id="9")
     ext._on_event(ev)
     ext._on_event(dict(ev))                                      # repetida al reconectar: una sola alerta
     ext._on_event(src.donation("streamlabs", "ana", 1, "USD"))  # las de prueba (sin id) pasan siempre
     assert len(got) == 2
     ext.set_token("streamlabs", "")
-    assert json.load(open(path, encoding="utf-8")) == {} and not ext.workers
+    assert secret_store.load_json(path) == {} and not ext.workers
     assert src.ExternalAlerts(path).tokens == {}
     ext.shutdown()

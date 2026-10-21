@@ -7,7 +7,7 @@ const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
 const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
-const { isAllowedOrigin } = require('./origin');
+const { isAllowedOrigin, isAllowedHost, tokenMatches } = require('./origin');
 const { sanitizeConfigUpdate } = require('./config_schema');
 const axios = require('axios');
 const fs = require('fs');
@@ -84,11 +84,30 @@ function originOk(origin) {
     return isAllowedOrigin(origin, Object.keys(TOOLS).map(toolPort));
 }
 
+function hostOk(host) {
+    return isAllowedHost(host, Object.keys(TOOLS).map(toolPort));
+}
+
+// Token de sesión: lo genera la app de escritorio y lo pasa al lanzar Node. Sin él (node server.js a
+// mano) se inventa uno al azar: los overlays andan, pero nadie puede mandar eventos que salgan al aire.
+const HUB_TOKEN = process.env.HUB_TOKEN || crypto.randomBytes(32).toString('hex');
+if (!process.env.HUB_TOKEN) {
+    console.warn('[Sistema] Sin HUB_TOKEN: abrí el servidor desde la app para poder mandar alertas y videos');
+}
+
+// Lo único que pueden mandar los overlays de OBS (no tienen el token)
+const OVERLAY_EVENTS = new Set(['videoshare_ended', 'aichar_done']);
+
 const toolApps = {};
 for (const [toolId, tool] of Object.entries(TOOLS)) {
     const toolApp = express();
     toolApp.use((req, res, next) => {
-        if (req.method === 'GET' || req.method === 'HEAD' || originOk(req.headers.origin)) return next();
+        if (!hostOk(req.headers.host)) {
+            console.warn(`[Sistema] Pedido rechazado para el host ${req.headers.host} (${req.method} ${req.path})`);
+            return res.status(403).end();
+        }
+        if (req.method === 'GET' || req.method === 'HEAD') return next();
+        if (originOk(req.headers.origin) && tokenMatches(req.headers['x-hub-token'], HUB_TOKEN)) return next();
         console.warn(`[Sistema] Pedido rechazado desde ${req.headers.origin} (${req.method} ${req.path})`);
         res.status(403).end();
     });
@@ -788,6 +807,15 @@ function reconnectAllPlatforms() {
 }
 
 function onSocketConnection(socket) {
+    // La app de escritorio se conecta con el token; los overlays, sin él, solo escuchan (salvo OVERLAY_EVENTS)
+    const trusted = tokenMatches(socket.handshake.auth && socket.handshake.auth.token, HUB_TOKEN);
+    let warned = false;
+    const on = (event, handler) => socket.on(event, (...args) => {
+        if (trusted || OVERLAY_EVENTS.has(event)) return handler(...args);
+        if (!warned) console.warn(`[Sistema] Evento "${event}" ignorado: la conexión no es de la app`);
+        warned = true;
+    });
+
     socket.emit('platform_status', platformStatus);
     socket.emit('chat_history', recentChat());
     socket.emit('alerts_config', getAlertsConfig());
@@ -799,12 +827,12 @@ function onSocketConnection(socket) {
     if (aicharState) socket.emit('aichar_state', aicharState);
 
     // Alertas: la app manda los ajustes nuevos y el overlay los aplica en caliente
-    socket.on('update_alerts_config', (newConfig) => {
+    on('update_alerts_config', (newConfig) => {
         io.emit('alerts_config', newConfig || getAlertsConfig());
     });
 
     // Alerta de prueba enviada desde la app de escritorio
-    socket.on('test_stream_event', (eventData) => {
+    on('test_stream_event', (eventData) => {
         const ev = eventData && typeof eventData === 'object' ? eventData : {};
         emitAlert({
             type: ev.type || 'sub', platform: ev.platform || 'twitch', username: ev.username || 'UsuarioDePrueba',
@@ -814,7 +842,7 @@ function onSocketConnection(socket) {
     });
 
     // Donaciones importadas por la app (Streamlabs, StreamElements): entran como una alerta más
-    socket.on('external_stream_event', (eventData) => {
+    on('external_stream_event', (eventData) => {
         const ev = eventData && typeof eventData === 'object' ? eventData : {};
         if (!['streamlabs', 'streamelements'].includes(ev.platform)) return;
         emitAlert({
@@ -826,7 +854,7 @@ function onSocketConnection(socket) {
     // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina.
     // Dos canales: 'video' (se ve) y 'music' (canciones pedidas, solo suenan).
     const channelOf = (data) => (data && data.channel === 'music' ? 'music' : 'video');
-    socket.on('videoshare_play', (video) => {
+    on('videoshare_play', (video) => {
         const validId = video && (
             (video.type === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(video.id)) ||
             (video.type === 'tiktok' && /^\d+$/.test(video.id)));
@@ -846,17 +874,17 @@ function onSocketConnection(socket) {
             overlap: video.overlap !== false, duck: num(video.duck, 100)
         });
     });
-    socket.on('videoshare_stop', (data) => io.emit('videoshare_stop', { channel: channelOf(data) }));
-    socket.on('videoshare_pause', (data) => io.emit('videoshare_pause', { channel: channelOf(data) }));
-    socket.on('videoshare_resume', (data) => io.emit('videoshare_resume', { channel: channelOf(data) }));
-    socket.on('videoshare_volume', (data) => io.emit('videoshare_volume', {
+    on('videoshare_stop', (data) => io.emit('videoshare_stop', { channel: channelOf(data) }));
+    on('videoshare_pause', (data) => io.emit('videoshare_pause', { channel: channelOf(data) }));
+    on('videoshare_resume', (data) => io.emit('videoshare_resume', { channel: channelOf(data) }));
+    on('videoshare_volume', (data) => io.emit('videoshare_volume', {
         channel: channelOf(data),
         volume: Math.min(100, Math.max(0, Math.floor(Number(data && data.volume) || 0)))
     }));
-    socket.on('videoshare_ended', (data) => io.emit('videoshare_ended', data));
+    on('videoshare_ended', (data) => io.emit('videoshare_ended', data));
 
     // Kick Plays: la app manda los comandos ejecutados y los votos; el overlay (OBS) los muestra
-    socket.on('kickplays_event', (data) => {
+    on('kickplays_event', (data) => {
         if (!data || typeof data !== 'object') return;
         io.emit('kickplays_event', {
             user: String(data.user || '').slice(0, 40),
@@ -865,14 +893,14 @@ function onSocketConnection(socket) {
             votes: Number(data.votes) || 0
         });
     });
-    socket.on('kickplays_state', (data) => {
+    on('kickplays_state', (data) => {
         if (!data || typeof data !== 'object') return;
         io.emit('kickplays_state', data);
     });
 
     // Emotes: la app avisa que cambió la biblioteca de 7TV y pide los efectos del overlay
-    socket.on('emotes_updated', () => io.emit('emotes_updated'));
-    socket.on('emote_combo', (data) => {
+    on('emotes_updated', () => io.emit('emotes_updated'));
+    on('emote_combo', (data) => {
         if (!data || !safeUrl(data.url)) return;
         io.emit('emote_combo', {
             phase: data.phase === 'end' ? 'end' : 'update', name: clip(data.name, 100), url: data.url,
@@ -880,7 +908,7 @@ function onSocketConnection(socket) {
             position: POSITIONS.includes(data.position) ? data.position : 'bottom-left'
         });
     });
-    socket.on('emote_rain', (data) => {
+    on('emote_rain', (data) => {
         if (!data || !safeUrl(data.url)) return;
         io.emit('emote_rain', {
             name: clip(data.name, 100), url: data.url,
@@ -890,30 +918,30 @@ function onSocketConnection(socket) {
     });
 
     // Chaos Mod: la app lleva las rondas; el overlay dibuja la votación y avisa cada efecto
-    socket.on('chaos_state', (data) => {
+    on('chaos_state', (data) => {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 20000) return;
         chaosState = data;
         io.emit('chaos_state', data);
     });
     // Comunidad: la app lleva encuestas, predicciones, metas y rankings; los overlays dibujan
-    socket.on('community_state', (data) => {
+    on('community_state', (data) => {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 60000) return;
         communityState = data;
         io.emit('community_state', data);
     });
     // Extensible: la app lleva el contador y manda el tiempo que queda; el overlay cuenta hacia atrás
-    socket.on('subathon_state', (data) => {
+    on('subathon_state', (data) => {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 4000) return;
         subathonState = data;
         io.emit('subathon_state', data);
     });
-    socket.on('chaos_effect', (data) => {
+    on('chaos_effect', (data) => {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 2000) return;
         io.emit('chaos_effect', data);
     });
 
     // Casino: la app lleva la mesa y manda el estado completo; el overlay solo lo dibuja
-    socket.on('casino_state', (data) => {
+    on('casino_state', (data) => {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 20000) return;
         casinoState = data;
         io.emit('casino_state', data);
@@ -924,7 +952,7 @@ function onSocketConnection(socket) {
         const p = clip(v, 300);
         return /^chars\/[\w\-. /]+$/.test(p) && !p.includes('..') ? p : '';
     };
-    socket.on('aichar_state', (data) => {
+    on('aichar_state', (data) => {
         if (!data || typeof data !== 'object' || !Array.isArray(data.characters)) return;
         aicharState = {
             subtitles: data.subtitles !== false,
@@ -944,8 +972,8 @@ function onSocketConnection(socket) {
         };
         io.emit('aichar_state', aicharState);
     });
-    socket.on('aichar_think', (data) => io.emit('aichar_think', { char: clip(data && data.char, 40) }));
-    socket.on('aichar_say', (data) => {
+    on('aichar_think', (data) => io.emit('aichar_think', { char: clip(data && data.char, 40) }));
+    on('aichar_say', (data) => {
         if (!data || typeof data !== 'object') return;
         const audio = typeof data.audio === 'string' && /^speech\/[\w-]+\.(wav|mp3)$/.test(data.audio) ? data.audio : '';
         io.emit('aichar_say', {
@@ -956,11 +984,11 @@ function onSocketConnection(socket) {
             speed: Math.min(2, Math.max(0.5, Number(data.speed) || 1)), muted: !!data.muted
         });
     });
-    socket.on('aichar_stop', () => io.emit('aichar_stop'));
-    socket.on('aichar_done', (data) => io.emit('aichar_done', { id: Math.floor(Number(data && data.id) || 0) }));
+    on('aichar_stop', () => io.emit('aichar_stop'));
+    on('aichar_done', (data) => io.emit('aichar_done', { id: Math.floor(Number(data && data.id) || 0) }));
 
     // Ahora suena: la app manda el tema y si se muestra; se guarda para los que entran después
-    socket.on('nowplaying_state', (data) => {
+    on('nowplaying_state', (data) => {
         if (!data || typeof data !== 'object') return;
         const t = data.track && typeof data.track === 'object' ? data.track : null;
         nowPlayingState = {
@@ -998,11 +1026,18 @@ for (const [toolId, tool] of Object.entries(TOOLS)) {
         cors: { origin: (origin, cb) => cb(null, originOk(origin)) },
         // Vale para WebSocket y para polling: una web cualquiera no puede ni conectarse
         allowRequest: (req, cb) => {
-            const ok = originOk(req.headers.origin);
+            const ok = hostOk(req.headers.host) && originOk(req.headers.origin);
             if (!ok) console.warn(`[Sistema] Conexión rechazada desde ${req.headers.origin}`);
             cb(null, ok);
         },
         maxHttpBufferSize: 4e6,
+    });
+    // allowRequest corre solo en el handshake: esto revisa también cada POST del polling (DNS rebinding)
+    ioServer.engine.use((req, res, next) => {
+        if (hostOk(req.headers.host) && originOk(req.headers.origin)) return next();
+        console.warn(`[Sistema] Pedido de Socket.IO rechazado (host ${req.headers.host}, origen ${req.headers.origin})`);
+        res.writeHead(403);
+        res.end();
     });
     ioServer.on('connection', onSocketConnection);
     ioServers.push(ioServer);

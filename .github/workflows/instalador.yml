@@ -10,6 +10,8 @@ on:
       - "installer/**"
       - "tools/armar_instalador.py"
       - "tools/empaquetar.py"
+      - "backend/*.js"
+      - "backend/package*.json"
       - "requirements-lock.txt"
       - "app/hub_paths.py"
       - ".github/workflows/instalador.yml"
@@ -64,6 +66,19 @@ jobs:
           Push-Location "$app\backend"
           node -e "for (const m of ['express','socket.io','axios','tmi.js','tiktok-live-connector','youtube-chat']) require(m); console.log('node ok')"
           if ($LASTEXITCODE) { exit 1 }
+          # Que los paquetes carguen no alcanza: el servidor instalado tiene que arrancar de verdad
+          $srv = Start-Process node -ArgumentList "server.js" -PassThru -NoNewWindow `
+            -RedirectStandardOutput "$env:RUNNER_TEMP\server.out" -RedirectStandardError "$env:RUNNER_TEMP\server.err"
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $srv.HasExited; $i++) {
+            Start-Sleep -Milliseconds 500
+            if (Select-String -Path "$env:RUNNER_TEMP\server.out" -Pattern "Servidor corriendo" -Quiet) { $ok = $true; break }
+          }
+          if (-not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
+          if (-not $ok) {
+            Get-Content "$env:RUNNER_TEMP\server.out", "$env:RUNNER_TEMP\server.err" -ErrorAction SilentlyContinue
+            Write-Error "El servidor instalado no arranca"; exit 1
+          }
           Pop-Location
 
       - uses: actions/upload-artifact@v4

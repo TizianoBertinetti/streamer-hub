@@ -4,12 +4,13 @@ Antes vivía al principio de streamer_hub.pyw.
 """
 import json
 import os
+import secrets
 import socket
 import subprocess
 import threading
 
 import socketio
-from PySide6.QtCore import QTimer, QProcess, Signal, QObject, QThread, QUrl
+from PySide6.QtCore import QTimer, QProcess, QProcessEnvironment, Signal, QObject, QThread, QUrl
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 
 from ui_theme import theme
@@ -22,6 +23,10 @@ MULTICHAT_DIR = os.path.join(BASE_DIR, "backend")
 CONFIG_PATH = os.path.join(MULTICHAT_DIR, "config.json")
 NODE_SCRIPT = os.path.join(MULTICHAT_DIR, "server.js")
 SERVER_PID_PATH = os.path.join(MULTICHAT_DIR, ".server.pid")
+
+# Token de esta sesión: Node lo recibe al arrancar (HUB_TOKEN) y solo acepta alertas, videos y voces
+# de quien lo tenga (la app). Así ni una web ni otro programa de la PC pueden mandar cosas al aire.
+SESSION_TOKEN = secrets.token_urlsafe(32)
 
 def read_config():
     try:
@@ -190,6 +195,9 @@ class ServerManager(QObject):
         self.process = QProcess(self)
         self.process.setWorkingDirectory(MULTICHAT_DIR)
         self.process.setProcessChannelMode(QProcess.MergedChannels)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("HUB_TOKEN", SESSION_TOKEN)
+        self.process.setProcessEnvironment(env)
         self.process.started.connect(self._write_pid_file)
         self.process.readyReadStandardOutput.connect(self._read_output)
         self.process.errorOccurred.connect(self._on_error)
@@ -236,7 +244,7 @@ class ServerManager(QObject):
         def run():
             try:
                 # Con una función como URL, cada reintento usa el puerto actual (puede cambiar en Ajustes)
-                sio.connect(lambda: tool_url("multichat"), retry=True)
+                sio.connect(lambda: tool_url("multichat"), auth={"token": SESSION_TOKEN}, retry=True)
             except Exception as e:
                 self.log_line.emit(f"[Hub] Error de Socket.IO: {e}")
 
@@ -247,6 +255,7 @@ class ServerManager(QObject):
         """Manda la config en caliente: el servidor reconecta las plataformas sin reiniciar Node."""
         req = QNetworkRequest(QUrl(tool_url("multichat", "/api/config")))
         req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        req.setRawHeader(b"X-Hub-Token", SESSION_TOKEN.encode())
         reply = self.net.post(req, json.dumps(data).encode('utf-8'))
         reply.finished.connect(lambda: self._on_config_pushed(reply))
 
@@ -254,6 +263,7 @@ class ServerManager(QObject):
         """Manda los filtros del chat y los minutos de historial: no reconecta las plataformas."""
         req = QNetworkRequest(QUrl(tool_url("multichat", "/api/chat-filters")))
         req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        req.setRawHeader(b"X-Hub-Token", SESSION_TOKEN.encode())
         reply = self.net.post(req, json.dumps(data).encode('utf-8'))
         reply.finished.connect(reply.deleteLater)
 

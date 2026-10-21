@@ -9,6 +9,7 @@ un LEEME y una configuración en blanco. No lleva tus ajustes, cuentas, emotes, 
 import datetime
 import json
 import os
+import re
 import sys
 import zipfile
 
@@ -19,9 +20,13 @@ ROOT = "Streamer Hub"
 INCLUDE = (
     "streamer_hub.pyw", "requirements.txt",
     "app/", "assets/",
-    "backend/server.js", "backend/kick_events.js", "backend/package.json", "backend/package-lock.json",
+    "backend/package.json", "backend/package-lock.json",
     "backend/tools.json", "backend/public",   # backend/public y backend/public_<herramienta>/
 )
+# Los módulos del servidor (server.js y lo que requiere) van todos: si se suma uno nuevo y quedara
+# afuera, el servidor no arranca en la PC del que instala. Los tests del servidor no.
+BACKEND_JS = re.compile(r"backend/[\w-]+\.js")
+BACKEND_JS_SKIP = re.compile(r".*\.test\.js")
 # Aun dentro de la lista blanca, nunca: estado del usuario y basura de ejecución
 SKIP_DIRS = {"__pycache__", "custom", "chars", "speech", "node_modules", "_archive", ".pytest_cache"}
 SKIP_FILES = {"hub_settings.json", "emotes_cache.json", "points.json", "subathon.json", "chat_history.json",
@@ -41,7 +46,8 @@ def files_to_pack(src=SRC):
         for f in sorted(files):
             rel = rel_base + f
             if rel not in ALLOW:
-                if not rel.startswith(INCLUDE):
+                server_module = BACKEND_JS.fullmatch(rel) and not BACKEND_JS_SKIP.fullmatch(rel)
+                if not (rel.startswith(INCLUDE) or server_module):
                     continue
                 if f in SKIP_FILES or f.startswith(".") or os.path.splitext(f)[1].lower() in SKIP_EXT:
                     continue
