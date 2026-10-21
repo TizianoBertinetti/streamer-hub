@@ -90,8 +90,10 @@ flowchart LR
   (registrado en [`backend/tools.json`](backend/tools.json)), editable desde *Ajustes → Puertos locales*.
   `io.emit` llega a todos los puertos, así herramientas en puertos distintos se hablan entre sí.
 - **Solo local y con control de origen.** El servidor escucha únicamente en `127.0.0.1` y solo acepta
-  pedidos y sockets de sus propias páginas o de la app ([`backend/origin.js`](backend/origin.js)):
-  una página cualquiera abierta en el navegador no puede mandar alertas falsas. Los mensajes del
+  pedidos y sockets de sus propias páginas o de la app ([`backend/origin.js`](backend/origin.js)),
+  dirigidos a `127.0.0.1` o `localhost` (contra el DNS rebinding). Lo que sale al aire (alertas,
+  videos, la voz de los personajes) exige además el token de sesión que la app le pasa a Node al
+  lanzarlo (`HUB_TOKEN`): ni una página del navegador ni otro programa de la PC pueden mandarlo. Los mensajes del
   chat se sanean antes de dibujarse (XSS) y `POST /api/config` valida cada campo.
 - **Claves cifradas.** Contraseñas y tokens (OBS, Kick, YouTube, Streamlabs) se guardan cifrados con
   DPAPI de Windows ([`app/secret_store.py`](app/secret_store.py)) y nunca entran en las copias ni en el paquete.
