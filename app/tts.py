@@ -30,6 +30,8 @@ URL_RE = re.compile(r"(https?://\S+|www\.\S+)", re.IGNORECASE)
 KICK_EMOTE_RE = re.compile(r"\[emote:\d+:[^\]]*\]")
 REPEAT_RE = re.compile(r"(.)\1{3,}")
 SPACES_RE = re.compile(r"\s+")
+JOB_TIMEOUT = 30          # segundos de más que puede tardar un mensaje antes de darlo por trabado
+CHARS_PER_SECOND = 8      # para estimar cuánto puede tardar en leerse (bien lento, para no cortar a nadie)
 
 
 from tts_neural import PREFIX as NEURAL_PREFIX, NeuralWorker  # noqa: E402
@@ -227,6 +229,11 @@ class TtsEngine(QObject):
         self.outputs = []
         self._last_use = {}  # (plataforma, usuario) -> time.monotonic()
         self._listed = set()  # arquitecturas que ya reportaron sus voces
+        self._started = 0.0   # cuándo empezó a leerse el mensaje actual
+        # Si un worker se traba (SAPI colgado, red que no contesta) la cola no puede quedar parada
+        self._watchdog = QTimer(self)
+        self._watchdog.setInterval(2000)
+        self._watchdog.timeout.connect(self._check_stuck)
 
         self.workers = {}
         for arch in ("64", "32"):
@@ -263,6 +270,7 @@ class TtsEngine(QObject):
     def start(self):
         for worker in self.workers.values():
             worker.start()
+        self._watchdog.start()
 
     def shutdown(self):
         for worker in self.workers.values():
@@ -535,7 +543,7 @@ class TtsEngine(QObject):
             voice = self.settings.get("default_voice", "")
         self.queue.append({"user": username, "platform": platform, "text": text,
                            "voice": voice, "source": source})
-        self._log(f"＋ @{username} ({source}, {short_voice_name(voice)}): {text}")
+        self._log(f"○ @{username} ({source}, {short_voice_name(voice)}): {text}")
         self._emit_queue()
         self._pump()
         return True
@@ -583,11 +591,30 @@ class TtsEngine(QObject):
         self._pump()
 
     # --- Control de la cola ---
+    def _worker_for(self, voice):
+        # Una voz en línea se puede probar antes de agregarla: todavía no está en la lista
+        fallback = "online" if voice.startswith(ONLINE_PREFIX) else "64"
+        return self.workers.get(self.voices.get(voice, fallback))
+
     def skip(self):
         if self.current:
-            worker = self.workers.get(self.voices.get(self.current["voice"], "64"))
+            worker = self._worker_for(self.current["voice"])
             if worker:
                 worker.skip()
+
+    def job_limit(self, text):
+        """Segundos que puede tardar un mensaje antes de darlo por trabado."""
+        return JOB_TIMEOUT + len(text) / CHARS_PER_SECOND
+
+    def _check_stuck(self):
+        item = self.current
+        if item and time.monotonic() - self._started > self.job_limit(item.get("spoken", item["text"])):
+            self._log(f"△ La voz {short_voice_name(item['voice'])} se trabó: se omite el mensaje y se reinicia")
+            worker = self._worker_for(item["voice"])
+            if worker is not None and worker.busy:
+                worker.skip()
+            else:
+                self._on_job_finished(False, "trabado")
 
     def remove(self, index):
         if 0 <= index < len(self.queue):
@@ -608,9 +635,7 @@ class TtsEngine(QObject):
         if self.paused or self.current or not self.queue:
             return
         item = self.queue[0]
-        # Una voz en línea se puede probar antes de agregarla: todavía no está en la lista
-        fallback = "online" if item["voice"].startswith(ONLINE_PREFIX) else "64"
-        worker = self.workers.get(self.voices.get(item["voice"], fallback))
+        worker = self._worker_for(item["voice"])
         if worker is None or not worker.is_ready or worker.busy:
             return  # se reintenta cuando el worker avise "ready"
         self.queue.pop(0)
@@ -619,6 +644,8 @@ class TtsEngine(QObject):
         spoken = item["text"]
         if self.settings.get("read_username", True) and item["user"] and item.get("source") != "alerta":
             spoken = f"{item['user']} dice: {spoken}"
+        item["spoken"] = spoken
+        self._started = time.monotonic()
         worker.speak(item["voice"], spoken, vcfg.get("volume", 100), vcfg.get("rate", 0),
                      self.settings.get("output", ""))
         self.now_playing.emit(self._describe(item))

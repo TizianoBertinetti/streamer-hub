@@ -95,10 +95,13 @@ Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de 
 
 - Personajes IA (al estilo de los de DougDoug), en *En vivo*:
   - `aichar.py` — motor: a quién va cada mensaje (comando del personaje, `!ia` al principal, nombrarlo,
-    uno al azar, alertas, micrófono), cola de a uno con prioridad para lo del streamer, memoria por
-    personaje, limpieza de la respuesta y expresión elegida por la IA (`[feliz] ...`). La voz se graba a
-    `backend/public_aichar/speech/*.wav` con un worker SAPI propio (`tts_worker.ps1` con `file`) y la
-    reproduce el overlay, que mueve la boca con el volumen y avisa `aichar_done`. Imágenes y modelos
+    uno al azar, la escucha del chat cada N segundos, alertas, micrófono), cola de a uno con prioridad
+    para lo del streamer, memoria por personaje, limpieza de la respuesta y expresión elegida por la IA
+    (`[feliz] ...`). La voz se graba a `backend/public_aichar/speech/` (.wav con un worker SAPI propio,
+    `tts_worker.ps1` con `file`; las neuronales y en línea con `tts_neural`/`tts_online`, .mp3 estas) y la
+    reproduce el overlay, que mueve la boca con el volumen y avisa `aichar_done`; con una salida de audio
+    elegida suena desde la app (`VoicePlayer`) y el overlay va mudo. Con `only_talking` el personaje
+    aparece solo mientras habla. Imágenes y modelos
     Live2D copiados a `backend/public_aichar/chars/<id>/` (no versionado; entra en la copia de seguridad).
   - `aichar_llm.py` — Gemini 3 (`generateContent`; 3.8 Flash, 3.5 Flash-Lite o 3.1 Pro, con `thinkingLevel: low`;
     un modelo 2.x viejo de los ajustes pasa solo a 3.8 Flash) u OpenAI (`chat/completions`, o un servicio compatible)

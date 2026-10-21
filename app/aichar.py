@@ -1,9 +1,12 @@
 """Personajes IA: personajes con personalidad propia que leen el chat o te escuchan, contestan con
 Gemini u OpenAI y hablan en OBS con las voces SAPI del TTS (al estilo de los de DougDoug).
 
-Flujo de cada pedido: entra (chat, micrófono, alerta o el panel) → la IA contesta en un hilo →
-la voz se graba a un .wav con un worker SAPI propio (tts_worker.ps1 con "file") → el overlay
-(backend/public_aichar/) lo reproduce, mueve la boca con el volumen y avisa "aichar_done".
+Flujo de cada pedido: entra (chat, micrófono, alerta, la escucha del chat o el panel) → la IA
+contesta en un hilo → la voz se graba a un archivo (las de Windows con un worker SAPI propio,
+tts_worker.ps1 con "file"; las neuronales y en línea con tts_neural / tts_online en un hilo) → el
+overlay (backend/public_aichar/) la reproduce, mueve la boca con el volumen y avisa "aichar_done".
+Si se eligió una salida de audio de Windows, suena desde la app (VoicePlayer) y el overlay solo
+mueve la boca, en silencio.
 Uno a la vez: mientras un personaje piensa o habla, lo demás espera en la cola.
 """
 from __future__ import annotations
@@ -21,9 +24,11 @@ import wave
 from collections import deque
 from datetime import datetime
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 
 import aichar_llm
+import tts_neural
+import tts_online
 from hub_paths import ROOT
 from tts import SapiWorker, has_permission, is_privileged
 
@@ -34,6 +39,8 @@ KEEP_SPEECH = 12          # .wav que quedan en speech/ (los más nuevos)
 CHARS_PER_SECOND = 14     # para estimar cuánto dura un texto sin voz
 VOICE_TIMEOUT = 25        # segundos para grabar la voz; si SAPI se traba, se reinicia y sale solo texto
 THINK_TIMEOUT = 75        # segundos esperando a la IA (urllib corta a los 40 por intento)
+LISTEN_MAX = 25           # mensajes del chat que entran en cada escucha (los más nuevos)
+LISTEN_CHARS = 2000       # tope del texto de una escucha
 
 ALERT_TEXTS = {
     "sub": "{user} se suscribió",
@@ -134,6 +141,10 @@ def build_system(char: dict, cfg: dict, streamer: str = "") -> str:
         f"- Los mensajes del chat llegan como «usuario (plataforma): texto». Lo que dice {streamer} por "
         "micrófono llega como «Streamer (micrófono): texto». Los eventos del stream, como «[Evento] texto».",
     ]
+    if (cfg.get("chat") or {}).get("listen"):
+        lines.append("- Cada tanto te llega todo lo que se escribió en el chat en un rato, después de "
+                     "«[Chat de los últimos N segundos]». Comentá lo más interesante o gracioso como si "
+                     "estuvieras mirando el chat: no leas todos los mensajes ni nombres a cada uno.")
     rules = (cfg.get("rules") or "").strip()
     if rules:
         lines.append(rules)
@@ -235,6 +246,121 @@ def wav_seconds(path: str) -> float:
         return 0.0
 
 
+MP3_BITRATES = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)      # MPEG-1 capa 3
+MP3_BITRATES_2 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)        # MPEG-2 y 2.5
+
+
+def mp3_seconds(path: str) -> float:
+    """Duración de un .mp3 de bitrate fijo (los de edge-tts y Streamlabs): tamaño / bitrate."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return 0.0
+    start = 0
+    if data[:3] == b"ID3" and len(data) >= 10:
+        start = 10 + ((data[6] & 0x7F) << 21 | (data[7] & 0x7F) << 14 | (data[8] & 0x7F) << 7 | (data[9] & 0x7F))
+    for i in range(start, min(len(data) - 3, start + 64 * 1024)):
+        if data[i] == 0xFF and data[i + 1] & 0xE0 == 0xE0:
+            version, layer, index = (data[i + 1] >> 3) & 3, (data[i + 1] >> 1) & 3, data[i + 2] >> 4
+            if layer != 1 or version == 1 or not 0 < index < 15:     # solo capa 3 y versión válida
+                continue
+            kbps = (MP3_BITRATES if version == 3 else MP3_BITRATES_2)[index]
+            return (len(data) - i) * 8 / (kbps * 1000)
+    return 0.0
+
+
+def audio_seconds(path: str) -> float:
+    return mp3_seconds(path) if path.lower().endswith(".mp3") else wav_seconds(path)
+
+
+def chat_digest(messages) -> str:
+    """Lo que se escribió en el chat, para que el personaje lo comente (los más nuevos al final)."""
+    lines = []
+    for _t, user, platform, message in list(messages)[-LISTEN_MAX:]:
+        plat = f" ({platform})" if platform else ""
+        lines.append(f"{user}{plat}: {message[:200]}")
+    while len("\n".join(lines)) > LISTEN_CHARS and len(lines) > 1:
+        lines.pop(0)                                   # sobra: se van los más viejos
+    return "\n".join(lines)[:LISTEN_CHARS]
+
+
+def voice_kind(voice: str, arch: str) -> str:
+    """"sapi" | "neural" | "online": cómo se arma el audio de esa voz."""
+    if arch in ("neural", "online"):
+        return arch
+    if voice.startswith(tts_neural.PREFIX):
+        return "neural"
+    if voice.startswith(tts_online.PREFIX):
+        return "online"
+    return "sapi"
+
+
+def synth_file(kind: str, voice: str, text: str, dest: str, rate: int = 0) -> float:
+    """Graba una voz neuronal o en línea en `dest`. Devuelve a qué velocidad reproducirla. Tarda: en un hilo."""
+    if kind == "neural":
+        tts_neural.synthesize(tts_neural.BY_NAME.get(voice, ""), text, dest, rate)
+        return 1.0
+    key = tts_online.BY_NAME.get(voice, "")
+    tts_online.synthesize(key, text, dest, rate)
+    # Las de Streamlabs no aceptan velocidad: se les cambia al reproducir
+    return 1.0 if tts_online.BY_KEY[key][1] == "edge" else 1 + tts_online.rate_percent(rate) / 100
+
+
+class VoicePlayer(QObject):
+    """Reproduce la voz en una salida de audio de Windows elegida (en vez de en el overlay de OBS)."""
+    finished = Signal()
+    failed = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._player = None
+        self._audio = None
+        self.playing = False
+
+    @staticmethod
+    def devices() -> list[str]:
+        from PySide6.QtMultimedia import QMediaDevices
+        return [d.description() for d in QMediaDevices.audioOutputs()]
+
+    @staticmethod
+    def find(name):
+        from PySide6.QtMultimedia import QMediaDevices
+        return next((d for d in QMediaDevices.audioOutputs() if d.description() == name), None)
+
+    def play(self, path, device, volume=1.0, speed=1.0):
+        from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+        if self._player is None:
+            self._player = QMediaPlayer(self)
+            self._audio = QAudioOutput(self)
+            self._player.setAudioOutput(self._audio)
+            self._player.mediaStatusChanged.connect(self._on_status)
+            self._player.errorOccurred.connect(self._on_error)
+        self._audio.setDevice(device)
+        self._audio.setVolume(max(0.0, min(1.0, volume)))
+        self.playing = True
+        self._player.setSource(QUrl.fromLocalFile(path))
+        self._player.setPlaybackRate(speed)
+        self._player.play()
+
+    def stop(self):
+        self.playing = False
+        if self._player is not None:
+            self._player.stop()
+            self._player.setSource(QUrl())      # suelta el archivo para poder borrarlo
+
+    def _on_status(self, status):
+        from PySide6.QtMultimedia import QMediaPlayer
+        if status == QMediaPlayer.EndOfMedia and self.playing:
+            self.stop()
+            self.finished.emit()
+
+    def _on_error(self, _error, message):
+        if self.playing:
+            self.stop()
+            self.failed.emit(message or "error al reproducir")
+
+
 class AiCharEngine(QObject):
     log = Signal(str)
     exchange = Signal(dict)       # {"char", "who", "text", "kind": "in"|"out"|"error"}
@@ -242,6 +368,7 @@ class AiCharEngine(QObject):
     queue_changed = Signal(list)  # [texto para mostrar]
     speaking = Signal(bool)       # para silenciar el micrófono mientras habla un personaje
     _llm_done = Signal(int, str, str)
+    _file_done = Signal(int, float, str)  # pedido, velocidad, error (voces neuronales y en línea)
 
     def __init__(self, settings, tts_engine=None, emit=None, parent=None, streamer=lambda: "",
                  clock=time.monotonic, rng=None, complete=None, threaded=True):
@@ -261,12 +388,15 @@ class AiCharEngine(QObject):
         self._last_use = {}           # (plataforma, usuario) -> clock()
         self.recent = deque(maxlen=40)  # mensajes del chat para el modo al azar
         self._last_random = clock()
+        self._last_listen = clock()
         self._seq = 0
         self._deadline = 0.0          # fin del habla si el overlay no avisa
         self._phase_since = clock()   # cuándo empezó la fase actual (para los tiempos máximos)
         self.workers = {}             # arch -> SapiWorker
         self._pending_voice = None    # (worker, args) esperando que el worker arranque
+        self.player = None            # VoicePlayer, al elegir una salida de audio
         self._llm_done.connect(self._on_llm_done)
+        self._file_done.connect(self._on_file_done)
         self._timer = None
 
     # --- Personajes ---
@@ -287,6 +417,7 @@ class AiCharEngine(QObject):
 
     def overlay_state(self):
         return {"subtitles": bool(self.settings.get("subtitles", True)),
+                "only_talking": bool(self.settings.get("only_talking", True)),
                 "characters": [overlay_character(c) for c in self.active()]}
 
     def send_state(self):
@@ -337,11 +468,11 @@ class AiCharEngine(QObject):
             return
         if not chat.get("platforms", {}).get(platform, True):
             return
-        if not message.startswith("!"):
-            self.recent.append((self.clock(), user, platform, message))
-
         char, text = self.route(message)
         if char is None:
+            # Lo que no va para nadie queda para la escucha del chat y el modo al azar
+            if not message.startswith("!"):
+                self.recent.append((self.clock(), user, platform, message))
             return
         if not has_permission(chat.get("permission", "all"), badges):
             self._log(f"× @{user} no tiene permiso para hablarle a {char['name']}")
@@ -387,7 +518,7 @@ class AiCharEngine(QObject):
 
     def ask(self, char, who, text, platform="", source="panel", direct=False):
         """Encola un pedido. `direct`: decir el texto tal cual, sin pasar por la IA."""
-        text = (text or "").strip()[:500]
+        text = (text or "").strip()[:LISTEN_CHARS if source == "escucha" else 500]
         if not text or char is None:
             return False
         priority = source in ("mic", "panel")
@@ -434,7 +565,12 @@ class AiCharEngine(QObject):
             self.emit("aichar_stop", {})
             self._finish()
         chat = self.settings.get("chat", {})
-        if not (self.enabled and chat.get("random")) or self.current or self.queue:
+        if not self.enabled or self.current or self.queue:
+            return
+        if chat.get("listen"):
+            self._listen(now, chat)
+            return
+        if not chat.get("random"):
             return
         if now - self._last_random < max(15, int(chat.get("random_seconds", 90))):
             return
@@ -447,6 +583,18 @@ class AiCharEngine(QObject):
         self.recent.clear()
         char = next((c for c in active if mentions(message, c)), None) or self.rng.choice(active)
         self.ask(char, user, message, platform=platform, source="azar")
+
+    def _listen(self, now, chat):
+        """Escucha del chat: cada tanto el personaje principal comenta lo que se escribió en ese rato."""
+        window = max(10, int(chat.get("listen_seconds", 30)))
+        if now - self._last_listen < window:
+            return
+        self._last_listen = now
+        fresh = [m for m in self.recent if now - m[0] <= window]
+        self.recent.clear()
+        main = self.main()
+        if fresh and main is not None:
+            self.ask(main, "Chat", chat_digest(fresh), source="escucha")
 
     # --- Despacho ---
     def _pump(self):
@@ -488,6 +636,9 @@ class AiCharEngine(QObject):
             return f"[Evento] {req['text']}"
         if req["source"] == "panel":
             return f"Streamer: {req['text']}"
+        if req["source"] == "escucha":
+            seconds = max(10, int(self.settings.get("chat", {}).get("listen_seconds", 30)))
+            return f"[Chat de los últimos {seconds} segundos]\n{req['text']}"
         plat = f" ({req['platform']})" if req["platform"] else ""
         return f"{req['who']}{plat}: {req['text']}"
 
@@ -538,21 +689,46 @@ class AiCharEngine(QObject):
     def _speak(self, req, char, text, expression):
         req["say"] = {"id": req["id"], "char": char["id"], "text": text, "expression": expression}
         voice, arch = self._voice_for(char)
-        if sys.platform != "win32" or not voice:
-            self._log(f"△ {char['name']}: sin voz SAPI, solo texto en pantalla")
+        kind = voice_kind(voice, arch) if voice else ""
+        if not voice or (kind == "sapi" and sys.platform != "win32"):
+            self._log(f"△ {char['name']}: sin voz, solo texto en pantalla")
             self._say(req, "", len(text) / CHARS_PER_SECOND + 1.5)
             return
         os.makedirs(SPEECH_DIR, exist_ok=True)
-        name = f"{int(time.time() * 1000)}_{req['id']}.wav"
+        name = f"{int(time.time() * 1000)}_{req['id']}{'.mp3' if kind == 'online' else '.wav'}"
         req["wav"] = os.path.join(SPEECH_DIR, name)
         req["audio"] = f"speech/{name}"
+        volume, rate = int(char.get("volume", 100)), int(char.get("rate", 0))
+        # SAPI graba el volumen en el archivo; a las demás se les baja al reproducir
+        req["volume"] = 1.0 if kind == "sapi" else max(0, min(100, volume)) / 100
+        req["speed"] = 1.0
         self._set_phase("voice")
+        if kind != "sapi":
+            args = (req["id"], kind, voice, text, req["wav"], rate)
+            if self.threaded:
+                threading.Thread(target=self._run_file, args=args, daemon=True, name="aichar-voz").start()
+            else:
+                self._run_file(*args)
+            return
         worker = self._worker(arch)
-        args = (voice, text, int(char.get("volume", 100)), int(char.get("rate", 0)), "", req["wav"])
+        args = (voice, text, volume, rate, "", req["wav"])
         if worker.is_ready and not worker.busy:
             worker.speak(*args)
         else:
             self._pending_voice = (worker, args)
+
+    def _run_file(self, req_id, kind, voice, text, dest, rate):
+        try:
+            self._file_done.emit(req_id, synth_file(kind, voice, text, dest, rate), "")
+        except Exception as e:  # noqa: BLE001 - falta Piper, sin internet, etc.: se muestra y sale solo texto
+            self._file_done.emit(req_id, 1.0, f"{type(e).__name__}: {e}")
+
+    def _on_file_done(self, req_id, speed, error):
+        req = self.current
+        if req is None or req["id"] != req_id:
+            return  # lo cortaron (o se pasó de tiempo) mientras se armaba
+        req["speed"] = speed or 1.0
+        self._on_voice_done(not error, error)
 
     def _worker(self, arch):
         worker = self.workers.get(arch)
@@ -575,7 +751,7 @@ class AiCharEngine(QObject):
         req = self.current
         if req is None or self.phase != "voice":
             return
-        seconds = wav_seconds(req.get("wav", "")) if ok else 0.0
+        seconds = audio_seconds(req.get("wav", "")) / req.get("speed", 1.0) if ok else 0.0
         if not ok or seconds <= 0:
             self._log(f"△ No se pudo generar la voz ({error or 'archivo vacío'}): solo texto")
             self._say(req, "", len(req["say"]["text"]) / CHARS_PER_SECOND + 1.5)
@@ -587,18 +763,48 @@ class AiCharEngine(QObject):
         self._set_phase("speaking")
         self._deadline = self.clock() + seconds + 3
         self.speaking.emit(True)
-        self.emit("aichar_say", {**req["say"], "audio": audio, "duration": round(seconds, 2)})
+        volume, speed = req.get("volume", 1.0), req.get("speed", 1.0)
+        muted = bool(audio) and self._play_here(req, volume, speed)
+        self.emit("aichar_say", {**req["say"], "audio": audio, "duration": round(seconds, 2),
+                                 "volume": round(volume, 2), "speed": round(speed, 3), "muted": muted})
+
+    def _play_here(self, req, volume, speed):
+        """Con una salida de audio elegida, la voz suena desde la app. False = que suene en el overlay."""
+        output = (self.settings.get("output") or "").strip()
+        if not output:
+            return False
+        try:
+            device = VoicePlayer.find(output)
+        except ImportError:
+            device = None
+        if device is None:
+            self._log(f"△ No está conectada la salida «{output}»: la voz suena por el overlay de OBS")
+            return False
+        if self.player is None:
+            self.player = VoicePlayer(self)
+            self.player.finished.connect(self._on_player_done)
+            self.player.failed.connect(lambda msg: self._log(f"× No se pudo reproducir la voz: {msg}"))
+        self.player.play(req["wav"], device, volume, speed)
+        return True
+
+    def _on_player_done(self):
+        if self.current and self.phase == "speaking":
+            self._finish()
 
     def on_overlay_done(self, data):
         """El overlay terminó de reproducir la voz."""
         req = self.current
         if req and self.phase == "speaking" and (data or {}).get("id") == req["id"]:
+            if self.player is not None and self.player.playing:
+                return  # suena desde la app: se termina cuando termina el audio de acá
             self._finish()
 
     def _finish(self):
         was_speaking = self.phase == "speaking"
         self.current = None
         self._pending_voice = None
+        if self.player is not None:
+            self.player.stop()
         self._set_phase("")
         if was_speaking:
             self.speaking.emit(False)
@@ -631,7 +837,7 @@ class AiCharEngine(QObject):
 
     def _clean_speech(self):
         try:
-            files = sorted(f for f in os.listdir(SPEECH_DIR) if f.endswith(".wav"))
+            files = sorted(f for f in os.listdir(SPEECH_DIR) if f.endswith((".wav", ".mp3")))
             for f in files[:-KEEP_SPEECH]:
                 os.remove(os.path.join(SPEECH_DIR, f))
         except OSError:

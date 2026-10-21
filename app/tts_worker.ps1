@@ -27,7 +27,11 @@ foreach ($token in $voice.GetAudioOutputs()) {
 $defaultOutput = $voice.AudioOutput
 Send 'READY'
 
-while ($null -ne ($line = [Console]::In.ReadLine())) {
+# Las líneas se leen con $input y no con [Console]::In.ReadLine(): con -File, PowerShell también lee
+# la entrada estándar por su lado y, lanzado desde la app (QProcess), ReadLine solo veía el primer
+# trabajo: los siguientes quedaban esperando para siempre (la voz "se trababa" después de la primera).
+foreach ($line in $input) {
+    if (-not $line) { continue }
     try {
         $json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))
         $job = $json | ConvertFrom-Json

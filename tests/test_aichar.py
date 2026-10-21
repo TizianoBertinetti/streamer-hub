@@ -357,3 +357,130 @@ def test_missing_key_fails_before_network():
     cfg["provider"] = "openai"
     with pytest.raises(aichar_llm.LlmError, match="OpenAI"):
         aichar_llm.complete(cfg, "s", [])
+
+
+# --- Escuchar el chat ---
+def test_listen_mode_comments_what_was_written_in_the_window():
+    eng, clock, events, ai, *_ = make(["Qué chat.", "Otra."], listen=True, listen_seconds=20)
+    chat(eng, "ana", "qué buen juego")
+    chat(eng, "beto", "!comando")            # los comandos no cuentan
+    chat(eng, "caro", "pato hola")           # va directo al pato: no entra en la escucha
+    finish(eng)
+    clock[0] += 5
+    chat(eng, "dani", "jajaja")
+    eng.tick()
+    assert len(ai.calls) == 1                # todavía no pasó la ventana
+    clock[0] += 15
+    eng.tick()
+    system, messages = ai.calls[1]
+    assert "[Chat de los últimos N segundos]" in system
+    assert messages[-1]["text"] == "[Chat de los últimos 20 segundos]\nana (kick): qué buen juego\ndani (kick): jajaja"
+    finish(eng)
+    clock[0] += 21
+    eng.tick()
+    assert len(ai.calls) == 2                # sin mensajes nuevos no dice nada
+
+
+def test_listen_only_takes_messages_inside_the_window():
+    eng, clock, events, ai, *_ = make(listen=True, listen_seconds=10)
+    chat(eng, "viejo", "esto es de antes")
+    clock[0] += 9
+    eng.tick()
+    eng._last_listen = clock[0] - 30         # como si hubiera estado hablando todo ese rato
+    clock[0] += 5
+    chat(eng, "nuevo", "recién")
+    eng.tick()
+    assert ai.calls[0][1][-1]["text"].endswith("nuevo (kick): recién")
+    assert "viejo" not in ai.calls[0][1][-1]["text"]
+
+
+def test_chat_digest_keeps_the_newest_and_caps_the_length():
+    msgs = [(0, f"u{i}", "kick", "x" * 150) for i in range(40)]
+    text = aichar.chat_digest(msgs)
+    lines = text.split("\n")
+    assert len(text) <= aichar.LISTEN_CHARS and lines[-1].startswith("u39 (kick)")
+    assert len(lines) <= aichar.LISTEN_MAX
+
+
+# --- Avatar y salida de audio ---
+def test_overlay_state_says_if_characters_show_only_while_talking():
+    eng, *_ = make()
+    assert eng.overlay_state()["only_talking"] is True
+    eng.settings["only_talking"] = False
+    assert eng.overlay_state()["only_talking"] is False
+
+
+def test_missing_output_device_falls_back_to_the_overlay(monkeypatch):
+    monkeypatch.setattr(aichar.VoicePlayer, "find", staticmethod(lambda name: None))
+    eng, clock, events, *_ = make()
+    eng.settings["output"] = "Auriculares que no están"
+    req = {"wav": "x.wav"}
+    assert eng._play_here(req, 1.0, 1.0) is False
+
+
+class FakePlayer(QObject):
+    finished = Signal()
+    failed = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.playing, self.played = False, []
+
+    def play(self, path, device, volume=1.0, speed=1.0):
+        self.playing = True
+        self.played.append((path, device, volume, speed))
+
+    def stop(self):
+        self.playing = False
+
+
+class NeuralTts:
+    voices = {"Neural · Daniela (Argentina)": "neural"}
+    settings = {"default_voice": "Neural · Daniela (Argentina)", "banned_words": []}
+
+
+def fake_wav(dest, seconds=2.0):
+    import wave
+    with wave.open(dest, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\0\0" * int(8000 * seconds))
+
+
+def test_neural_voice_is_recorded_and_played_on_the_chosen_output(monkeypatch, tmp_path):
+    monkeypatch.setattr(aichar, "SPEECH_DIR", str(tmp_path))
+    calls = []
+
+    def synth(kind, voice, text, dest, rate=0):
+        calls.append((kind, voice, text))
+        fake_wav(dest)
+        return 1.0
+    monkeypatch.setattr(aichar, "synth_file", synth)
+    monkeypatch.setattr(aichar, "VoicePlayer", FakePlayer)
+    FakePlayer.find = staticmethod(lambda name: "dispositivo")
+    eng, clock, events, *_ = make(["Hola chat."])
+    eng.tts = NeuralTts()
+    eng.settings["output"] = "Auriculares"
+    eng.main()["volume"] = 50
+    eng.ask(eng.main(), "Streamer", "hola")
+    assert calls == [("neural", "Neural · Daniela (Argentina)", "Hola chat.")]   # nada de PowerShell
+    say = said(events)[0]
+    assert say["audio"].endswith(".wav") and say["muted"] is True and abs(say["duration"] - 2.0) < 0.01
+    assert eng.player.played[0][1:] == ("dispositivo", 0.5, 1.0)
+    eng.on_overlay_done({"id": eng.current["id"]})   # el overlay (mudo) no corta lo que suena en la app
+    assert eng.phase == "speaking"
+    eng.player.playing = False
+    eng.player.finished.emit()
+    assert eng.current is None
+
+
+def test_voice_kind_and_mp3_length(tmp_path):
+    assert aichar.voice_kind("Microsoft Helena", "64") == "sapi"
+    assert aichar.voice_kind("Neural · Daniela (Argentina)", "neural") == "neural"
+    assert aichar.voice_kind("En línea · Tomás (Argentina)", "") == "online"
+    mp3 = tmp_path / "a.mp3"
+    # Cuadros MPEG-2 capa 3 a 48 kbps (como edge-tts): 6000 bytes por segundo
+    mp3.write_bytes(b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xf3\x64\xc4" + b"\0" * 11996)
+    assert abs(aichar.mp3_seconds(str(mp3)) - 2.0) < 0.01
+    assert aichar.audio_seconds(str(tmp_path / "nada.mp3")) == 0.0

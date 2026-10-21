@@ -20,6 +20,11 @@
         .actor.right  { right: 4%; }
         body.single .actor { left: 50%; right: auto; transform: translateX(-50%); }
 
+        /* Solo mientras habla: aparece con la voz y se va con el globo */
+        .actor { transition: opacity 0.35s ease; }
+        body.only-talking .actor:not(.visible) { opacity: 0; }
+        body.preview.only-talking .actor:not(.visible) { opacity: 0.25; }
+
         .body { position: relative; transform-origin: 50% 100%; will-change: transform; }
         .actor.mirror .body > * { transform: scaleX(-1); }
         .actor:not(.talking) .body { animation: breathe 3.6s ease-in-out infinite; }

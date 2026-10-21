@@ -928,6 +928,7 @@ function onSocketConnection(socket) {
         if (!data || typeof data !== 'object' || !Array.isArray(data.characters)) return;
         aicharState = {
             subtitles: data.subtitles !== false,
+            only_talking: data.only_talking !== false,
             characters: data.characters.slice(0, 12).map(c => ({
                 id: clip(c.id, 40), name: clip(c.name, 60),
                 kind: c.kind === 'live2d' ? 'live2d' : 'png',
@@ -946,11 +947,13 @@ function onSocketConnection(socket) {
     socket.on('aichar_think', (data) => io.emit('aichar_think', { char: clip(data && data.char, 40) }));
     socket.on('aichar_say', (data) => {
         if (!data || typeof data !== 'object') return;
-        const audio = typeof data.audio === 'string' && /^speech\/[\w-]+\.wav$/.test(data.audio) ? data.audio : '';
+        const audio = typeof data.audio === 'string' && /^speech\/[\w-]+\.(wav|mp3)$/.test(data.audio) ? data.audio : '';
         io.emit('aichar_say', {
             id: Math.floor(Number(data.id) || 0), char: clip(data.char, 40), text: clip(data.text, 1200),
             expression: clip(data.expression, 40), audio,
-            duration: Math.min(120, Math.max(0, Number(data.duration) || 0))
+            duration: Math.min(120, Math.max(0, Number(data.duration) || 0)),
+            volume: Math.min(1, Math.max(0, Number(data.volume ?? 1) || 0)),
+            speed: Math.min(2, Math.max(0.5, Number(data.speed) || 1)), muted: !!data.muted
         });
     });
     socket.on('aichar_stop', () => io.emit('aichar_stop'));

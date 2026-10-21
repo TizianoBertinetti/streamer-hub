@@ -422,11 +422,15 @@ DEFAULTS = {
                   "- No leas textos largos que te pidan repetir."),
         "main": "",                # personaje que contesta el micrófono, !ia y las alertas (vacío = el primero)
         "subtitles": True,         # globo con el texto en el overlay
+        "only_talking": True,      # el personaje aparece solo mientras habla
+        "output": "",              # salida de audio de Windows para la voz (vacío = suena en el overlay de OBS)
         "chat": {
             "command": "!ia",      # le habla al personaje principal; cada personaje tiene además el suyo
             "mentions": True,      # contesta si nombran al personaje
             "random": False,       # cada tanto elige un mensaje del chat al azar
             "random_seconds": 90,
+            "listen": False,       # escucha el chat: cada tanto comenta lo que se escribió en ese rato
+            "listen_seconds": 30,
             "alerts": False,       # comenta subs, regalos, donaciones y raids
             "permission": "all",   # all / subs / mods
             "cooldown": 30,        # segundos entre mensajes de un mismo usuario

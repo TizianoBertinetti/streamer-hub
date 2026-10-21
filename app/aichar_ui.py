@@ -426,8 +426,9 @@ class AiCharUI(QObject):
         form.add_row("Velocidad", self.sp_rate, hint="De -10 (lenta) a 10 (rápida).")
         voice.add(form)
         voice.add(ui.button_row(ui.button("Probar voz", on_click=self._test_voice)))
-        voice.add(ui.note("Son las voces de Windows que usa Texto a voz. Se escucha por el overlay de OBS "
-                          "(o en la «Vista previa» con el sonido activado)."))
+        voice.add(ui.note("Son las voces de Texto a voz (de Windows, neuronales o en línea). Se escucha por "
+                          "el overlay de OBS o por la salida elegida en IA y chat (y en la «Vista previa» "
+                          "con el sonido activado)."))
 
         # Apariencia
         look = ui.Panel("Apariencia")
@@ -827,6 +828,17 @@ class AiCharUI(QObject):
         txt.textChanged.connect(lambda: (cfg.__setitem__("rules", txt.toPlainText()), self._save()))
         rules.add(txt)
         rules.add(self._check("Mostrar lo que dicen en un globo", cfg, "subtitles", resend=True))
+        rules.add(self._check("Mostrar a los personajes solo mientras hablan", cfg, "only_talking",
+                              resend=True))
+        form = ui.FormGrid()
+        self.cmb_output = narrow(QComboBox())
+        self._fill_outputs()
+        self.cmb_output.currentIndexChanged.connect(self._set_output)
+        form.add_row("Salida del audio", ui.inline(self.cmb_output, ui.button("Actualizar", "ghost", "small",
+                                                                              on_click=self._fill_outputs),
+                                                   spacing=6, stretch_end=False),
+                     hint="Con una salida de Windows la voz suena desde la app y el overlay solo mueve la boca.")
+        rules.add(form)
         rules.add(ui.note("Se suman a la personalidad de cada personaje. Las palabras prohibidas del "
                           "Texto a voz se cambian por «bip»."))
 
@@ -836,8 +848,12 @@ class AiCharUI(QObject):
         form.add_row("Comando general", self._line(c, "command", "!ia"),
                      hint="Le habla al personaje principal. Cada personaje tiene además su comando.")
         form.add_full(self._check("Contestar cuando nombran a un personaje", c, "mentions"))
+        form.add_full(self._check("Escuchar el chat y comentarlo", c, "listen", default=False))
+        form.add_row("Escuchar cada", self._spin(c, "listen_seconds", 10, 600, " s", default=30),
+                     hint="Junta lo que se escribió en ese rato y el personaje principal lo comenta.")
         form.add_full(self._check("Contestar mensajes del chat al azar", c, "random", default=False))
-        form.add_row("Al azar cada", self._spin(c, "random_seconds", 15, 900, " s", default=90))
+        form.add_row("Al azar cada", self._spin(c, "random_seconds", 15, 900, " s", default=90),
+                     hint="Si también escucha el chat, esto no se usa.")
         form.add_full(self._check("Comentar subs, regalos, donaciones y raids", c, "alerts", default=False))
         form.add_row("Quién puede", self._combo(PERMISSIONS, c.get("permission", "all"),
                                                 lambda v: (c.__setitem__("permission", v), self._save())))
@@ -934,6 +950,24 @@ class AiCharUI(QObject):
         else:
             ui.set_status_text(self.lbl_test, "error", f"No funcionó: {text}")
 
+    def _fill_outputs(self):
+        current = self.cfg.get("output", "")
+        self.cmb_output.blockSignals(True)
+        self.cmb_output.clear()
+        self.cmb_output.addItem("El overlay de OBS (fuente de navegador)", "")
+        for name in aichar.VoicePlayer.devices():
+            self.cmb_output.addItem(name, name)
+        idx = self.cmb_output.findData(current)
+        if idx < 0 and current:
+            self.cmb_output.addItem(f"{current} (no conectada)", current)
+            idx = self.cmb_output.count() - 1
+        self.cmb_output.setCurrentIndex(max(0, idx))
+        self.cmb_output.blockSignals(False)
+
+    def _set_output(self, _):
+        self.cfg["output"] = self.cmb_output.currentData() or ""
+        self._save()
+
     def _fill_devices(self):
         m = self.cfg["mic"]
         self.cmb_device.blockSignals(True)
@@ -1024,6 +1058,8 @@ class AiCharUI(QObject):
         doc.bullets([
             "**Chat**: el comando del personaje (`!pato hola`), el comando general (`!ia`, al principal), "
             "nombrarlo, o un mensaje al azar cada tanto.",
+            "**Escuchar el chat**: cada tantos segundos (lo elegís en IA y chat) el principal lee todo lo que "
+            "se escribió en ese rato y lo comenta, aunque nadie lo nombre.",
             "**Micrófono**: *pulsar para hablar* (botón o tecla del Control Deck) o *siempre escuchando* "
             "(contesta si nombrás a un personaje). Se pasa a texto en tu compu con faster-whisper.",
             "**Alertas**: el principal puede comentar subs, regalos, donaciones y raids.",
@@ -1035,6 +1071,15 @@ class AiCharUI(QObject):
             "**Live2D**: elegí el `.model3.json`; la boca se mueve con la voz y la IA usa las expresiones del modelo.",
             "Cada personaje tiene su link propio (`?char=`) para ubicarlo donde quieras en OBS. No uses ese link "
             "y el general a la vez para el mismo personaje: hablaría dos veces.",
+            "Con «Mostrar a los personajes solo mientras hablan» aparecen con la voz y se van con el globo "
+            "(en la vista previa quedan tenues para poder ubicarlos).",
+        ])
+        doc.heading("Por dónde suena")
+        doc.bullets([
+            "Normalmente la voz sale por la fuente de navegador de OBS.",
+            "En **IA y chat → Salida del audio** podés elegir una salida de Windows (otros auriculares, un "
+            "cable virtual): la voz suena desde la app y el overlay solo mueve la boca. Para que se escuche en "
+            "el stream, capturá esa salida en OBS.",
         ])
         doc.note("Uno habla por vez: lo demás espera en la cola. «Callar» corta al que está hablando y el "
                  "Control Deck tiene acciones para callar, encender o apagar y pulsar para hablar.")

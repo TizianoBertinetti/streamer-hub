@@ -1,12 +1,14 @@
 // Overlay de los Personajes IA (fuente de navegador para OBS). La app (aichar.py) decide quién habla
 // y manda:
-//   aichar_state  { subtitles, characters: [{id, name, kind: 'png'|'live2d', idle, talk, expressions,
+//   aichar_state  { subtitles, only_talking, characters: [{id, name, kind: 'png'|'live2d', idle, talk, expressions,
 //                   model, mouth, position, height, mirror, bounce}] }
 //   aichar_think  { char }                       → globo con puntos mientras la IA piensa
-//   aichar_say    { id, char, text, expression, audio, duration }
+//   aichar_say    { id, char, text, expression, audio, duration, volume, speed, muted }
+//                 muted: la voz suena desde la app (otra salida de audio); acá solo se mueve la boca
 //   aichar_stop   {}                              → cortar
 // Acá se reproduce la voz (speech/*.wav), se mueve la boca con el volumen y se avisa "aichar_done".
 // ?char=<id> muestra un solo personaje (para ubicarlo a mano en OBS); ?preview=1 sin sonido salvo &sound=1.
+// Con only_talking el personaje aparece al hablar y se va con el globo (en la vista previa queda tenue).
 const params = new URLSearchParams(location.search);
 const isPreview = params.has('preview');
 const onlyChar = params.get('char');
@@ -33,6 +35,7 @@ let live2dReady = null;
 // ---------------------------------------------------------------------------
 function render(state) {
     document.body.classList.toggle('no-subs', state.subtitles === false);
+    document.body.classList.toggle('only-talking', state.only_talking !== false);
     const list = (state.characters || []).filter(c => !onlyChar || c.id === onlyChar);
     const keep = new Set(list.map(c => c.id));
     for (const id of Object.keys(actors)) {
@@ -201,6 +204,7 @@ function showBubble(actor, text, thinking) {
 function hideBubble(actor, delay = 0) {
     clearTimeout(actor.hideTimer);
     actor.hideTimer = setTimeout(() => {
+        if (!speech || speech.actor !== actor) actor.el.classList.remove('visible');
         const b = actor.bubble;
         if (!b.classList.contains('show')) return;
         b.classList.remove('show', 'thinking');
@@ -222,12 +226,12 @@ async function say(data) {
     const s = { id: data.id, actor, text, start: performance.now(), duration, source: null, analyser: null };
     speech = s;
     showBubble(actor, text, false);
-    actor.el.classList.add('talking');
+    actor.el.classList.add('talking', 'visible');
     for (const other of Object.values(actors)) {
         if (other !== actor && other.bubble.classList.contains('thinking')) hideBubble(other, 0);
     }
 
-    if (data.audio && /^speech\/[\w-]+\.wav$/.test(data.audio)) {
+    if (data.audio && /^speech\/[\w-]+\.(wav|mp3)$/.test(data.audio)) {
         try {
             audioCtx = audioCtx || new AudioContext();
             if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
@@ -236,17 +240,21 @@ async function say(data) {
             if (speech !== s) return;  // lo cortaron mientras cargaba
             const source = audioCtx.createBufferSource();
             source.buffer = buf;
+            const speed = Math.min(2, Math.max(0.5, Number(data.speed) || 1));
+            source.playbackRate.value = speed;
             const analyser = audioCtx.createAnalyser();
             analyser.fftSize = 1024;
             const gain = audioCtx.createGain();
-            gain.gain.value = withSound ? 1 : 0;  // la vista previa de la app no suena (sí mueve la boca)
+            // La vista previa de la app no suena (sí mueve la boca); con muted suena desde la app
+            const volume = Math.min(1, Math.max(0, Number(data.volume ?? 1)));
+            gain.gain.value = withSound && !data.muted ? volume : 0;
             source.connect(analyser);
             analyser.connect(gain);
             gain.connect(audioCtx.destination);
             s.source = source;
             s.analyser = analyser;
             s.samples = new Float32Array(analyser.fftSize);
-            s.duration = buf.duration;
+            s.duration = buf.duration / speed;
             s.start = performance.now();
             source.onended = () => { if (speech === s) endSpeech(); };
             source.start();
