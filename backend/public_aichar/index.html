@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personajes IA de Uplifto</title>
+    <link rel="stylesheet" href="/shared/overlay.css">
+    <style>
+        html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+        body.preview { background: var(--lacquer-solid); }
+
+        /* Escenario de 1920×1080: cada personaje se para abajo, a la izquierda, al centro o a la derecha */
+        #stage { position: fixed; inset: 0; pointer-events: none; }
+        .actor {
+            position: absolute; bottom: 0;
+            display: flex; flex-direction: column; align-items: center;
+        }
+        .actor.left   { left: 4%; }
+        .actor.center { left: 50%; transform: translateX(-50%); }
+        .actor.right  { right: 4%; }
+        body.single .actor { left: 50%; right: auto; transform: translateX(-50%); }
+
+        .body { position: relative; transform-origin: 50% 100%; will-change: transform; }
+        .actor.mirror .body > * { transform: scaleX(-1); }
+        .actor:not(.talking) .body { animation: breathe 3.6s ease-in-out infinite; }
+        @keyframes breathe {
+            0%, 100% { transform: scale(1, 1); }
+            50%      { transform: scale(1.006, 1.012); }
+        }
+        .body img { display: block; height: 100%; width: auto; }
+        .body img.talk { position: absolute; left: 0; top: 0; visibility: hidden; }
+        .actor.mouth-open .body img.talk { visibility: visible; }
+        .actor.mouth-open .body img.idle.has-talk { visibility: hidden; }
+        .body canvas { display: block; }
+
+        /* Sin imagen: un sello con la inicial */
+        .body .seal { transform: rotate(-3deg); }
+        .body .seal::after { inset: 6%; border-width: 4px; }
+
+        /* Globo: hoja de papel con el nombre en tinta */
+        .bubble {
+            position: relative; display: none; margin-bottom: 18px;
+            width: max-content; max-width: 620px; min-width: 220px;
+            background: var(--paper); color: var(--ink);
+            border: 2px solid var(--ink); box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
+            padding: 10px 18px 14px;
+        }
+        .bubble::after {
+            content: ""; position: absolute; left: 50%; bottom: -14px; margin-left: -10px;
+            border: 12px solid transparent; border-top-color: var(--ink); border-bottom: 0;
+        }
+        .bubble .who { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+        .bubble .who .mark { width: 8px; height: 8px; background: var(--shu); }
+        .bubble .text {
+            font-family: var(--f-display); font-size: 27px; line-height: 1.25;
+            white-space: pre-wrap; overflow-wrap: anywhere;
+        }
+        .bubble .text { position: relative; }
+        .bubble .text .full { visibility: hidden; }
+        .bubble .text .live { position: absolute; left: 0; top: 0; right: 0; }
+        .bubble.show { display: block; animation: slip-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+        .bubble.hide { display: block; animation: slip-out 0.4s ease forwards; }
+        .bubble.thinking .text .live::after { content: "…"; animation: dots 1.2s steps(4) infinite; }
+        .bubble.thinking .text { min-width: 1.6em; }
+        @keyframes dots { 0% { opacity: 0.2; } 50% { opacity: 1; } 100% { opacity: 0.2; } }
+        body.no-subs .bubble:not(.thinking) { display: none !important; }
+
+        .error-tag {
+            position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+            font-family: var(--f-ui); font-size: 13px; color: var(--kinari);
+            background: var(--lacquer); padding: 3px 8px; white-space: nowrap;
+        }
+
+        #hint {
+            display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
+            flex-direction: column; gap: 8px; color: var(--kinari-2); font-family: var(--f-display); font-size: 22px;
+        }
+        body.preview.empty #hint { display: flex; }
+    </style>
+</head>
+<body class="empty">
+    <div id="hint">No hay personajes en escena</div>
+    <div id="stage"></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="aichar.js"></script>
+</body>
+</html>

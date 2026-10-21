@@ -2,10 +2,12 @@
 
 Un .zip con:
 - hub_settings.json        ajustes de la app (alertas, deck, chaos, TTS, emotes...), sin la
-                           contraseña de OBS: al importar se conserva la que ya estaba cargada
+                           contraseña de OBS ni las claves de la IA: al importar se conservan
+                           las que ya estaban cargadas
 - backend/config.json      usuarios de cada plataforma y puertos
 - emotes_cache.json        emotes de 7TV ya descargados
 - backend/public_alerts/custom/   sonidos e imágenes propios de las alertas
+- backend/public_aichar/chars/    imágenes y modelos Live2D de los Personajes IA (con subcarpetas)
 y un manifest.json para reconocerlo al importar.
 
 Al importar solo se extraen esas rutas (nada fuera de la carpeta de la app) y lo que había
@@ -20,16 +22,16 @@ import shutil
 import time
 import zipfile
 
+from hub_settings import SECRET_KEYS, get_path, set_path, without_secrets
+
 APP_ID = "streamer-hub"
 FORMAT_VERSION = 1
 FILES = ("hub_settings.json", "backend/config.json", "emotes_cache.json", "points.json")
 CUSTOM_DIR = "backend/public_alerts/custom"
+CHARS_DIR = "backend/public_aichar/chars"
 MANIFEST = "manifest.json"
-SECRET_KEYS = ("obs_password",)   # nunca van en la copia (el .zip se comparte o se sube a la nube)
-
-
-def _without_secrets(settings: dict) -> dict:
-    return {k: v for k, v in settings.items() if k not in SECRET_KEYS}
+# Las claves (hub_settings.SECRET_KEYS) nunca van en la copia: el .zip se comparte o se sube a la nube
+_without_secrets = without_secrets
 
 
 def _allowed(name: str) -> bool:
@@ -41,6 +43,8 @@ def _allowed(name: str) -> bool:
         return False
     if name in FILES:
         return True
+    if name.startswith(CHARS_DIR + "/"):
+        return len(parts) > len(CHARS_DIR.split("/")) + 1  # chars/<personaje>/<archivo...>
     return name.startswith(CUSTOM_DIR + "/") and len(parts) == len(CUSTOM_DIR.split("/")) + 1
 
 
@@ -68,6 +72,14 @@ def export_backup(dest: str, root: str, settings: dict | None = None) -> list[st
                 if os.path.isfile(path):
                     zf.write(path, f"{CUSTOM_DIR}/{fname}")
                     written.append(f"{CUSTOM_DIR}/{fname}")
+        chars = os.path.join(root, *CHARS_DIR.split("/"))
+        for folder, _dirs, files in sorted(os.walk(chars)):
+            for fname in sorted(files):
+                path = os.path.join(folder, fname)
+                name = CHARS_DIR + "/" + os.path.relpath(path, chars).replace(os.sep, "/")
+                if _allowed(name):
+                    zf.write(path, name)
+                    written.append(name)
         zf.writestr(MANIFEST, json.dumps({
             "app": APP_ID, "format": FORMAT_VERSION, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
             "files": written,
@@ -117,6 +129,9 @@ def import_backup(path: str, root: str) -> tuple[list[str], str]:
     custom = os.path.join(root, *CUSTOM_DIR.split("/"))
     if os.path.isdir(custom) and os.listdir(custom):
         shutil.copytree(custom, os.path.join(previous, *CUSTOM_DIR.split("/")), dirs_exist_ok=True)
+    chars = os.path.join(root, *CHARS_DIR.split("/"))
+    if os.path.isdir(chars) and os.listdir(chars):
+        shutil.copytree(chars, os.path.join(previous, *CHARS_DIR.split("/")), dirs_exist_ok=True)
 
     restored = []
     with zipfile.ZipFile(path) as zf:
@@ -140,7 +155,10 @@ def _restore_settings(raw: bytes, dst: str, tmp: str) -> None:
     try:
         with open(dst, encoding="utf-8") as f:
             current = json.load(f)
-        data.update({k: current[k] for k in SECRET_KEYS if k in current})
+        for key in SECRET_KEYS:
+            value = get_path(current, key)
+            if value is not None:
+                set_path(data, key, value)
     except (OSError, ValueError, TypeError):
         pass
     with open(tmp, "w", encoding="utf-8") as f:

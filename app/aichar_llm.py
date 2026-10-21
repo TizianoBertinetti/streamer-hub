@@ -1,0 +1,121 @@
+"""Pedidos a la IA de los Personajes IA: Gemini u OpenAI (lo elige el usuario).
+
+Sin dependencias nuevas: urllib y JSON. `build_*` y `parse_*` no tocan la red (los usan los tests);
+`complete()` hace el pedido y tarda, así que corre en un hilo (ver aichar.py).
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+
+PROVIDERS = (("gemini", "Gemini"), ("openai", "OpenAI"))
+GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro")
+OPENAI_MODELS = ("gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-5-mini")
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+OPENAI_URL = "https://api.openai.com/v1"
+TIMEOUT = 40
+MAX_TOKENS = 400
+
+
+class LlmError(Exception):
+    pass
+
+
+def _openai_reasoning(model: str) -> bool:
+    """Los modelos que razonan (o1, o3, o4, gpt-5…) no aceptan temperature ni un tope chico de tokens."""
+    m = (model or "").lower().split("/")[-1]
+    return m.startswith(("o1", "o3", "o4", "gpt-5"))
+
+
+def build_gemini(system: str, messages: list[dict], model: str, temperature: float) -> tuple[str, dict]:
+    """(url, cuerpo) de generateContent. messages: [{"role": "user"|"assistant", "text"}]."""
+    contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["text"]}]}
+                for m in messages]
+    config = {"temperature": float(temperature), "maxOutputTokens": MAX_TOKENS}
+    if "flash" in model and "2.5" in model:
+        # Sin "pensar": responde en la mitad de tiempo y el tope de tokens no se va en el razonamiento
+        config["thinkingConfig"] = {"thinkingBudget": 0}
+    body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
+            "generationConfig": config}
+    return GEMINI_URL.format(model=model), body
+
+
+def parse_gemini(data: dict) -> str:
+    if data.get("error"):
+        raise LlmError(data["error"].get("message") or "error de Gemini")
+    cands = data.get("candidates") or []
+    if not cands:
+        reason = (data.get("promptFeedback") or {}).get("blockReason")
+        raise LlmError(f"Gemini bloqueó el mensaje ({reason})" if reason else "Gemini no respondió nada")
+    parts = (cands[0].get("content") or {}).get("parts") or []
+    text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+    if not text:
+        raise LlmError(f"Gemini respondió vacío ({cands[0].get('finishReason', 'sin motivo')})")
+    return text
+
+
+def build_openai(system: str, messages: list[dict], model: str, temperature: float,
+                 base: str = OPENAI_URL) -> tuple[str, dict]:
+    msgs = [{"role": "system", "content": system}]
+    msgs += [{"role": m["role"], "content": m["text"]} for m in messages]
+    body = {"model": model, "messages": msgs}
+    if not _openai_reasoning(model):
+        body["temperature"] = float(temperature)
+        body["max_completion_tokens"] = MAX_TOKENS
+    return (base or OPENAI_URL).rstrip("/") + "/chat/completions", body
+
+
+def parse_openai(data: dict) -> str:
+    if data.get("error"):
+        err = data["error"]
+        raise LlmError(err.get("message") if isinstance(err, dict) else str(err))
+    choices = data.get("choices") or []
+    if not choices:
+        raise LlmError("OpenAI no respondió nada")
+    text = ((choices[0].get("message") or {}).get("content") or "").strip()
+    if not text:
+        raise LlmError(f"OpenAI respondió vacío ({choices[0].get('finish_reason', 'sin motivo')})")
+    return text
+
+
+def _post(url: str, body: dict, headers: dict) -> dict:
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            data = json.loads(e.read().decode("utf-8", "replace"))
+        except (ValueError, OSError):
+            raise LlmError(f"error {e.code} del servidor de la IA") from None
+        if isinstance(data, list) and data:  # Gemini a veces devuelve [{"error": ...}]
+            data = data[0]
+        if isinstance(data, dict) and data.get("error"):
+            err = data["error"]
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise LlmError(f"{e.code}: {msg}") from None
+        raise LlmError(f"error {e.code} del servidor de la IA") from None
+    except urllib.error.URLError as e:
+        raise LlmError(f"sin conexión con la IA ({e.reason})") from None
+    except TimeoutError:
+        raise LlmError("la IA tardó demasiado en responder") from None
+
+
+def complete(cfg: dict, system: str, messages: list[dict]) -> str:
+    """Texto de la respuesta según los ajustes (sección "aichar"). Lanza LlmError."""
+    provider = cfg.get("provider", "gemini")
+    temperature = cfg.get("temperature", 0.9)
+    if provider == "openai":
+        key = (cfg.get("openai_key") or "").strip()
+        if not key:
+            raise LlmError("falta la clave de OpenAI (IA y chat)")
+        url, body = build_openai(system, messages, cfg.get("openai_model") or OPENAI_MODELS[0], temperature,
+                                 cfg.get("openai_base") or OPENAI_URL)
+        return parse_openai(_post(url, body, {"Authorization": f"Bearer {key}"}))
+    key = (cfg.get("gemini_key") or "").strip()
+    if not key:
+        raise LlmError("falta la clave de Gemini (IA y chat)")
+    url, body = build_gemini(system, messages, cfg.get("gemini_model") or GEMINI_MODELS[0], temperature)
+    return parse_gemini(_post(url, body, {"x-goog-api-key": key}))

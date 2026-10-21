@@ -144,8 +144,11 @@ class SapiWorker(QObject):
         self.process.start(exe, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                                  "-File", WORKER_SCRIPT])
 
-    def speak(self, voice, text, volume=100, rate=0, output=""):
+    def speak(self, voice, text, volume=100, rate=0, output="", file=""):
+        """`file`: ruta de un .wav para grabar la voz en vez de reproducirla (Personajes IA)."""
         job = {"voice": voice, "text": text, "volume": int(volume), "rate": int(rate), "output": output}
+        if file:
+            job["file"] = file
         line = base64.b64encode(json.dumps(job).encode("utf-8")) + b"\n"
         self.busy = True
         self.process.write(line)

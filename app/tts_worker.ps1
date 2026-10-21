@@ -1,6 +1,7 @@
 # Worker de TTS para Streamer Hub.
 # Al arrancar lista las voces y salidas de audio SAPI; después lee trabajos por stdin
-# (una línea = JSON en base64 con voice/output/volume/rate/text) y habla cada uno.
+# (una línea = JSON en base64 con voice/output/volume/rate/text y, opcional, file) y habla cada uno
+# (con file, lo graba a ese .wav en vez de reproducirlo).
 # Se ejecuta en 64 bits y, si hace falta, en 32 bits (voces Loquendo y otras SAPI5 viejas).
 
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -38,8 +39,24 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         }
         $voice.Volume = [int]$job.volume
         $voice.Rate = [int]$job.rate
-        # 16 = SVSFIsNotXML: que el chat no pueda meter etiquetas SAPI (<silence>, <volume>...)
-        [void]$voice.Speak($job.text, 16)
+        if ($job.file) {
+            # A un .wav en vez de a la placa (Personajes IA: lo reproduce el overlay de OBS)
+            $format = New-Object -ComObject SAPI.SpAudioFormat
+            $format.Type = 22  # SAFT22kHz16BitMono
+            $stream = New-Object -ComObject SAPI.SpFileStream
+            $stream.Format = $format
+            $stream.Open($job.file, 3, $false)  # 3 = SSFMCreateForWrite
+            $voice.AudioOutputStream = $stream
+            try {
+                [void]$voice.Speak($job.text, 16)
+            } finally {
+                $stream.Close()
+                $voice.AudioOutput = $defaultOutput  # el próximo trabajo vuelve a la placa
+            }
+        } else {
+            # 16 = SVSFIsNotXML: que el chat no pueda meter etiquetas SAPI (<silence>, <volume>...)
+            [void]$voice.Speak($job.text, 16)
+        }
         Send 'DONE'
     } catch {
         Send ('ERROR|' + $_.Exception.Message)

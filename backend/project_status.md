@@ -93,6 +93,22 @@ Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de 
   apps de Uplifto: paletas clara/oscura, fuentes, hoja de estilos y componentes) con lo propio de
   Streamer Hub (sello y estilos extra). Reglas en `CLAUDE.md`.
 
+- Personajes IA (al estilo de los de DougDoug), en *En vivo*:
+  - `aichar.py` — motor: a quién va cada mensaje (comando del personaje, `!ia` al principal, nombrarlo,
+    uno al azar, alertas, micrófono), cola de a uno con prioridad para lo del streamer, memoria por
+    personaje, limpieza de la respuesta y expresión elegida por la IA (`[feliz] ...`). La voz se graba a
+    `backend/public_aichar/speech/*.wav` con un worker SAPI propio (`tts_worker.ps1` con `file`) y la
+    reproduce el overlay, que mueve la boca con el volumen y avisa `aichar_done`. Imágenes y modelos
+    Live2D copiados a `backend/public_aichar/chars/<id>/` (no versionado; entra en la copia de seguridad).
+  - `aichar_llm.py` — Gemini (`generateContent`) u OpenAI (`chat/completions`, o un servicio compatible)
+    con urllib. Las claves van en `hub_settings.json` → `aichar`, cifradas con DPAPI (`SECRET_KEYS`), y
+    no entran en la copia de seguridad.
+  - `aichar_mic.py` — micrófono con QtMultimedia a 16 kHz y faster-whisper (el mismo modelo que el
+    Clipper, `clip_subs.whisper_model`): pulsar para hablar o siempre escuchando (corta por silencio).
+  - `aichar_ui.py` — pestañas Panel, Personajes e IA y chat; ayuda y vista previa en el encabezado.
+  - Overlay en `backend/public_aichar/`: PNG (boca cerrada/abierta y rebote) o Live2D Cubism 3/4 con
+    pixi-live2d-display (lo baja de internet la primera vez). `?char=<id>` muestra uno solo.
+
 ## Fuentes para OBS (puertos por defecto)
 Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` porque en Windows
 `localhost` prueba primero IPv6 y tarda unos 2 s en caer a IPv4.
@@ -106,6 +122,7 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
 - `http://127.0.0.1:3008/` — Votaciones y metas: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking; `/all.html` todo junto (pantalla completa; el lugar de cada cosa se elige en Votaciones y metas → Pantalla).
 - `http://127.0.0.1:3009/` — Extensible (contador del subathon con el último tiempo sumado; pantalla completa, el lugar se elige en Extensible → Pantalla).
+- `http://127.0.0.1:3010/` — Personajes IA (pantalla completa, con «Controlar el audio desde OBS»: la voz sale por acá); `?char=<id>` muestra un solo personaje.
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -257,7 +274,16 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   lo arma, lo instala en silencio, prueba el .venv y los paquetes de Node, y lo sube como artefacto. Falta: firma
   de código (certificado) y cargar `UPDATE_URL`. El .zip de `tools/empaquetar.py` queda como alternativa.
 
+- Personajes IA (21/10/2026): herramienta nueva en *En vivo* (puerto 3010), portada de la rama
+  `personajes-ia` (PR #2) a la estructura `app/`. Personajes con personalidad, voz SAPI y apariencia propia
+  (PNG con boca abierta y expresiones, o Live2D) que contestan al chat, al micrófono (faster-whisper) y a
+  las alertas con Gemini u OpenAI, en un overlay de OBS con globo y boca sincronizada con la voz. Acciones
+  del Deck: on/off, pulsar para hablar y callar. Claves de la IA cifradas con DPAPI y fuera de la copia.
+
 ## 🐛 Pendiente / ideas
+- Personajes IA: probar en Windows la voz a .wav con SAPI y un modelo Live2D real (solo se probó el
+  overlay PNG en Chromium). Ideas: que dos personajes charlen entre ellos, voces de ElevenLabs o similares,
+  y leerle al personaje el contexto del juego.
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.
 - Puntos: un ranking de puntos en el overlay de Votaciones y metas y apuestas con puntos en las predicciones.
 - Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).

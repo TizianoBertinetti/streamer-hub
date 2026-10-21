@@ -62,6 +62,23 @@ def test_settings_keep_obs_password_encrypted_on_disk(tmp_path, monkeypatch, fak
     assert hub_settings.load_settings()["obs_password"] == "clave-obs"
 
 
+def test_settings_keep_ai_keys_encrypted_on_disk(tmp_path, monkeypatch, fake_dpapi):
+    path = str(tmp_path / "hub_settings.json")
+    monkeypatch.setattr(hub_settings, "SETTINGS_PATH", path)
+    settings = hub_settings.load_settings()
+    settings["aichar"]["gemini_key"] = "AIza-clave"
+    settings["aichar"]["openai_key"] = ""
+    hub_settings.save_settings(settings)
+    assert settings["aichar"]["gemini_key"] == "AIza-clave"     # en memoria no cambia
+    on_disk = json.loads(open(path, encoding="utf-8").read())
+    assert on_disk["aichar"]["gemini_key"].startswith(secret_store.PREFIX)
+    assert on_disk["aichar"]["openai_key"] == ""                 # vacío queda vacío
+    assert "AIza-clave" not in open(path, encoding="utf-8").read()
+    loaded = hub_settings.load_settings()
+    assert loaded["aichar"]["gemini_key"] == "AIza-clave"
+    assert loaded["aichar"]["gemini_model"] == "gemini-2.5-flash"   # el resto de la sección, intacto
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="DPAPI real solo en Windows")
 def test_real_dpapi_roundtrip():
     assert secret_store.unprotect(secret_store.protect(b"hola")) == b"hola"
