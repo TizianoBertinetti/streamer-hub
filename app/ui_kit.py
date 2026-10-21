@@ -777,6 +777,23 @@ class NavItem(QAbstractButton):
     def sizeHint(self) -> QSize:
         return QSize(200, 30)
 
+    def keyPressEvent(self, event):
+        # Flechas para recorrer el índice, Enter o Espacio para abrir
+        if event.key() in (Qt.Key_Down, Qt.Key_Up):
+            self.focusNextPrevChild(event.key() == Qt.Key_Down)
+        elif event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+        else:
+            super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        self.update()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event):
+        self.update()
+        super().focusOutEvent(event)
+
     def enterEvent(self, event):
         self.update()
         super().enterEvent(event)
@@ -808,6 +825,11 @@ class NavItem(QAbstractButton):
         p.setFont(theme.font("ui", 13, QFont.DemiBold if checked else QFont.Normal))
         p.setPen(theme.color("ink" if (checked or hover) else "ink_2"))
         p.drawText(QRect(x, 0, r.width() - x - 8, r.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+
+        # Foco con el teclado: el mismo índigo que el resto de los controles
+        if self.hasFocus():
+            p.setPen(theme.color("ai"))
+            p.drawRect(r.adjusted(4, 1, -2, -2))
 
         if self._jp and theme.has_jp:
             p.setFont(theme.font("jp", 11))

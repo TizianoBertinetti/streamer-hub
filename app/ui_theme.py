@@ -46,7 +46,8 @@ PALETTES: dict[str, dict[str, str]] = {
         "rule": "#2B2925",         # filete fuerte (tinta)
         "ink": "#23211D",          # texto principal
         "ink_2": "#5F594F",        # texto secundario
-        "ink_3": "#8F8779",        # texto terciario, rótulos japoneses
+        "ink_3": "#6F685C",        # texto terciario, rótulos japoneses (4,8:1 sobre paper: pasa AA)
+        "ink_off": "#A39C8F",      # texto deshabilitado (no tiene que pasar AA: se tiene que ver apagado)
         "shu": "#C8402B",          # bermellón: acción principal y acentos
         "shu_hover": "#B53924",
         "shu_press": "#9E311E",
@@ -83,7 +84,8 @@ PALETTES: dict[str, dict[str, str]] = {
         "rule": "#E7E0D3",
         "ink": "#ECE6DA",
         "ink_2": "#ABA395",
-        "ink_3": "#7E776C",
+        "ink_3": "#958D80",
+        "ink_off": "#6A645A",
         "shu": "#C9452E",
         "shu_hover": "#D65239",
         "shu_press": "#A93A26",
@@ -259,9 +261,9 @@ def build_palette(t: dict[str, str]) -> QPalette:
         pal.setColor(group, QPalette.PlaceholderText, c("ink_3"))
         pal.setColor(group, QPalette.Link, c("ai"))
         pal.setColor(group, QPalette.BrightText, c("on_shu"))
-    pal.setColor(QPalette.Disabled, QPalette.WindowText, c("ink_3"))
-    pal.setColor(QPalette.Disabled, QPalette.Text, c("ink_3"))
-    pal.setColor(QPalette.Disabled, QPalette.ButtonText, c("ink_3"))
+    pal.setColor(QPalette.Disabled, QPalette.WindowText, c("ink_off"))
+    pal.setColor(QPalette.Disabled, QPalette.Text, c("ink_off"))
+    pal.setColor(QPalette.Disabled, QPalette.ButtonText, c("ink_off"))
     pal.setColor(QPalette.Disabled, QPalette.Base, c("field_ro"))
     pal.setColor(QPalette.Disabled, QPalette.Window, c("paper"))
     return pal
@@ -474,7 +476,7 @@ QPushButton:pressed, QToolButton:pressed {
 }
 QPushButton:checked { background: ${select_bg}; border-color: ${ai}; }
 QPushButton:focus, QToolButton:focus { border-top-color: ${ai}; border-left-color: ${ai}; border-right-color: ${ai}; }
-QPushButton:disabled, QToolButton:disabled { color: ${ink_3}; background: ${field_ro}; border-color: ${line}; }
+QPushButton:disabled, QToolButton:disabled { color: ${ink_off}; background: ${field_ro}; border-color: ${line}; }
 
 QPushButton[variant="primary"] {
     background: ${shu}; color: ${on_shu}; font-weight: 600;
@@ -484,7 +486,7 @@ QPushButton[variant="primary"]:hover { background: ${shu_hover}; }
 QPushButton[variant="primary"]:pressed {
     background: ${shu_press}; border-top: 2px solid ${shu_edge}; border-bottom: 1px solid ${shu_press};
 }
-QPushButton[variant="primary"]:disabled { background: ${line}; color: ${ink_3}; border-color: ${line}; }
+QPushButton[variant="primary"]:disabled { background: ${line}; color: ${ink_off}; border-color: ${line}; }
 
 QPushButton[variant="ghost"], QToolButton[variant="ghost"] {
     background: transparent; color: ${ink_2}; border: 1px solid transparent; padding: 3px 8px;
@@ -496,6 +498,11 @@ QPushButton[variant="ghost"]:pressed, QToolButton[variant="ghost"]:pressed { bac
 
 QPushButton[variant="danger"] { color: ${err_ink}; }
 QPushButton[variant="danger"]:hover { background: ${err_bg}; border-color: ${err_dot}; border-bottom-color: ${key_edge}; }
+/* Sin esto, ghost y danger deshabilitados se veían activos (pisan a la regla general de arriba) */
+QPushButton[variant="ghost"]:disabled, QToolButton[variant="ghost"]:disabled {
+    color: ${ink_off}; background: transparent; border-color: transparent;
+}
+QPushButton[variant="danger"]:disabled { color: ${ink_off}; background: ${field_ro}; border-color: ${line}; }
 
 QPushButton[buttonSize="small"], QToolButton[buttonSize="small"] { padding: 2px 9px; font-size: 12px; min-height: 16px; }
 
@@ -523,7 +530,7 @@ QPlainTextEdit, QTextEdit { padding: 6px 8px; }
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus,
 QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: ${ai}; }
 QLineEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabled,
-QDoubleSpinBox:disabled, QComboBox:disabled { background: ${field_ro}; color: ${ink_3}; border-color: ${line}; }
+QDoubleSpinBox:disabled, QComboBox:disabled { background: ${field_ro}; color: ${ink_off}; border-color: ${line}; }
 QLineEdit[readOnly="true"] { background: ${field_ro}; color: ${ink_2}; }
 QLineEdit[role="url"] { font-family: "${f_mono}"; font-size: 12px; }
 
@@ -562,7 +569,7 @@ QComboBox QAbstractItemView {
 QComboBox QAbstractItemView::item { min-height: 24px; padding: 0px 8px; }
 
 QCheckBox { spacing: 8px; background: transparent; }
-QCheckBox:disabled { color: ${ink_3}; }
+QCheckBox:disabled { color: ${ink_off}; }
 QCheckBox::indicator, QListView::indicator, QTableView::indicator {
     width: 14px; height: 14px; border: 1px solid ${line_strong}; border-radius: 2px; background: ${field};
 }
@@ -640,7 +647,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 QMenu { background: ${field}; border: 1px solid ${line_strong}; padding: 4px; }
 QMenu::item { padding: 5px 22px 5px 12px; background: transparent; }
 QMenu::item:selected { background: ${select_bg}; color: ${ink}; }
-QMenu::item:disabled { color: ${ink_3}; }
+QMenu::item:disabled { color: ${ink_off}; }
 QMenu::separator { height: 1px; background: ${line}; margin: 4px 6px; }
 
 QMessageBox QLabel { color: ${ink}; }
