@@ -23,7 +23,7 @@ from chaos import (
     write_mod_values,
 )
 from chaos_levels import RARITIES, RARITY_NAMES, SEVERITIES, SEVERITY_NAMES
-from kickplays import PRESETS, parse_keys
+from kickplays import BROWSERS, PRESETS, parse_keys
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
@@ -903,8 +903,7 @@ class GamesUI:
         form.add_row("Modo", ui.inline(mode))
         self.inp_kp_window = QLineEdit(cfg.get("window_title", ""))
         self.inp_kp_window.setPlaceholderText("parte del título, ej.: GTA: San Andreas")
-        self.inp_kp_window.editingFinished.connect(
-            lambda: (cfg.__setitem__("window_title", self.inp_kp_window.text().strip()), self._save()))
+        self.inp_kp_window.editingFinished.connect(self._kp_window_edited)
         self.btn_kp_detect = ui.button("Detectar (3 s)", on_click=self._kp_detect,
                                        tooltip="Tocá y pasá al juego: se copia el título de la ventana activa")
         form.add_row("Ventana del juego", ui.inline(self.inp_kp_window, self.btn_kp_detect, spacing=6,
@@ -996,17 +995,30 @@ class GamesUI:
             self.cb_kp_enabled.blockSignals(False)
         self._kp_push_state()
 
+    def _kp_window_edited(self):
+        title = self.inp_kp_window.text().strip()
+        if title != self.kp.settings.get("window_title", ""):
+            # Escrito a mano: el ejecutable que se había detectado puede ser de otro juego
+            self.kp.settings["window_title"] = title
+            self.kp.settings["window_process"] = ""
+            self._save()
+
     def _kp_detect(self):
         self.btn_kp_detect.setEnabled(False)
         self.btn_kp_detect.setText("Pasá al juego…")
 
         def grab():
             title = self.kp.backend.foreground_title().strip()
+            process = self.kp.backend.foreground_process()
             self.btn_kp_detect.setEnabled(True)
             self.btn_kp_detect.setText("Detectar (3 s)")
+            if process in BROWSERS:
+                ui.set_status_text(self.lbl_kp_window, "warn", "△ Eso es un navegador: Kick Plays no le manda teclas.")
+                return
             if title and self.hub.windowTitle() not in title:
                 self.inp_kp_window.setText(title)
                 self.kp.settings["window_title"] = title
+                self.kp.settings["window_process"] = process
                 self._save()
             self._kp_update_window_status()
 

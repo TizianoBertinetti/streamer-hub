@@ -239,6 +239,23 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   ajuste a mano. Los follows repetidos (dejar de seguir y volver) no suman. Teclas del Deck: pausar/reanudar
   y +5 min. En TikTok los regalos no cuentan como subs regaladas.
 
+- Seguridad para publicar (20/10/2026, auditoría C-03/04/05/08/09/15): las claves (contraseña de OBS en
+  hub_settings.json; kick.json, youtube.json y alert_sources.json en %APPDATA%) se guardan cifradas con DPAPI
+  (`app/secret_store.py`; los archivos viejos en claro se leen y se cifran al guardar). La copia de seguridad
+  ya no lleva la contraseña de OBS y al importar se conserva la de la PC. `tools/empaquetar.py` arma el zip
+  por lista blanca. `POST /api/config` solo acepta los datos de conexión como textos cortos
+  (`backend/config_schema.js`). Kick Plays compara también el ejecutable de la ventana y nunca manda teclas
+  a un navegador. Los registros llevan marcas ○ △ × ＋ ※ en vez de emojis (test que lo controla).
+- Instalador de Windows (20/10/2026, auditoría 2.6): `tools/armar_instalador.py` + `installer/streamer_hub.iss`
+  (Inno Setup) arman `Streamer Hub <versión> - Instalar.exe` (unos pocos MB). No trae Python ni Node: el usuario
+  los instala (pantalla «Antes de instalar», `installer/antes_de_instalar.txt`, que queda como LEEME.txt). Si falta
+  Python 3.10+ avisa y no sigue; si falta Node, avisa. Al instalar crea `.venv` con el Python de la PC e instala
+  `requirements-lock.txt` (versiones exactas); los paquetes de Node van adentro (`npm ci`). Por usuario, sin
+  administrador, en %LocalAppData%\Programs\Streamer Hub, con desinstalador; al actualizar no pisa
+  `backend/config.json`. ffmpeg es opcional (winget desde el instalador). El CI (`.github/workflows/instalador.yml`)
+  lo arma, lo instala en silencio, prueba el .venv y los paquetes de Node, y lo sube como artefacto. Falta: firma
+  de código (certificado) y cargar `UPDATE_URL`. El .zip de `tools/empaquetar.py` queda como alternativa.
+
 ## 🐛 Pendiente / ideas
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.
 - Puntos: un ranking de puntos en el overlay de Votaciones y metas y apuestas con puntos en las predicciones.

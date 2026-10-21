@@ -18,6 +18,7 @@ import threading
 import time
 from urllib.parse import quote
 
+import secret_store
 from PySide6.QtCore import QObject, Signal
 
 SOURCES = (("streamlabs", "Streamlabs"), ("streamelements", "StreamElements"))
@@ -212,18 +213,13 @@ class ExternalAlerts(QObject):
         self._seen = []
         self._lock = threading.Lock()
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
+            data = secret_store.load_json(self.path)
             self.tokens = {k: str(v) for k, v in data.items() if k in NAMES and v}
         except (OSError, ValueError, AttributeError):
             self.tokens = {}
 
     def _save(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.tokens, f, indent=1)
-        os.replace(tmp, self.path)
+        secret_store.save_json(self.path, self.tokens)
 
     def start(self):
         """Al abrir la app: conecta las fuentes que tienen token guardado."""

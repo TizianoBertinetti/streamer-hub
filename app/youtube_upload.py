@@ -28,6 +28,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import secret_store
+
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
@@ -110,17 +112,12 @@ class YouTube:
     # --- Lo guardado ---
     def load(self):
         try:
-            with open(self.path, encoding="utf-8") as f:
-                self.data = json.load(f)
+            self.data = secret_store.load_json(self.path)
         except (OSError, ValueError):
             self.data = {}
 
     def save(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, indent=1)
-        os.replace(tmp, self.path)
+        secret_store.save_json(self.path, self.data)
 
     @property
     def has_client(self):

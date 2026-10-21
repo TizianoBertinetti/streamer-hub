@@ -91,7 +91,7 @@ function render(st) {
     }
     st.rules.forEach((r) => parts.push(`<span class="rule">${esc(r)}</span>`));
     if (st.next.length) parts.push(`<span class="next">Próxima: ${esc(st.next.join(', '))}</span>`);
-    if (st.pending) parts.push(`<span class="queue">+${st.pending} por eventos</span>`);
+    if (st.pending) parts.push(`<span class="queue">+${Number(st.pending) || 0} por eventos</span>`);
     info.innerHTML = parts.join('');
 }
 

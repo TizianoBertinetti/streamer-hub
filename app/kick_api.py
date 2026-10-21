@@ -23,6 +23,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import secret_store
 from youtube_upload import request
 
 REDIRECT_PORT = 38475
@@ -53,17 +54,12 @@ class KickAccount:
         self._access = ("", 0.0)
         self._lock = threading.Lock()
         try:
-            with open(self.path, encoding="utf-8") as f:
-                self.data = json.load(f)
+            self.data = secret_store.load_json(self.path)
         except (OSError, ValueError):
             self.data = {}
 
     def save(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, indent=1)
-        os.replace(tmp, self.path)
+        secret_store.save_json(self.path, self.data)
 
     @property
     def has_client(self):

@@ -46,7 +46,7 @@ function setVisible(visible) {
 }
 
 function setFoot(html, queue) {
-    foot.innerHTML = html + (queue ? `<span class="queue">+${queue} en espera</span>` : '');
+    foot.innerHTML = html + (queue ? `<span class="queue">+${Number(queue) || 0} en espera</span>` : '');
 }
 
 function render(st) {
