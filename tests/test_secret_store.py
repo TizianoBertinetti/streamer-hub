@@ -76,7 +76,7 @@ def test_settings_keep_ai_keys_encrypted_on_disk(tmp_path, monkeypatch, fake_dpa
     assert "AIza-clave" not in open(path, encoding="utf-8").read()
     loaded = hub_settings.load_settings()
     assert loaded["aichar"]["gemini_key"] == "AIza-clave"
-    assert loaded["aichar"]["gemini_model"] == "gemini-2.5-flash"   # el resto de la sección, intacto
+    assert loaded["aichar"]["gemini_model"] == "gemini-3.8-flash"   # el resto de la sección, intacto
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="DPAPI real solo en Windows")

@@ -263,16 +263,23 @@ def test_copy_image_and_live2d(tmp_path):
 def test_gemini_request_and_response():
     url, body = aichar_llm.build_gemini("sistema", [{"role": "user", "text": "hola"},
                                                     {"role": "assistant", "text": "qué tal"}],
-                                        "gemini-2.5-flash", 0.8)
-    assert url.endswith("/models/gemini-2.5-flash:generateContent")
+                                        "gemini-3.8-flash", 1.0)
+    assert url.endswith("/models/gemini-3.8-flash:generateContent")
     assert [c["role"] for c in body["contents"]] == ["user", "model"]
-    assert body["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
-    _, pro = aichar_llm.build_gemini("s", [], "gemini-2.5-pro", 0.8)
-    assert "thinkingConfig" not in pro["generationConfig"]
+    assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert "thinkingBudget" not in json.dumps(body)   # no se puede mandar junto con thinkingLevel
     data = {"candidates": [{"content": {"parts": [{"text": "pienso", "thought": True}, {"text": "Hola"}]}}]}
     assert aichar_llm.parse_gemini(data) == "Hola"
     with pytest.raises(aichar_llm.LlmError):
         aichar_llm.parse_gemini({"promptFeedback": {"blockReason": "SAFETY"}})
+
+
+def test_old_gemini_models_switch_to_a_supported_one():
+    assert all(not m.startswith("gemini-2") for m in aichar_llm.GEMINI_MODELS)
+    assert DEFAULTS["aichar"]["gemini_model"] in aichar_llm.GEMINI_MODELS
+    for old in ("gemini-2.5-flash", "gemini-2.5-pro", "", None):
+        assert aichar_llm.gemini_model({"gemini_model": old}) == aichar_llm.GEMINI_MODELS[0]
+    assert aichar_llm.gemini_model({"gemini_model": "gemini-3.1-pro-preview"}) == "gemini-3.1-pro-preview"
 
 
 def test_openai_request_and_response():

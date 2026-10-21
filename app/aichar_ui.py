@@ -802,7 +802,7 @@ class AiCharUI(QObject):
         temp = QDoubleSpinBox()
         temp.setRange(0.0, 2.0)
         temp.setSingleStep(0.1)
-        temp.setValue(float(cfg.get("temperature", 0.9)))
+        temp.setValue(float(cfg.get("temperature", 1.0)))
         temp.valueChanged.connect(lambda v: (cfg.__setitem__("temperature", round(v, 2)), self._save()))
         form.add_row("Creatividad", temp, hint="0 = siempre lo mismo, 1 = normal, más de 1 = delirante.")
         form.add_row("Largo", self._spin(cfg, "max_sentences", 1, 6, " oraciones", default=2))
@@ -895,7 +895,8 @@ class AiCharUI(QObject):
         cmb = QComboBox()
         cmb.setEditable(True)
         cmb.addItems(models)
-        cmb.setCurrentText(cfg.get(f"{provider}_model") or models[0])
+        current = aichar_llm.gemini_model(cfg) if provider == "gemini" else cfg.get(f"{provider}_model")
+        cmb.setCurrentText(current or models[0])
 
         def set_model():
             cfg[f"{provider}_model"] = cmb.currentText().strip() or models[0]
