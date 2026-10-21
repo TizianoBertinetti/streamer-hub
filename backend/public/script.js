@@ -1,4 +1,5 @@
 const socket = io();
+const MAX_MESSAGES = 100;  // tope de mensajes en el DOM (OBS y navegador)
 const chatContainer = document.getElementById('chat-container');
 
 // isOBS debe definirse PRIMERO antes de cualquier uso
@@ -61,12 +62,34 @@ function isMention(message) {
     return mentionWords.some(w => new RegExp(`(^|\\s)@?${escapeRegExp(w)}([^\\w]|$)`, 'i').test(message));
 }
 
+// Filtros: qué mensajes no se dibujan. Solo se ocultan en pantalla: los comandos siguen andando.
+let filters = { hideCommands: false, users: [], words: [] };
+
+function filtersFrom(cfg) {
+    const f = cfg.chatFilters || {};
+    const list = (s) => String(s || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    return {
+        hideCommands: !!f.hideCommands,
+        users: list(f.hiddenUsers).map(u => u.replace(/^@/, '')),
+        words: list(f.hiddenWords),
+    };
+}
+
+function isHidden(data) {
+    const text = String(data.message || '');
+    if (filters.hideCommands && data.type !== 'reward' && /^\s*!/.test(text)) return true;
+    if (filters.users.includes(String(data.username || '').toLowerCase())) return true;
+    const low = text.toLowerCase();
+    return filters.words.some(w => low.includes(w));
+}
+
 async function loadConfig() {
     try {
         const response = await fetch('/api/config');
         if (response.ok) {
             const data = await response.json();
             mentionWords = mentionWordsFrom(data);
+            filters = filtersFrom(data);
         }
     } catch (e) {
         console.error("Error cargando configuración:", e);
@@ -154,7 +177,7 @@ socket.on('platform_status', (status) => {
         welcomeShown = true;
         const msg = document.createElement('div');
         msg.classList.add('chat-welcome', 'animate-slide-in');
-        msg.innerHTML = `<span class="seal">上</span><span>MultiChat conectado, esperando mensajes…</span><span class="jp-caption">接続完了</span>`;
+        msg.innerHTML = `<span class="seal">U</span><span>MultiChat conectado, esperando mensajes…</span>`;
         chatContainer.appendChild(msg);
         if (isOBS) {
             setTimeout(() => {
@@ -172,8 +195,8 @@ socket.on('chat_alert', (data) => {
     const safeTitle = escapeHtml(data.title || '');
     const safeUser = escapeHtml(data.username || '');
     // Mismo sello que el overlay de Alertas para cada tipo de evento
-    const SEALS = { follow: '縁', sub: '祝', resub: '継', gift: '贈', bits: '銭', donation: '投', raid: '援', other: '報' };
-    const seal = SEALS[data.type] || '祝';
+    const SEALS = { follow: 'F', sub: 'S', resub: 'R', gift: 'G', bits: 'B', donation: 'D', raid: 'A', other: 'i' };
+    const seal = SEALS[data.type] || 'S';
     const imgHtml = data.imageUrl ? `<img src="${escapeHtml(data.imageUrl)}" alt="">` : `<span class="seal">${seal}</span>`;
     alertEl.innerHTML = `
         ${imgHtml}
@@ -191,10 +214,24 @@ socket.on('chat_alert', (data) => {
 });
 
 // ---- SOCKET: MENSAJES ----
-socket.on('chat_message', (data) => {
+socket.on('chat_message', (data) => addMessage(data, false));
+socket.on('config_changed', loadConfig);
+
+// Al abrir el chat fuera de OBS se muestran los últimos mensajes guardados (una sola vez)
+let historyShown = false;
+socket.on('chat_history', async (list) => {
+    if (isOBS || historyShown || !Array.isArray(list)) return;
+    historyShown = true;
+    await configReady;
+    list.forEach(data => addMessage(data, true));
+    window.scrollTo(0, document.body.scrollHeight);
+});
+
+function addMessage(data, old) {
+    if (!data || isHidden(data)) return;
     const messageEl = document.createElement('div');
     // base styling via Tailwind
-    messageEl.className = 'chat-message animate-slide-in';
+    messageEl.className = old ? 'chat-message' : 'chat-message animate-slide-in';
 
     // Resaltar si mencionan la palabra clave configurada
     if (isMention(data.message) && !isOBS) {
@@ -236,7 +273,7 @@ socket.on('chat_message', (data) => {
 
     if (isOBS) {
         window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-        if (chatContainer.children.length > 50) chatContainer.removeChild(chatContainer.firstChild);
+        while (chatContainer.children.length > MAX_MESSAGES) chatContainer.removeChild(chatContainer.firstChild);
 
         setTimeout(() => {
             if (chatContainer.contains(messageEl)) {
@@ -248,12 +285,12 @@ socket.on('chat_message', (data) => {
             }
         }, 20000);
     } else {
-        if (isAtBottom) window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-        if (chatContainer.children.length > 1000) chatContainer.removeChild(chatContainer.firstChild);
+        if (isAtBottom && !old) window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+        while (chatContainer.children.length > MAX_MESSAGES) chatContainer.removeChild(chatContainer.firstChild);
     }
-});
+}
 
 // Inicialización
-loadConfig();
+const configReady = loadConfig();
 loadEmotes();
 

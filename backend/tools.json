@@ -48,9 +48,15 @@
     "obsPath": "/"
   },
   "community": {
-    "name": "Comunidad",
+    "name": "Votaciones y metas",
     "defaultPort": 3008,
     "publicDir": "public_community",
+    "obsPath": "/"
+  },
+  "subathon": {
+    "name": "Extensible",
+    "defaultPort": 3009,
+    "publicDir": "public_subathon",
     "obsPath": "/"
   }
 }

@@ -11,9 +11,9 @@ if (isPreview) document.body.classList.add('preview');
 document.body.classList.add('idle');
 
 const NAMES = {
-    slots: ['Tragamonedas', 'スロット'],
-    roulette: ['Ruleta', 'ルーレット'],
-    blackjack: ['Blackjack', 'ブラックジャック'],
+    slots: ['Tragamonedas', ''],
+    roulette: ['Ruleta', ''],
+    blackjack: ['Blackjack', ''],
 };
 // Orden real de una ruleta europea
 const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1,
@@ -66,7 +66,7 @@ function render(st) {
 // ---------- Tragamonedas ----------
 function symHtml(sym) {
     if (sym.url) return `<div class="sym"><img src="${esc(sym.url)}" alt=""></div>`;
-    return `<div class="sym${sym.t === '七' ? ' seven' : ''}">${esc(sym.t)}</div>`;
+    return `<div class="sym${sym.t === '7' ? ' seven' : ''}">${esc(sym.t)}</div>`;
 }
 
 function renderSlots(st) {
@@ -104,8 +104,8 @@ function renderSlots(st) {
 function footSlots(st, done) {
     if (!done) return '<span>Girando…</span>';
     return {
-        jackpot: '<span class="seal">大</span><span class="big">¡Premio mayor!</span>',
-        win: '<span class="seal">当</span><span class="big">¡Ganó!</span>',
+        jackpot: '<span class="seal">$</span><span class="big">¡Premio mayor!</span>',
+        win: '<span class="seal">!</span><span class="big">¡Ganó!</span>',
         pair: '<span class="big">Casi…</span>',
         lose: '<span class="big">Nada esta vez</span>',
     }[st.outcome];
@@ -152,7 +152,7 @@ function renderRoulette(st) {
         const names = st.winners.map((u) => `@${esc(u)}`).join(', ');
         const more = st.winners_total > st.winners.length ? ` y ${st.winners_total - st.winners.length} más` : '';
         $('winners').innerHTML = st.winners_total ? `Acertaron: <b>${names}</b>${more}` : 'Nadie acertó';
-        setFoot(`${st.winners_total ? '<span class="seal">当</span>' : ''}<span class="big">Salió el ${st.number}</span><span>${color}</span>`,
+        setFoot(`${st.winners_total ? '<span class="seal">!</span>' : ''}<span class="big">Salió el ${st.number}</span><span>${color}</span>`,
             st.queue);
     }, WHEEL_MS + 50);
 }
@@ -187,7 +187,7 @@ function renderBlackjack(st) {
         setFoot('<span>Juega la banca…</span>', st.queue);
     } else {
         const win = st.result === 'win' || st.result === 'blackjack';
-        setFoot(`${win ? '<span class="seal">勝</span>' : ''}<span class="big">${esc(st.result_text)}</span>`, st.queue);
+        setFoot(`${win ? '<span class="seal">W</span>' : ''}<span class="big">${esc(st.result_text)}</span>`, st.queue);
     }
 }
 

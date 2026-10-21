@@ -1,14 +1,19 @@
 /* Comunidad: encuesta, predicción, metas y ranking. Mismo sistema que el resto de los overlays
    (/shared/overlay.css): papel washi o laca negra, tinta y sello bermellón.
-   La esquina se elige en el link de OBS con ?pos=top|bottom|top-left|top-right|bottom-left|bottom-right. */
+   El lugar, los márgenes y el tamaño de cada cosa se eligen en la app (Comunidad → Pantalla).
+   ?pos=… en el link de OBS sigue andando y manda sobre lo elegido en la app. */
 
 html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body { position: relative; }
 body.preview { background: var(--lacquer-solid); }
 
 .zone {
-    position: fixed; padding: 28px; pointer-events: none;
+    position: absolute; pointer-events: none;
     display: flex; flex-direction: column; gap: 12px;
 }
+.zone.left   { top: 50%; left: 0; transform: translateY(-50%); align-items: flex-start; }
+.zone.right  { top: 50%; right: 0; transform: translateY(-50%); align-items: flex-end; }
+.zone.center { top: 50%; left: 50%; transform: translate(-50%, -50%); align-items: center; }
 .zone.top          { top: 0; left: 50%; transform: translateX(-50%); align-items: center; }
 .zone.bottom       { bottom: 0; left: 50%; transform: translateX(-50%); align-items: center; flex-direction: column-reverse; }
 .zone.top-left     { top: 0; left: 0; align-items: flex-start; }

@@ -1,7 +1,7 @@
 // Comunidad (fuente de navegador para OBS). La app (community.py) lleva encuestas, predicciones,
 // metas y rankings y manda todo junto con "community_state"; acá solo se dibuja.
-// Una misma página sirve para las tres fuentes: según <body data-page="vote|goals|board">.
-// ?preview=1 -> fondo oscuro para la vista previa de la app. ?pos= -> esquina (ver community.css).
+// Una misma página sirve para todas las fuentes: según <body data-page="vote|goals|board|all">.
+// ?preview=1 -> fondo oscuro para la vista previa de la app. ?pos= -> fuerza el lugar de todo.
 const params = new URLSearchParams(location.search);
 const socket = io();
 const $ = (id) => document.getElementById(id);
@@ -9,13 +9,43 @@ const page = document.body.dataset.page;
 if (params.has('preview')) document.body.classList.add('preview');
 document.body.classList.add('idle');
 
-const POSITIONS = ['top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
-const pos = POSITIONS.includes(params.get('pos')) ? params.get('pos') : $('zone').dataset.pos;
-$('zone').classList.add(pos);
+// Lugar de cada tarjeta: lo manda la app en st.layout (lugar, márgenes y tamaño). Las que comparten
+// lugar se apilan en la misma zona.
+const POSITIONS = ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'];
+const DEFAULT_POS = { poll: 'top', prediction: 'top', goals: 'top-left', board: 'top-right' };
+const forcedPos = POSITIONS.includes(params.get('pos')) ? params.get('pos') : null;
+const zones = {};
+
+function zoneFor(pos) {
+    if (!zones[pos]) {
+        zones[pos] = document.createElement('div');
+        zones[pos].className = `zone ${pos}`;
+        document.body.appendChild(zones[pos]);
+    }
+    return zones[pos];
+}
+
+function place(el, layout) {
+    const l = (layout && layout[el.id]) || {};
+    const pos = forcedPos || (POSITIONS.includes(l.pos) ? l.pos : DEFAULT_POS[el.id]);
+    const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+    const zone = zoneFor(pos);
+    if (el.parentNode !== zone) zone.appendChild(el);
+    el.dataset.my = num(l.my, 28);
+    el.style.marginLeft = el.style.marginRight = `${num(l.mx, 28)}px`;
+    el.style.zoom = num(l.scale, 100) / 100;
+    // El margen de arriba y abajo es de la zona: el mayor de las tarjetas que tiene
+    Object.values(zones).forEach((z) => {
+        const my = Math.max(0, ...[...z.children].map((c) => Number(c.dataset.my) || 0));
+        z.style.padding = `${my}px 0`;
+    });
+}
 
 // En la vista previa de la app (angosta) la página se achica para que el overlay entre entero
 if (params.has('preview')) {
-    const NEEDED = { vote: 780, goals: 520, board: 440 }[page];
+    const NEEDED = { vote: 780, goals: 520, board: 440, all: 1920 }[page];
+    // «Todo junto» se muestra como una pantalla entera de 1920×1080 en miniatura, para ver los lugares
+    if (page === 'all') Object.assign(document.body.style, { width: '1920px', height: '1080px' });
     const fit = () => { document.body.style.zoom = Math.min(1, innerWidth / NEEDED); };
     fit();
     addEventListener('resize', fit);
@@ -45,8 +75,8 @@ function setIdle(idle) { document.body.classList.toggle('idle', idle); }
 
 // --- Encuesta y predicción ---
 const NAMES = {
-    poll: { tag: 'Encuesta', jp: '投票', how: 'Votá con el número en el chat' },
-    prediction: { tag: 'Predicción', jp: '予想', how: 'Elegí con el número en el chat' },
+    poll: { tag: 'Encuesta', jp: '', how: 'Votá con el número en el chat' },
+    prediction: { tag: 'Predicción', jp: '', how: 'Elegí con el número en el chat' },
 };
 const STATE_TEXT = {
     poll: { open: 'Abierta', closed: 'Cerrada' },
@@ -73,20 +103,20 @@ function voteCard(kind, v) {
         foot = `<span class="grow">${names.how}</span><span><b>${v.totalVotes}</b> votos</span>`;
     } else if (kind === 'prediction' && v.state === 'resolved') {
         const w = v.options.find((o) => o.winner);
-        foot = `<span class="seal">当</span><span class="grow">Salió <b>${esc(w ? w.name : '')}</b></span>
+        foot = `<span class="seal">!</span><span class="grow">Salió <b>${esc(w ? w.name : '')}</b></span>
             <span><b>${v.hits}</b> ${v.hits === 1 ? 'acertó' : 'acertaron'}</span>`;
     } else if (kind === 'prediction') {
         foot = `<span class="grow">Ya no se puede votar</span><span><b>${v.totalVotes}</b> votos</span>`;
     } else {
         const top = v.options.filter((o) => o.winner);
         foot = v.totalVotes
-            ? `<span class="seal">決</span><span class="grow">Ganó <b>${esc(top.map((o) => o.name).join(' / '))}</b></span>
+            ? `<span class="seal">=</span><span class="grow">Ganó <b>${esc(top.map((o) => o.name).join(' / '))}</b></span>
                <span><b>${v.totalVotes}</b> votos</span>`
             : '<span class="grow">Nadie votó</span>';
     }
     const pct = v.total ? Math.max(0, Math.min(100, 100 * v.left / v.total)) : 0;
     return `<div class="head">
-            <span class="tag-ink">${names.tag}</span><span class="jp-caption">${names.jp}</span>
+            <span class="tag-ink">${names.tag}</span>
             <span class="spacer"></span>
             ${open ? `<span class="clock">${clock(v.left)}</span>` : `<span class="state">${STATE_TEXT[kind][v.state] || ''}</span>`}
         </div>
@@ -101,6 +131,7 @@ function renderVote(st) {
     const polls = [['poll', st.poll, $('poll')], ['prediction', st.prediction, $('prediction')]];
     let any = false;
     polls.forEach(([kind, v, el]) => {
+        place(el, st.layout);
         const visible = st.enabled && !!v;
         if (visible) {
             el.innerHTML = voteCard(kind, v);
@@ -108,20 +139,21 @@ function renderVote(st) {
         }
         setCard(el, visible);
     });
-    setIdle(!any);
+    return any;
 }
 
 // --- Metas ---
 function renderGoals(st) {
     document.body.classList.toggle('lacquer', st.style !== 'paper');
     const el = $('goals');
+    place(el, st.layout);
     const visible = st.enabled && st.goals.length > 0;
     if (visible) {
         el.innerHTML = st.goals.map((g) => {
             const pct = Math.max(0, Math.min(100, Math.round(100 * g.current / g.target)));
             return `<div class="goal${g.done ? ' done' : ''}">
                 <div class="row">
-                    <span class="seal done-seal">達</span>
+                    <span class="seal done-seal">OK</span>
                     <span class="label">${esc(g.label)}</span>
                     <span class="count">${g.current} / ${g.target}<small>${pct}%</small></span>
                 </div>
@@ -130,7 +162,7 @@ function renderGoals(st) {
         }).join('');
     }
     setCard(el, visible);
-    setIdle(!visible);
+    return visible;
 }
 
 // --- Ranking ---
@@ -148,7 +180,7 @@ function drawBoard() {
             <span class="who">${esc(r.name)}</span><span class="val">${r.value} ${esc(b.unit)}</span></div>`).join('')
         : '<div class="rank"><span class="n"></span><span class="who">Todavía no hay datos</span><span></span></div>';
     const key = b.key;
-    el.innerHTML = `<div class="head"><span class="tag-ink">Ranking</span><span class="jp-caption">順位</span>
+    el.innerHTML = `<div class="head"><span class="tag-ink">Ranking</span>
         <span class="spacer"></span><span class="title">${esc(b.title)}</span></div>
         <div class="rows${key !== lastKey ? ' swap' : ''}">${rows}</div>`;
     lastKey = key;
@@ -157,12 +189,12 @@ function drawBoard() {
 function renderBoard(st) {
     document.body.classList.toggle('lacquer', st.style !== 'paper');
     const el = $('board');
+    place(el, st.layout);
     boards = st.leaderboard.boards;
     const hasData = boards.some((b) => b.rows.length);
     const visible = st.enabled && boards.length > 0 && (hasData || params.has('preview'));
     if (visible) drawBoard();
     setCard(el, visible);
-    setIdle(!visible);
 
     const every = visible && boards.length > 1 ? Math.max(4, st.leaderboard.rotate) : 0;
     if (every !== rotateEvery) {
@@ -170,7 +202,13 @@ function renderBoard(st) {
         clearInterval(rotateTimer);
         if (every) rotateTimer = setInterval(() => { boardIdx = (boardIdx + 1) % boards.length; drawBoard(); }, every * 1000);
     }
+    return visible;
 }
 
-const RENDER = { vote: renderVote, goals: renderGoals, board: renderBoard }[page];
-socket.on('community_state', RENDER);
+// "all" es la fuente con todo junto: cada cosa en su lugar dentro de una sola fuente de navegador
+const RENDERERS = { vote: [renderVote], goals: [renderGoals], board: [renderBoard],
+    all: [renderVote, renderGoals, renderBoard] }[page];
+socket.on('community_state', (st) => {
+    const visible = RENDERERS.map((render) => render(st));
+    setIdle(!visible.some(Boolean));
+});

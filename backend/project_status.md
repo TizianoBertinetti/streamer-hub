@@ -1,8 +1,10 @@
-# 🦭 Streamer Hub (MultiChat de Uplifto) - Project Status
+# 🦭 Streamer Hub (de Uplifto) - Project Status
 
 **Ubicación:** `E:\Proyectos\Uplifto's stream utilities\streamer_hub`
 
 ## Arquitectura
+Todo el código Python menos `streamer_hub.pyw` está en `app/` (los nombres de abajo son de esa carpeta).
+
 - `streamer_hub.pyw` — app de escritorio (PySide6): la ventana principal. Crea los motores de cada
   herramienta, conecta sus señales y arma el índice, Inicio y la barra de estado. Las pestañas de cada
   herramienta están en su `*_ui.py` (`multichat_ui`, `videoshare_ui`, `tts_ui`, `alerts_ui`, `deck_ui`,
@@ -30,7 +32,18 @@
   Gravedad (duración) y frecuencia por efecto en `chaos_levels.py`, con cambios del streamer en
   `effect_overrides`; metaefectos de la app (se muestran en el juego con `effect__generic_empty`),
   sin repetidos por N rondas, modo proporcional y eventos del stream que encolan efectos.
-- `community.py` + `community_ui.py` — Comunidad: encuestas y predicciones (el chat vota con el número;
+  **RDR2** (15/10/2026): mismo motor con `GameProfile` (`GAMES` en `chaos.py`, se elige en la pestaña
+  Chaos Mod). El mod es un fork GPL-3 de ChaosModRDR (clixff) en `../mods/ChaosModRDR` (ver su
+  `PROTOCOL.md`): abre el servidor en `127.0.0.1:9149` y la app se conecta con `ChaosClient`; habla el
+  mismo protocolo que el de GTA SA (`time`/`votes`/`effect`) más `hello`/`status`/`viewer_name`.
+  185 efectos en `assets/chaos_effects_rdr2.json` (nombre, categoría, gravedad y frecuencia propios;
+  se regenera con `mods/ChaosModRDR/tools`). El .asi compilado va en `assets/mods/rdr2` y
+  `chaos_rdr2.py` lo instala en la carpeta del juego. Ajustes propios de RDR2 en `chaos.rdr2`.
+- `subathon.py` + `subathon_ui.py` — Extensible: contador que arranca con un tiempo base y que alargan follows
+  (una vez por persona en cada extensible), subs, subs regaladas, raids y canjes de Kick por título. Corre
+  con el reloj de la PC; el estado y los follows que ya sumaron van en `subathon.json`. Overlay en
+  `backend/public_subathon/` (cuenta hasta `ends_at`).
+- `community.py` + `community_ui.py` — Votaciones y metas: encuestas y predicciones (el chat vota con el número;
   los mods las manejan con `!encuesta` / `!prediccion`), metas que avanzan con follows, subs, regalos,
   donaciones o bits, y rankings (chat, subs regalados, donaciones, bits, aciertos). Sin reloj propio:
   `tick()` cada segundo. Las metas y el ranking de siempre quedan en `hub_settings.json` → `community`.
@@ -49,11 +62,26 @@
     fondo desenfocado, recorte) y exportar con el codificador de la placa (prueba NVENC/AMF/QSV; si no, x264).
   - `clip_subs.py` — subtítulos con faster-whisper (opcional, se instala desde la app; el audio se
     decodifica con ffmpeg) y el `.ass` con la palabra resaltada.
+  - `clip_vod.py` — VODs de Kick: mide el chat de todo el stream por muestras (el historial
+    `api/v2/channels/<id>/messages?start_time=` da 5 s o 25 mensajes por pedido; 8 pedidos a la vez),
+    elige los picos contra la mediana de ±10 min, lee entero el chat de cada pico y baja solo los
+    pedazos de video (10 s, con su hora) de esos momentos. A la vez escucha todo el audio (versión de
+    160p) y junta los picos de chat y de voz: "Todos los momentos fuertes" corta cada uno con puntaje ≥ 4
+    (el chat a 4 veces lo normal, un grito de +12 dB o los dos juntos), sin número fijo.
+  - `clip_audio.py` — picos en la voz: volumen de la banda de la voz (250–3500 Hz) cada 0,5 s con
+    ffmpeg (astats). Un pico es +12 dB sobre la mediana de todo el stream (no la de los minutos de
+    alrededor: en 12 h de Spreen eso casi no anticipaba reacciones del chat; lo más fuerte del stream
+    entero sí, 3 veces más que al azar). En vivo, `VoiceDetector` con un histograma de todo lo escuchado.
+  - `clip_export.py` — exportar en cola (en un hilo): lo editado o lo de por defecto, transcribe si
+    falta y sube a YouTube. El editor y la pestaña Clips usan la misma cola.
+  - `youtube_upload.py` — YouTube Data API v3 sin librerías: OAuth de app de escritorio (PKCE y
+    servidor local de un solo uso), subida reanudable en pedazos. La cuenta va en
+    `%APPDATA%\Streamer Hub\youtube.json`, fuera de los ajustes y de las copias.
   - `clipper_ui.py` + `clip_widgets.py` — pestañas, línea de tiempo, selector de zonas y video (QVideoSink).
 - `kickplays.py` — Kick Plays: comandos del chat → teclas (SendInput con scancodes), solo si la
   ventana activa es la del juego. Overlay en `backend/public_kickplays/`.
-- `games_ui.py` — pestañas de la sección Juegos.
-- `casino.py` + `casino_ui.py` — Casino del chat (pestaña de Juegos): tragamonedas, ruleta y blackjack
+- `games_ui.py` — pestañas de Chaos Mod y la página de Kick Plays.
+- `casino.py` + `casino_ui.py` — Casino del chat (pestaña de Puntos del chat): tragamonedas, ruleta y blackjack
   sin puntos, una partida a la vez con cola. Overlay chico de esquina en `backend/public_casino/`.
 - `emotes.py` + `emotes_ui.py` — Emotes: biblioteca de 7TV cargada desde links (set, usuario o emote) en
   `emotes_cache.json` (no versionado), servida en `/api/emotes` para el MultiChat; combos y lluvia de
@@ -75,7 +103,8 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
 - `http://127.0.0.1:3005/` — Ahora suena (tema que se reproduce; pantalla completa).
 - `http://127.0.0.1:3006/` — Casino (mesa chica en una esquina; pantalla completa).
 - `http://127.0.0.1:3007/` — Chaos Mod (barra centrada arriba o abajo con las tres opciones, como el mod original, y los efectos lanzados; pantalla completa).
-- `http://127.0.0.1:3008/` — Comunidad: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking (pantalla completa; la esquina con `?pos=top-left`, `bottom-right`, etc.).
+- `http://127.0.0.1:3008/` — Votaciones y metas: encuesta y predicción; `/goals.html` metas; `/leaderboard.html` ranking; `/all.html` todo junto (pantalla completa; el lugar de cada cosa se elige en Votaciones y metas → Pantalla).
+- `http://127.0.0.1:3009/` — Extensible (contador del subathon con el último tiempo sumado; pantalla completa, el lugar se elige en Extensible → Pantalla).
 
 ## ✅ Hecho
 - Chat unificado de 4 plataformas con badges, emotes de Kick y 7TV, alertas.
@@ -132,11 +161,92 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   MultiChat, VideoShare, TTS, Alertas, Control Deck y Ajustes pasaron a su `*_ui.py` y la base a
   `hub_server.py`, sin cambios de comportamiento (capturas de las 43 pestañas idénticas antes y después).
 
+- Clipper, VODs y YouTube (9/10/2026): pestaña VODs (un VOD de Spreen de 1,6 h dio 5 clips en 2 min;
+  uno de 10 h tarda unos 6 min en medirse), exportar varios clips de una vez (transcribe solo) y subir a
+  YouTube Shorts (100 subidas por día; probado contra un servidor falso: falta una cuenta real).
+- Clipper, picos en la voz (9/10/2026): en vivo (canales de Kick) y en VODs, junto con el chat. Los VODs
+  sacan todos los momentos fuertes en vez de un número fijo (12 h de Spreen: 126 clips en 20 min).
+
+- Diagnóstico y reparto (12/10/2026): Kick reintenta solo; el motivo por el que no conecta cada
+  plataforma va en `platform_status.errors` y se ve en Inicio y MultiChat; Inicio → Requisitos
+  (`requirements_check.py`); registro en `logs/streamer_hub.log` (`hub_log.py`); ventana de primeros
+  pasos (`welcome_ui.py`); aviso de versión (`update_check.py` + archivo `VERSION`, apagado hasta
+  cargar `UPDATE_URL` con una dirección pública); `tools/empaquetar.py` arma el zip para repartir, con
+  un instalador que trae Python, Node.js y ffmpeg con winget si faltan.
+- Editor del Clipper (12/10/2026): el recorte vertical tiene su zona y acerca a lo marcado; las zonas
+  se mueven y se estiran; el reproductor arma en vivo el video como va a salir (`layout_parts`);
+  tamaño y altura de subtítulos y título; atajos de teclado; quitar tramos del medio (`cuts`);
+  volumen parejo y entrada/salida suave del sonido; la exportación lleva el nombre del clip.
+- Escribir y moderar en Kick (12/10/2026): `kick_api.py` (API oficial, OAuth con PKCE; la cuenta va en
+  `%APPDATA%\Streamer Hub\kick.json`) y `chat_mod_ui.py` (MultiChat → Escribir y moderar): mandar
+  mensajes, suspender, banear y quitar el ban. Probado contra un Kick falso: falta una app real de Kick.
+- Resumen del stream (12/10/2026): `stream_summary.py` + `summary_ui.py` (Comunidad → Resumen):
+  mensajes, personas, pico del chat, eventos, los que más escribieron y clips, para copiar o guardar.
+
+- Alertas importadas (12/10/2026): `alert_sources.py` + `alert_sources_ui.py` (Alertas → Importar).
+  Donaciones de Streamlabs (Socket API, Engine.IO 3 a mano) y propinas de StreamElements (Astro,
+  tema `channel.tips`) entran por `external_stream_event` como alertas de tipo donación. Los tokens
+  van en `%APPDATA%\Streamer Hub\alert_sources.json`. Probado con conexiones simuladas: falta una
+  cuenta real de cada una.
+
+- Pedidos de canciones (13/10/2026): VideoShare → Canciones (`songs_ui.py`). Es otro `VideoShareManager`
+  con `channel="music"` y la sección `songs` de los ajustes: `!sr <nombre o link>` (el nombre se busca en
+  YouTube sin API key), cola aparte y `!next`. La página de VideoShare lo reproduce fuera de la pantalla
+  con un rótulo, y lo pausa mientras hay un video. Los eventos `videoshare_*` llevan `channel`.
+  La página se pasa sola de `127.0.0.1` a `localhost`: YouTube rechaza (error 150) la música con
+  derechos en páginas abiertas por IP. server.js ahora reenvía `vertical` y `aspect` (antes los
+  descartaba y los TikTok salían a pantalla entera).
+- Voces en línea del TTS (13/10/2026): `tts_online.py` + `tts_online_ui.py`. Las de Streamlabs (Polly, sin
+  instalar nada) y las «Neural» de Microsoft Edge (paquete opcional `edge-tts`, con un botón). Sin
+  cuenta; el texto viaja al servicio, así que se agregan a mano (`tts.online_voices`). `OnlineWorker`
+  hereda de `NeuralWorker` y solo cambia cómo arma el audio.
+- Voces neuronales del TTS (12/10/2026): `tts_neural.py` + `tts_neural_ui.py`. Piper (opcional, se
+  instala desde la app) como un worker más del motor: las voces bajadas (a `%APPDATA%/Streamer Hub/voces`)
+  aparecen en la lista con las de Windows. Probado con la voz argentina.
+- Puntos y sorteos (12/10/2026): `points.py` (saldos en `points.json`, que entra en la copia; se ganan
+  por chatear, seguir, suscribirse, regalar, raids y predicciones; `!puntos` y `!dar`; el casino puede
+  cobrar y pagar en puntos) y `giveaway.py` (palabra clave, solo subs, más chances para subs, entrada en
+  puntos). Pantallas en `rewards_ui.py` (Comunidad → Sorteos y Puntos). Las respuestas en el chat salen
+  por `say_in_chat`, que usa la cuenta de Kick de «Escribir y moderar».
+
+- Ajustes, MultiChat, VideoShare y Deck (12/10/2026):
+  - Ajustes → Inicio y bandeja: abrir con Windows (`startup.py`, clave Run del usuario, con
+    `--minimized`), arrancar minimizada y, al minimizar, ir a la bandeja.
+  - MultiChat → «Qué se ve en el chat»: ocultar comandos, usuarios y palabras (solo en pantalla; va en
+    `config.json` → `chatFilters` por `/api/chat-filters`, sin reconectar) y mensajes anteriores al
+    abrir el chat fuera de OBS (`backend/chat_history.json`, evento `chat_history`).
+  - VideoShare: con TikTok y Shorts el reproductor toma la forma 9:16 (centro, izquierda o derecha;
+    `vertical_fit`), en vez de ocupar toda la pantalla con franjas.
+  - Control Deck: 3 páginas de 12 teclas, hasta 3 pasos encadenados por tecla con espera (`then`,
+    `ACTION_PARAMS`) y la acción «Chat: Escribir un mensaje (Kick)».
+
+- Comunidad, lugares (12/10/2026): Comunidad → Pantalla → «Dónde aparece cada cosa». Encuesta, predicción,
+  metas y ranking tienen cada uno su zona (9 lugares), márgenes y tamaño (`community.layout`, viaja en
+  `community_state.layout`). Fuente nueva `/all.html` con todo junto. `?pos=` en el link sigue mandando.
+
+- Índice reorganizado (20/10/2026): la app se llama Streamer Hub. El índice lateral va por secciones según
+  cuándo se usa cada herramienta: *En vivo* (Chat, TTS, Control Deck), *En pantalla* (Alertas, VideoShare,
+  Emotes, Ahora suena, Votaciones y metas), *El chat juega* (Chaos Mod, Kick Plays, Puntos del chat) y
+  *Después del directo* (Clipper, Resumen); Ajustes queda fijo abajo y el resto scrollea si la ventana es
+  baja. Juegos se partió en Chaos Mod y Kick Plays; Comunidad en Votaciones y metas, Puntos del chat
+  (Puntos, Casino y Sorteos) y Resumen. Las pestañas «Información» pasaron a un botón «Ayuda» y las
+  «Vista previa» de Alertas, Emotes y Ahora suena a un panel lateral (`ToolPage(help=, side=)`; si no
+  entra, la ventana se ensancha). La pestaña Ajustes del Clipper se llama Preferencias. Inicio agrupa las
+  tarjetas por sección y los links para OBS pasaron a Ajustes → Puertos y fuentes para OBS.
+
+- Extensible (20/10/2026): herramienta nueva en *En pantalla* (puerto 3009). Tiempo base, segundos por follow,
+  sub/resub, sub regalada, raid (+ por espectador) y por canje de puntos de Kick, tope opcional, pausa y
+  ajuste a mano. Los follows repetidos (dejar de seguir y volver) no suman. Teclas del Deck: pausar/reanudar
+  y +5 min. En TikTok los regalos no cuentan como subs regaladas.
+
 ## 🐛 Pendiente / ideas
-- Clipper: subir los clips solos (YouTube Data API: ~100 subidas por día; TikTok exige auditoría para
-  publicar en público), resumen al final del stream desde la grabación completa, ranking de clips por
-  puntaje y el volumen del audio como señal extra. La fuente "Mi stream" se probó con un OBS simulado:
-  falta probarla con OBS real y el replay buffer encendido.
+- Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.
+- Puntos: un ranking de puntos en el overlay de Votaciones y metas y apuestas con puntos en las predicciones.
+- Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).
+- Aviso de versión: publicar el JSON de la última versión en una dirección pública y cargar `UPDATE_URL`.
+- Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),
+  TikTok (exige auditoría para publicar en público), el volumen del audio como señal extra. La fuente
+  "Mi stream" se probó con un OBS simulado: falta probarla con OBS real y el replay buffer encendido.
 - Kick y YouTube (eventos):
   - YouTube emite Super Chat/Stickers y Membresías mediante `youtube-chat`; follows/subscriptores comunes y raids no son expuestos por el live chat.
   - Kick (8/10/2026): subs, resubs, subs regaladas, raids/hosts, follows y KICKs se leen del Pusher público (`chatrooms.<id>.v2`, `channel.<id>`, `channel_<id>`) en `backend/kick_events.js`. Kick no los documenta: nombres y campos salen de librerías de la comunidad y falta confirmarlos en un stream real. Los eventos que no se reconocen se anotan en el registro del servidor como «[Kick] Evento sin manejar»; `backend/tools/kick-spy.js` muestra todo lo que llega.

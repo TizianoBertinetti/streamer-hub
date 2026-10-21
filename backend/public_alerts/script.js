@@ -4,21 +4,22 @@
 
   // Identidad de cada tipo de evento: nombre, rótulo japonés, sello, color y unidad de la cifra
   const TYPES = {
-    follow:   { label: 'Nuevo seguidor', jp: 'フォロー',  seal: '縁', color: 'ai',       unit: null },
-    sub:      { label: 'Suscripción',    jp: 'サブスク',  seal: '祝', color: 'shu',      unit: null },
-    resub:    { label: 'Resuscripción',  jp: '継続',     seal: '継', color: 'beni',     unit: 'meses' },
-    gift:     { label: 'Regalo',         jp: 'ギフト',   seal: '贈', color: 'kin',      unit: 'regalos' },
-    bits:     { label: 'Bits',           jp: 'ビッツ',   seal: '銭', color: 'tokiwa',   unit: 'bits' },
-    donation: { label: 'Donación',       jp: '投げ銭',   seal: '投', color: 'murasaki', unit: null },
-    raid:     { label: 'Raid',           jp: 'レイド',   seal: '援', color: 'shu',      unit: 'espectadores' },
-    other:    { label: 'Evento',         jp: 'お知らせ', seal: '報', color: 'sumi',     unit: null },
+    follow:   { label: 'Nuevo seguidor', jp: '',  seal: 'F', color: 'ai',       unit: null },
+    sub:      { label: 'Suscripción',    jp: '',  seal: 'S', color: 'shu',      unit: null },
+    resub:    { label: 'Resuscripción',  jp: 'R?',     seal: 'R', color: 'beni',     unit: 'meses' },
+    gift:     { label: 'Regalo',         jp: '',   seal: 'G', color: 'kin',      unit: 'regalos' },
+    bits:     { label: 'Bits',           jp: '',   seal: 'B', color: 'tokiwa',   unit: 'bits' },
+    donation: { label: 'Donación',       jp: '',   seal: 'D', color: 'murasaki', unit: null },
+    raid:     { label: 'Raid',           jp: '',   seal: 'A', color: 'shu',      unit: 'espectadores' },
+    other:    { label: 'Evento',         jp: '', seal: 'i', color: 'sumi',     unit: null },
   };
   // Colores tradicionales para la franja y el sello (los mismos que ofrece la app)
   const COLORS = {
     shu: '#C8402B', beni: '#9E311E', ai: '#2D4C74', tokiwa: '#2E6B45',
     kin: '#A8741A', murasaki: '#5E4A86', sumi: '#23211D',
   };
-  const PLATFORM_NAMES = { twitch: 'TWITCH', kick: 'KICK', tiktok: 'TIKTOK', youtube: 'YOUTUBE' };
+  const PLATFORM_NAMES = { twitch: 'TWITCH', kick: 'KICK', tiktok: 'TIKTOK', youtube: 'YOUTUBE',
+    streamlabs: 'STREAMLABS', streamelements: 'STREAMELEMENTS' };
   const MIN_KEYS = { gift: 'min_gift_amount', bits: 'min_bits_amount' };
 
   // Configuración predeterminada (la real viene de la app: hub_settings.json -> alerts)
@@ -194,7 +195,7 @@
     text.appendChild(el('div', 'alert-msg', message));
     const said = String(event.message || '').trim();
     if (said && config.show_message !== false && !custom.includes('{message}')) {
-      text.appendChild(el('div', 'alert-quote', `「${said}」`));
+      text.appendChild(el('div', 'alert-quote', `${said}`));
     }
     body.appendChild(text);
 
@@ -230,7 +231,7 @@
       const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       const signature = String(config.signature || '').trim();
       foot.appendChild(el('span', '', signature ? `${signature} · ${hhmm}` : hhmm));
-      foot.appendChild(el('span', 'thanks', '感謝'));
+      
       card.appendChild(foot);
     }
     return card;

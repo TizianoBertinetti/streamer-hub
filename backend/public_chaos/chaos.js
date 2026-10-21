@@ -11,7 +11,7 @@ const toasts = $('toasts');
 if (isPreview) document.body.classList.add('preview');
 document.body.classList.add('idle');
 
-const SEV = { suave: '軽', normal: '中', fuerte: '重', extremo: '極' };
+const SEV = { suave: '1', normal: '2', fuerte: '3', extremo: '4' };
 const TOAST_MS = 6000;
 const MAX_TOASTS = 2;
 
@@ -40,7 +40,7 @@ function setVisible(visible) {
 
 function optionHtml(opt, i, st) {
     const cls = opt.meta ? 'sev-meta' : `sev-${opt.severity}`;
-    const tag = opt.meta ? '変' : (SEV[opt.severity] || '');
+    const tag = opt.meta ? 'M' : (SEV[opt.severity] || '');
     let state = '';
     if (st.picked.length) state = st.picked.includes(i) ? ' win' : ' lost';
     let pct = '';
@@ -75,12 +75,12 @@ function render(st) {
     panel.classList.toggle('hidden-votes', !!st.hidden);
 
     if (st.phase === 'rapid_fire') {
-        body.innerHTML = `<div class="big"><span class="seal">連</span>
+        body.innerHTML = `<div class="big"><span class="seal">x</span>
             <div>Fuego rápido<small>Efectos al azar cada medio segundo</small></div></div>`;
     } else if (st.options.length) {
         body.innerHTML = st.options.map((o, i) => optionHtml(o, i, st)).join('');
     } else {
-        body.innerHTML = '<div class="big"><span class="seal">待</span><div>Preparando la votación</div></div>';
+        body.innerHTML = '<div class="big"><span class="seal">..</span><div>Preparando la votación</div></div>';
     }
 
     const parts = [];
@@ -98,7 +98,7 @@ function render(st) {
 function toast(ev) {
     if (!showEffects) return;
     const cls = ev.meta ? 'sev-meta' : `sev-${ev.severity || 'normal'}`;
-    const tag = ev.meta ? '変' : (SEV[ev.severity] || '効');
+    const tag = ev.meta ? 'M' : (SEV[ev.severity] || 'E');
     const el = document.createElement('div');
     el.className = `toast ${cls}`;
     el.innerHTML = `<span class="seal">${tag}</span>

@@ -5,18 +5,21 @@ Lanza el servidor Node (`backend/server.js`) y se conecta a él por Socket.IO.
 Arquitectura y pendientes: [backend/project_status.md](backend/project_status.md).
 
 - Hablamos en español.
+- En la carpeta principal queda solo `streamer_hub.pyw`; todo el resto del código Python (y los
+  `.ps1`) va en `app/`. Los ajustes, `assets/`, `backend/` y `logs/` siguen en la principal: para
+  armar una ruta a ellos, `from hub_paths import ROOT` (no `__file__`, que apunta a `app/`).
 - `streamer_hub.pyw` usa finales de línea CRLF.
-- Los ajustes de la app van en `hub_settings.json` (vía `hub_settings.py`), no en
+- Los ajustes de la app van en `hub_settings.json` (vía `app/hub_settings.py`), no en
   `backend/config.json`: Node reescribe config.json con lo que tiene en memoria.
 
 ## ✅ Checklist al añadir una herramienta nueva
 
 Cada herramienta con fuente de navegador para OBS tiene **su propio puerto local**,
-configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
+configurable en *Ajustes → Puertos y fuentes para OBS*. Al sumar una herramienta:
 
 1. **Registrarla en `backend/tools.json`** con `name`, `defaultPort` (el siguiente libre:
-   3000 MultiChat, 3001 VideoShare, 3002 Alertas, 3003 Kick Plays, 3004 Emotes, 3005 Ahora suena, 3006 Casino, 3007 Chaos Mod, 3008 Comunidad...), `publicDir` y `obsPath`.
-   Con eso server.js le levanta su servidor y aparece sola en Settings → Puertos Locales.
+   3000 MultiChat, 3001 VideoShare, 3002 Alertas, 3003 Kick Plays, 3004 Emotes, 3005 Ahora suena, 3006 Casino, 3007 Chaos Mod, 3008 Votaciones y metas, 3009 Extensible...), `publicDir` y `obsPath`.
+   Con eso server.js le levanta su servidor y aparece sola en Ajustes → Puertos y fuentes para OBS.
 2. **Sus archivos web van en `backend/public_<herramienta>/`**, no en `backend/public/`
    (esa carpeta es del MultiChat). En las páginas, `io()` sin URL, para que se conecte a su propio puerto.
    Para el estilo, cargar `/shared/overlay.css` (`backend/public_shared/`, servido en todos los
@@ -24,19 +27,22 @@ configurable en *Ajustes → Puertos locales*. Al sumar una herramienta:
 3. **Links en la app:** usar `obs_url("<id>")` / `tool_url("<id>", "/ruta")`, nunca
    `localhost:3000` fijo (las URLs usan `127.0.0.1`: el servidor escucha solo ahí). Para mostrar su link para OBS, `self.obs_link("<id>")`: devuelve
    un campo con botón Copiar que se actualiza solo al cambiar el puerto (también aparece
-   en *Inicio → Fuentes para OBS*, que recorre `tools.json`).
+   en *Ajustes → Puertos y fuentes para OBS*, que recorre `tools.json`).
 4. **Eventos de Socket.IO:** registrarlos en `onSocketConnection` de server.js y
    reemitir con `io.emit`, que llega a todos los puertos (la app está conectada al del MultiChat).
 5. Herramientas sin fuente de navegador (como el TTS, el Control Deck o el Clipper) no necesitan puerto: saltear 1–4.
 6. Sus ajustes van en `DEFAULTS` de `hub_settings.py`.
 7. Actualizar "Fuentes para OBS" en `backend/project_status.md`.
-8. **Interfaz:** sus pestañas van en `<herramienta>_ui.py`, en una clase `XxxUI(QObject)` que recibe
+8. **Interfaz:** sus pestañas van en `app/<herramienta>_ui.py`, en una clase `XxxUI(QObject)` que recibe
    la ventana como `hub` (`super().__init__(hub)`); nada de métodos de pantalla en `streamer_hub.pyw`.
    Que sea `QObject` importa: si una señal que llega desde otro hilo (OBS, Socket.IO, red) se conecta
    a un método de una clase común, Qt lo corre en ese hilo y tocar widgets ahí cuelga la app.
-   Sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título, descripción y
-   pestañas) y su rótulo japonés a `JP` en `ui_theme.py`; con eso aparece en el índice lateral.
-   Agregar su tarjeta en `create_home_page`. Seguir *Diseño de la interfaz*.
+   Sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título, descripción, pestañas,
+   ayuda y vista previa) dentro de la sección del índice que le toque (*En vivo*, *En pantalla*, *El chat
+   juega*, *Después del directo*: se usa durante el directo, se ve en OBS, el chat la juega o se usa al
+   terminar), renumerar las que siguen y sumar su rótulo japonés a `JP` en `ui_theme.py`; con eso aparece
+   en el índice lateral. Agregar su tarjeta en `descriptions` de `create_home_page` (en el mismo orden).
+   Seguir *Diseño de la interfaz*.
 
 ## 🎨 Diseño de la interfaz (obligatorio para todo lo nuevo)
 
@@ -54,7 +60,7 @@ El skill `desktop-ui-design` tiene la dirección de arte completa.
   `"primary"` por panel; acciones del título del panel `"ghost"` + `size="small"`); estados
   con `self.status_badge("clave")` + `self.set_status(clave, "ok"|"warn"|"error"|"idle", texto)`;
   mensajes de resultado con `ui.status_text` / `ui.set_status_text`; aclaraciones con
-  `ui.note` (※); pestaña "Información" con `ui.DocSheet`; registros con `ui.log_list` +
+  `ui.note` (※); la ayuda de cada herramienta con `ui.DocSheet` (se abre con el botón «Ayuda» del encabezado, no va como pestaña); la vista previa de un overlay va como `side` de la herramienta (botón «Vista previa»), no como pestaña; registros con `ui.log_list` +
   `ui.append_log` (marcas ○ △ ×).
 - **Textos:** español rioplatense, cortos, sin emojis. Rótulos japoneses chicos y correctos
   (se ocultan solos si no hay fuente con japonés).

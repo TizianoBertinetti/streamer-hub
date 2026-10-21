@@ -5,6 +5,7 @@ const { TikTokLiveConnection } = require('tiktok-live-connector');
 const tmi = require('tmi.js');
 const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
+const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
 const axios = require('axios');
 const fs = require('fs');
@@ -41,7 +42,40 @@ function toolPort(toolId) {
 // Un servidor HTTP + Socket.IO por herramienta. io.emit avisa a todos, así la app de
 // escritorio (conectada al MultiChat) habla con videoshare (OBS) aunque estén en otro puerto.
 const ioServers = [];
-const io = { emit: (...args) => ioServers.forEach(s => s.emit(...args)) };
+const io = {
+    emit: (...args) => {
+        if (args[0] === 'chat_message') rememberChat(args[1]);
+        ioServers.forEach(s => s.emit(...args));
+    }
+};
+
+// Últimos mensajes del chat: se guardan para que el chat de la app no arranque vacío al reabrirla
+// o al reiniciar el servidor (el overlay de OBS no los usa: ahí los mensajes se van solos)
+const chatHistoryPath = path.join(__dirname, 'chat_history.json');
+const CHAT_HISTORY_MAX = 200;
+let chatHistory = [];
+let chatHistoryTimer = null;
+try {
+    const saved = JSON.parse(fs.readFileSync(chatHistoryPath, 'utf8'));
+    if (Array.isArray(saved)) chatHistory = saved.filter(m => m && Date.now() - m.t < 12 * 3600 * 1000);
+} catch (e) { /* todavía no hay historial */ }
+
+function rememberChat(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    chatHistory.push({ ...msg, t: Date.now() });
+    if (chatHistory.length > CHAT_HISTORY_MAX) chatHistory.splice(0, chatHistory.length - CHAT_HISTORY_MAX);
+    if (chatHistoryTimer) return;
+    chatHistoryTimer = setTimeout(() => {
+        chatHistoryTimer = null;
+        fs.writeFile(chatHistoryPath, JSON.stringify(chatHistory), () => {});
+    }, 5000);
+}
+
+function recentChat() {
+    const minutes = Number(config && config.chatHistoryMinutes);
+    const span = (Number.isFinite(minutes) ? minutes : 30) * 60000;
+    return span > 0 ? chatHistory.filter(m => Date.now() - m.t < span) : [];
+}
 
 const toolApps = {};
 for (const [toolId, tool] of Object.entries(TOOLS)) {
@@ -54,13 +88,21 @@ for (const [toolId, tool] of Object.entries(TOOLS)) {
 }
 const app = toolApps.multichat;  // la API de config vive en el puerto del MultiChat
 
+// Por qué no conecta cada plataforma ('' = sin problema): la app lo muestra al lado del estado
+const platformErrors = { kick: '', tiktok: '', twitch: '', youtube: '' };
+
 let platformStatus = {
   kick: false,
   tiktok: false,
   twitch: false,
   youtube: false,
-  
+  errors: platformErrors,
 };
+
+function setPlatformError(platform, message) {
+    platformErrors[platform] = String(message || '').slice(0, 160);
+    emitStatus();
+}
 
 // Variables para guardar las conexiones activas
 let activeConnections = {
@@ -80,6 +122,7 @@ const retryDelays = {
     youtube: 30000
 };
 const lastUsernames = {
+    kick: config.kickUsername || '',
     tiktok: config.tiktokUsername || '',
     youtube: config.youtubeId || ''
 };
@@ -102,6 +145,7 @@ function scheduleRetry(platform, reason) {
 
     const tag = platform === 'tiktok' ? '[TikTok]' : '[YouTube]';
     const reasonMsg = reason ? `${reason}. ` : '';
+    setPlatformError(platform, `${reason || 'Sin conexión'}. Reintenta en ${Math.round(delay / 1000)} s.`);
     console.log(`${tag} ${reasonMsg}Reintentando conexión en ${Math.round(delay / 1000)}s...`);
 
     retryTimers[platform] = setTimeout(() => {
@@ -186,6 +230,8 @@ let casinoState = null;
 let chaosState = null;
 // Último estado de Comunidad (encuestas, predicciones, metas y rankings)
 let communityState = null;
+// Último estado del Extensible (contador del subathon)
+let subathonState = null;
 
 const safeUrl = (u) => (typeof u === 'string' && /^(https:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/.test(u)) ? u : '';
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
@@ -209,6 +255,21 @@ app.post('/api/config', (req, res) => {
     
     // Reconectar plataformas
     reconnectAllPlatforms();
+});
+
+// Filtros del chat en pantalla y minutos de historial: no tocan las conexiones, así que no reconectan
+app.post('/api/chat-filters', (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const f = body.chatFilters && typeof body.chatFilters === 'object' ? body.chatFilters : {};
+    config.chatFilters = {
+        hideCommands: !!f.hideCommands,
+        hiddenUsers: String(f.hiddenUsers || '').slice(0, 2000),
+        hiddenWords: String(f.hiddenWords || '').slice(0, 2000),
+    };
+    config.chatHistoryMinutes = Math.max(0, Math.min(720, Number(body.chatHistoryMinutes) || 0));
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    io.emit('config_changed');
+    res.json({ success: true });
 });
 
 // --- Funcin de Color Aleatorio ---
@@ -262,24 +323,72 @@ function emitStatus() {
 }
 
 // 1. KICK
+// Kick no depende de estar en vivo: si falla es la red o la API, así que reintenta rápido (5s hasta 1 min)
+let kickRetryTimer = null;
+let kickRetryDelay = 5000;
+let kickAttempt = 0;
+
+// Kick cambia cada tanto la clave de su chat (Pusher): se le pide la vigente, como hace su propia web.
+// Si ese pedido falla, se usa la última conocida.
+const KICK_PUSHER = { app_key: '34bf7a0ff419a2a775b9', cluster: 'us2' };
+const KICK_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+
+async function kickPusherCredentials(channelId) {
+    try {
+        const res = await axios.post(
+            `https://web.kick.com/api/v1/realtime/channels/${channelId}/chat/connection`,
+            { client: { id: crypto.randomUUID(), type: 'web' },
+              capabilities: { accepted_providers: [{ provider: 'pusher' }] } },
+            { headers: { 'User-Agent': KICK_UA, Accept: 'application/json' }, timeout: 10000 });
+        const found = (res.data.data.connections || []).find((c) => c.provider === 'pusher');
+        if (found && found.credentials.app_key && found.credentials.cluster) return found.credentials;
+        console.error('[Kick] Kick no ofreció una conexión de chat conocida; se usa la última clave.');
+    } catch (error) {
+        console.error(`[Kick] No se pudo pedir la clave del chat (${error.message}); se usa la última conocida.`);
+    }
+    return KICK_PUSHER;
+}
+
 async function connectKick() {
+    clearTimeout(kickRetryTimer);
+    kickRetryTimer = null;
+    const attempt = ++kickAttempt;
+
     if (activeConnections.kick) {
         activeConnections.kick.disconnect();
         activeConnections.kick = null;
     }
+    platformErrors.kick = '';
     platformStatus.kick = false; emitStatus();
 
-    if (!config.kickUsername) return;
+    const username = config.kickUsername;
+    if (username !== lastUsernames.kick) {
+        kickRetryDelay = 5000;
+        lastUsernames.kick = username || '';
+    }
+    if (!username) return;
 
     try {
-        const res = await axios.get(`https://kick.com/api/v1/channels/${config.kickUsername}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+        const res = await axios.get(`https://kick.com/api/v1/channels/${encodeURIComponent(username)}`, {
+            headers: { 'User-Agent': KICK_UA },
+            timeout: 15000
         });
+        // Mientras esperaba la respuesta se pidió otra conexión (cambio de usuario): esta ya no vale
+        if (attempt !== kickAttempt) return;
         const chatroomId = res.data.chatroom.id;
         const channelId = res.data.id;
 
-        const pusher = new Pusher('32cbd69e4b950bf97679', { cluster: 'us2', forceTLS: true });
+        const credentials = await kickPusherCredentials(channelId);
+        if (attempt !== kickAttempt) return;
+        const pusher = new Pusher(credentials.app_key, { cluster: credentials.cluster, forceTLS: true });
         activeConnections.kick = pusher;
+        // Sin esto, una clave vencida deja a Kick «desconectado» sin decir por qué
+        pusher.connection.bind('error', (err) => {
+            if (activeConnections.kick !== pusher) return;
+            const detail = (((err || {}).error || {}).data || {}).message || 'sin detalle';
+            console.error(`[Kick] Error del chat: ${detail}`);
+            setPlatformError('kick', `El chat de Kick rechazó la conexión (${detail}).`);
+        });
 
         const channel = pusher.subscribe(`chatrooms.${chatroomId}.v2`);
         const rewardChannel = pusher.subscribe(`chatroom_${chatroomId}`); 
@@ -306,6 +415,8 @@ async function connectKick() {
         });
         
         channel.bind('pusher:subscription_succeeded', () => {
+            kickRetryDelay = 5000;
+            platformErrors.kick = '';
             platformStatus.kick = true;
             platformStatus.kickUserId = res.data.user_id;
             platformStatus.kickChatroomId = chatroomId;
@@ -336,6 +447,7 @@ async function connectKick() {
             io.emit('chat_message', {
                 platform: 'kick',
                 username: data.sender.username,
+                userId: data.sender.id,     // para moderar desde la app
                 color: data.sender.identity.color || stringToColor(data.sender.username),
                 message: data.content,
                 badges: [...(data.sender.identity.badges || []), ...(data.sender.identity.badges_v2 || [])]
@@ -349,7 +461,17 @@ async function connectKick() {
         });
 
     } catch (error) {
-        console.error(`[Kick] Error conectando:`, error.message);
+        if (attempt !== kickAttempt) return;
+        if (error.response && error.response.status === 404) {
+            console.error(`[Kick] No existe el canal «${username}». Revisá el usuario en el Panel.`);
+            setPlatformError('kick', `No existe el canal «${username}». Revisá el usuario.`);
+            return;
+        }
+        const delay = kickRetryDelay;
+        kickRetryDelay = Math.min(kickRetryDelay * 2, 60000);
+        console.error(`[Kick] Error conectando: ${error.message}. Reintentando en ${Math.round(delay / 1000)}s...`);
+        setPlatformError('kick', `No se pudo leer el canal (${error.message}). Reintenta en ${Math.round(delay / 1000)} s.`);
+        kickRetryTimer = setTimeout(connectKick, delay);
     }
 }
 
@@ -369,6 +491,7 @@ function connectTikTok() {
         } catch(e){}
         activeConnections.tiktok = null;
     }
+    platformErrors.tiktok = '';
     platformStatus.tiktok = false; emitStatus();
 
     if (!config.tiktokUsername) return;
@@ -379,6 +502,7 @@ function connectTikTok() {
 
     tiktokLiveConnection.connect().then(() => {
         if (activeConnections.tiktok !== currentConn) return;
+        platformErrors.tiktok = '';
         platformStatus.tiktok = true; emitStatus();
         retryDelays.tiktok = 30000;
     }).catch(err => {
@@ -456,6 +580,7 @@ function connectTwitch() {
         }
         activeConnections.twitch = null;
     }
+    platformErrors.twitch = '';
     platformStatus.twitch = false; emitStatus();
 
     if (!config.twitchUsername) return;
@@ -463,9 +588,12 @@ function connectTwitch() {
     const client = new tmi.Client({ channels: [ config.twitchUsername ] });
     activeConnections.twitch = client;
 
-    client.connect().catch(console.error);
+    client.connect().catch((err) => {
+        console.error('[Twitch] No se pudo conectar:', err);
+        if (activeConnections.twitch === client) setPlatformError('twitch', `No se pudo conectar (${err && err.message ? err.message : err}).`);
+    });
 
-    client.on('connected', () => { platformStatus.twitch = true; emitStatus(); });
+    client.on('connected', () => { platformErrors.twitch = ''; platformStatus.twitch = true; emitStatus(); });
     client.on('disconnected', () => { platformStatus.twitch = false; emitStatus(); });
 
     client.on('message', (channel, tags, message, self) => {
@@ -553,6 +681,7 @@ function connectYouTube() {
         } catch(e) {}
         activeConnections.youtube = null;
     }
+    platformErrors.youtube = '';
     platformStatus.youtube = false; emitStatus();
 
     if (!config.youtubeId) return;
@@ -567,6 +696,7 @@ function connectYouTube() {
 
     liveChat.on('start', (liveId) => {
         if (activeConnections.youtube !== currentConn) return;
+        platformErrors.youtube = '';
         platformStatus.youtube = true; emitStatus();
         retryDelays.youtube = 30000;
     });
@@ -643,11 +773,13 @@ function reconnectAllPlatforms() {
 
 function onSocketConnection(socket) {
     socket.emit('platform_status', platformStatus);
+    socket.emit('chat_history', recentChat());
     socket.emit('alerts_config', getAlertsConfig());
     if (nowPlayingState) socket.emit('nowplaying_state', nowPlayingState);
     if (casinoState) socket.emit('casino_state', casinoState);
     if (chaosState) socket.emit('chaos_state', chaosState);
     if (communityState) socket.emit('community_state', communityState);
+    if (subathonState) socket.emit('subathon_state', subathonState);
 
     // Alertas: la app manda los ajustes nuevos y el overlay los aplica en caliente
     socket.on('update_alerts_config', (newConfig) => {
@@ -664,7 +796,19 @@ function onSocketConnection(socket) {
         });
     });
 
-    // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina
+    // Donaciones importadas por la app (Streamlabs, StreamElements): entran como una alerta más
+    socket.on('external_stream_event', (eventData) => {
+        const ev = eventData && typeof eventData === 'object' ? eventData : {};
+        if (!['streamlabs', 'streamelements'].includes(ev.platform)) return;
+        emitAlert({
+            type: 'donation', platform: ev.platform, username: ev.username, amount: ev.amount,
+            amountText: ev.amountText, title: ev.title || `¡Donó ${ev.amountText || ''}!`, message: ev.message
+        });
+    });
+
+    // VideoShare: la app de escritorio manda órdenes y videoshare (OBS) avisa cuando termina.
+    // Dos canales: 'video' (se ve) y 'music' (canciones pedidas, solo suenan).
+    const channelOf = (data) => (data && data.channel === 'music' ? 'music' : 'video');
     socket.on('videoshare_play', (video) => {
         const validId = video && (
             (video.type === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(video.id)) ||
@@ -672,17 +816,24 @@ function onSocketConnection(socket) {
         if (!validId) return;
         const num = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
         io.emit('videoshare_play', {
+            channel: channelOf(video),
             type: video.type, id: video.id, user: String(video.user || '').slice(0, 60), playId: video.playId,
             title: String(video.title || '').slice(0, 200),
             start: num(video.start, 86400), limit: num(video.limit, 86400),
             tag: ['always', 'start', 'never'].includes(video.tag) ? video.tag : 'always',
-            tagSeconds: num(video.tagSeconds, 600), volume: num(video.volume, 100), fade: video.fade !== false
+            tagSeconds: num(video.tagSeconds, 600), volume: num(video.volume, 100), fade: video.fade !== false,
+            // TikTok y Shorts: forma del cuadro (sin esto la página los muestra a pantalla entera)
+            vertical: ['center', 'left', 'right', 'full'].includes(video.vertical) ? video.vertical : '',
+            aspect: Math.min(2.4, Math.max(0.4, Number(video.aspect) || 0.5625)),
+            // Música y video a la vez: si se mezclan y a cuánto baja la música mientras suena un video
+            overlap: video.overlap !== false, duck: num(video.duck, 100)
         });
     });
-    socket.on('videoshare_stop', () => io.emit('videoshare_stop'));
-    socket.on('videoshare_pause', () => io.emit('videoshare_pause'));
-    socket.on('videoshare_resume', () => io.emit('videoshare_resume'));
+    socket.on('videoshare_stop', (data) => io.emit('videoshare_stop', { channel: channelOf(data) }));
+    socket.on('videoshare_pause', (data) => io.emit('videoshare_pause', { channel: channelOf(data) }));
+    socket.on('videoshare_resume', (data) => io.emit('videoshare_resume', { channel: channelOf(data) }));
     socket.on('videoshare_volume', (data) => io.emit('videoshare_volume', {
+        channel: channelOf(data),
         volume: Math.min(100, Math.max(0, Math.floor(Number(data && data.volume) || 0)))
     }));
     socket.on('videoshare_ended', (data) => io.emit('videoshare_ended', data));
@@ -732,6 +883,12 @@ function onSocketConnection(socket) {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 60000) return;
         communityState = data;
         io.emit('community_state', data);
+    });
+    // Extensible: la app lleva el contador y manda el tiempo que queda; el overlay cuenta hacia atrás
+    socket.on('subathon_state', (data) => {
+        if (!data || typeof data !== 'object' || JSON.stringify(data).length > 4000) return;
+        subathonState = data;
+        io.emit('subathon_state', data);
     });
     socket.on('chaos_effect', (data) => {
         if (!data || typeof data !== 'object' || JSON.stringify(data).length > 2000) return;
