@@ -41,6 +41,18 @@ backend/public_alerts/custom/
 subathon.json
 subathon.json.tmp
 
+# Tests y herramientas
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Editores y sistema
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
 # Basura que no se versiona (limpieza del 20/10/2026)
 *.hprof
 .agents/
