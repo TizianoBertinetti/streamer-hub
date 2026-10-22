@@ -1,7 +1,7 @@
 # Streamer Hub
 
 [![Tests](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/tests.yml/badge.svg)](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/tests.yml)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/Qt-PySide6-41CD52?logo=qt&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=nodedotjs&logoColor=white)
 ![Windows](https://img.shields.io/badge/plataforma-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)
@@ -130,7 +130,7 @@ flowchart LR
 
 ## Instalación
 
-**Requisitos:** Windows 10/11, [Python 3.10+](https://www.python.org/), [Node.js 18+](https://nodejs.org/)
+**Requisitos:** Windows 10/11, [Python 3.12+](https://www.python.org/), [Node.js 18+](https://nodejs.org/)
 y, para el Clipper, [ffmpeg](https://ffmpeg.org/) en el `PATH`.
 
 **Con el instalador:** el workflow [`instalador.yml`](.github/workflows/instalador.yml) arma un
@@ -180,7 +180,7 @@ por lista blanca (sin ajustes, cuentas ni clips).
 
 ## Tests
 
-La suite tiene **250 tests** entre `pytest` y `node --test`: la lógica de cada herramienta (TTS, VideoShare,
+La suite tiene **294 tests** entre `pytest` y `node --test`: la lógica de cada herramienta (TTS, VideoShare,
 Deck, Chaos Mod de GTA SA y RDR2, Kick Plays, puntos, sorteos, casino, extensible, Clipper y VODs,
 copias de seguridad, claves cifradas, el paquete para repartir), los eventos de Kick, el control de origen y la validación de la config en Node, el
 sistema de diseño (contraste de las paletas, hoja de estilos completa) y una prueba de humo que
