@@ -7,6 +7,7 @@ const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
 const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
+const { createPendingGiftBombs } = require('./gift_bombs');
 const { isAllowedOrigin, isAllowedHost, tokenMatches } = require('./origin');
 const { sanitizeConfigUpdate } = require('./config_schema');
 const axios = require('axios');
@@ -350,7 +351,7 @@ function parseMoney(text) {
 }
 
 // Twitch manda una alerta por cada sub de un regalo masivo: se muestra solo la del total
-const pendingGiftBombs = {};
+const pendingGiftBombs = createPendingGiftBombs();
 
 // --- Manejo de Conexiones ---
 function emitStatus() {
@@ -683,13 +684,11 @@ function connectTwitch() {
     });
     client.on("submysterygift", (channel, username, numbOfSubs, methods, userstate) => {
         const n = Number(numbOfSubs) || 1;
-        pendingGiftBombs[String(username).toLowerCase()] = (pendingGiftBombs[String(username).toLowerCase()] || 0) + n;
+        pendingGiftBombs.add(username, n);
         emitAlert({ type: 'gift', platform: 'twitch', username, amount: n, title: `¡Regaló ${n} suscripciones a la comunidad!` });
     });
     client.on("subgift", (channel, username, streakMonths, recipient, methods, userstate) => {
-        const key = String(username).toLowerCase();
-        if (pendingGiftBombs[key] > 0) {   // parte de un regalo masivo ya anunciado
-            pendingGiftBombs[key] -= 1;
+        if (pendingGiftBombs.consume(username)) {   // parte de un regalo masivo ya anunciado
             return;
         }
         emitAlert({ type: 'gift', platform: 'twitch', username, amount: 1, title: `¡Regaló una suscripción a ${recipient}!` });
