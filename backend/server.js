@@ -8,6 +8,7 @@ const Pusher = require('pusher-js');
 const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
 const { createPendingGiftBombs } = require('./gift_bombs');
+const { formatAlert } = require('./alerts');
 const { isAllowedOrigin, isAllowedHost, tokenMatches } = require('./origin');
 const { sanitizeConfigUpdate } = require('./config_schema');
 const axios = require('axios');
@@ -324,18 +325,8 @@ const stringToColor = (str) => {
 // --- Alertas ---
 // Un solo lugar arma cada evento: va al overlay de Alertas (stream_event) y, como aviso, al
 // chat (chat_alert). Los dos llevan el tipo, así cada uno usa su sello.
-const ALERT_TYPES = ['follow', 'sub', 'resub', 'gift', 'bits', 'donation', 'raid', 'other'];
 function emitAlert(ev, { chat = true } = {}) {
-    const event = {
-        type: ALERT_TYPES.includes(ev.type) ? ev.type : 'other',
-        platform: String(ev.platform || ''),
-        username: String(ev.username || 'Alguien').slice(0, 60),
-        amount: Math.max(0, Number(ev.amount) || 1),
-        amountText: String(ev.amountText || '').slice(0, 30),   // monto con moneda (Super Chat)
-        title: String(ev.title || '').slice(0, 200),
-        message: String(ev.message || '').trim().slice(0, 300),  // lo que escribió el usuario
-        imageUrl: typeof ev.imageUrl === 'string' && /^https:\/\//.test(ev.imageUrl) ? ev.imageUrl : ''
-    };
+    const event = formatAlert(ev);
     io.emit('stream_event', event);
     if (chat) io.emit('chat_alert', event);
 }
