@@ -437,7 +437,7 @@ async function connectKick() {
             }
             if (kickEvents.unknown(eventName) && !unknownLogged.has(eventName)) {
                 unknownLogged.add(eventName);
-                console.log(`[Kick] Evento sin manejar: ${eventName} ${JSON.stringify(data).slice(0, 300)}`);
+                console.log(kickEvents.formatUnknown(eventName, data));
             }
         });
         
