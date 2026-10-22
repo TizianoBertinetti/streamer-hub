@@ -311,11 +311,98 @@ def test_copy_image_and_live2d(tmp_path):
     (model / "Hiyori.model3.json").write_text(json.dumps(
         {"FileReferences": {"Moc": "h.moc3", "Expressions": [{"Name": "Smile", "File": "s.exp3.json"}]}}))
     (model / "h.moc3").write_bytes(b"MOC")
+    (model / "s.exp3.json").write_bytes(b"{}")
     out, exps = aichar.copy_live2d("abc", str(model / "Hiyori.model3.json"), root=str(tmp_path / "chars"))
     assert out == "chars/abc/live2d/modelo.model3.json" and exps == ["Smile"]
     assert (tmp_path / "chars" / "abc" / "live2d" / "h.moc3").exists()
+    assert (tmp_path / "chars" / "abc" / "live2d" / "s.exp3.json").exists()
     aichar.remove_files("abc", root=str(tmp_path / "chars"))
     assert not (tmp_path / "chars" / "abc").exists()
+
+
+def test_copy_live2d_only_copies_referenced_files_and_ignores_foreign(tmp_path):
+    model_dir = tmp_path / "descargas"
+    model_dir.mkdir()
+    (model_dir / "textures").mkdir()
+    (model_dir / "textures" / "tex.png").write_bytes(b"PNG")
+    (model_dir / "h.moc3").write_bytes(b"MOC")
+    (model_dir / "physics.json").write_bytes(b"PHYS")
+    (model_dir / "pose.json").write_bytes(b"POSE")
+    (model_dir / "display.json").write_bytes(b"DISP")
+    (model_dir / "userdata.json").write_bytes(b"USER")
+    (model_dir / "exp.exp3.json").write_bytes(b"{}")
+    (model_dir / "mot.motion3.json").write_bytes(b"{}")
+    (model_dir / "voice.wav").write_bytes(b"WAV")
+
+    # Archivo ajeno / privado en la misma carpeta
+    (model_dir / "privado.txt").write_text("datos personales")
+    (model_dir / "otra_carpeta").mkdir()
+    (model_dir / "otra_carpeta" / "secreto.pdf").write_bytes(b"PDF")
+
+    model_json = model_dir / "Hiyori.model3.json"
+    model_json.write_text(json.dumps({
+        "FileReferences": {
+            "Moc": "h.moc3",
+            "Textures": ["textures/tex.png"],
+            "Physics": "physics.json",
+            "Pose": "pose.json",
+            "DisplayInfo": "display.json",
+            "UserData": "userdata.json",
+            "Expressions": [{"Name": "Smile", "File": "exp.exp3.json"}],
+            "Motions": {"Idle": [{"File": "mot.motion3.json", "Sound": "voice.wav"}]}
+        }
+    }))
+
+    out, exps = aichar.copy_live2d("char1", str(model_json), root=str(tmp_path / "chars"))
+    assert out == "chars/char1/live2d/modelo.model3.json"
+    assert exps == ["Smile"]
+
+    dest = tmp_path / "chars" / "char1" / "live2d"
+    # Referenciados sí se copian
+    assert (dest / "modelo.model3.json").exists()
+    assert (dest / "h.moc3").exists()
+    assert (dest / "textures" / "tex.png").exists()
+    assert (dest / "physics.json").exists()
+    assert (dest / "pose.json").exists()
+    assert (dest / "display.json").exists()
+    assert (dest / "userdata.json").exists()
+    assert (dest / "exp.exp3.json").exists()
+    assert (dest / "mot.motion3.json").exists()
+    assert (dest / "voice.wav").exists()
+
+    # Archivos ajenos NO se copian
+    assert not (dest / "privado.txt").exists()
+    assert not (dest / "otra_carpeta").exists()
+
+
+def test_copy_live2d_rejects_unsafe_paths_and_missing_files(tmp_path):
+    model_dir = tmp_path / "modelo_inseguro"
+    model_dir.mkdir()
+    (model_dir / "h.moc3").write_bytes(b"MOC")
+
+    # Referencia con ..
+    bad_model = model_dir / "bad_dots.model3.json"
+    bad_model.write_text(json.dumps({
+        "FileReferences": {"Moc": "h.moc3", "Textures": ["../x.png"]}
+    }))
+    with pytest.raises(ValueError, match=r"\.\."):
+        aichar.copy_live2d("test", str(bad_model), root=str(tmp_path / "chars"))
+
+    # Referencia absoluta
+    bad_abs = model_dir / "bad_abs.model3.json"
+    bad_abs.write_text(json.dumps({
+        "FileReferences": {"Moc": "/etc/shadow"}
+    }))
+    with pytest.raises(ValueError, match="absoluta"):
+        aichar.copy_live2d("test", str(bad_abs), root=str(tmp_path / "chars"))
+
+    # Archivo referenciado faltante
+    missing_model = model_dir / "missing.model3.json"
+    missing_model.write_text(json.dumps({
+        "FileReferences": {"Moc": "no_existe.moc3"}
+    }))
+    with pytest.raises(ValueError, match="Falta el archivo referenciado"):
+        aichar.copy_live2d("test", str(missing_model), root=str(tmp_path / "chars"))
 
 
 # --- Gemini / OpenAI (sin red) ---
