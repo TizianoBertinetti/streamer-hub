@@ -220,7 +220,6 @@ class MicListener(QObject):
         self._set_state("recording")
 
     def _end(self):
-        import numpy as np
         self._recording = False
         chunks, self._chunks = self._chunks, []
         if self.mode == "push":
@@ -229,6 +228,7 @@ class MicListener(QObject):
         if not chunks or speech < MIN_SPEECH:
             self._set_state("ready" if self._armed else "off")
             return
+        import numpy as np   # recién acá: sin audio que pasar a texto no hace falta
         audio = np.concatenate(chunks)
         self._busy = True
         self._set_state("transcribing")
