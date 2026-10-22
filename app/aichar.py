@@ -33,6 +33,11 @@ from hub_paths import ROOT
 from tts import SapiWorker, has_permission, is_privileged
 
 PUBLIC_DIR = os.path.join(ROOT, "backend", "public_aichar")
+VENDOR_DIR = os.path.join(PUBLIC_DIR, "vendor")
+# Motor de Live2D: licencia propietaria, no va en el repo. Se baja a pedido (ver vendor/LEEME.md)
+CUBISM_CORE_URL = "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js"
+CUBISM_CORE_FILE = "live2dcubismcore.min.js"
+CUBISM_LICENSE_URL = "https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html"
 SPEECH_DIR = os.path.join(PUBLIC_DIR, "speech")
 CHARS_DIR = os.path.join(PUBLIC_DIR, "chars")
 KEEP_SPEECH = 12          # .wav que quedan en speech/ (los más nuevos)
@@ -389,6 +394,34 @@ def copy_live2d(char_id: str, model_json: str, root: str = CHARS_DIR):
         shutil.copyfile(model_json, os.path.join(dest, orig_name))
 
     return f"chars/{safe_name(char_id)}/live2d/modelo.model3.json", live2d_expressions(model_json)
+
+
+def has_cubism_core(folder: str = VENDOR_DIR) -> bool:
+    return os.path.isfile(os.path.join(folder, CUBISM_CORE_FILE))
+
+
+def download_cubism_core(folder: str = VENDOR_DIR, fetch=None) -> str:
+    """Baja el motor de Live2D al overlay. Tarda: en un hilo. Devuelve la ruta; lanza ValueError."""
+    import urllib.request
+    if fetch is None:
+        def fetch(url):
+            req = urllib.request.Request(url, headers={"User-Agent": "StreamerHub"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return resp.read(5 * 1024 * 1024 + 1)
+    try:
+        data = fetch(CUBISM_CORE_URL)
+    except OSError as e:
+        raise ValueError(f"No se pudo bajar el motor de Live2D ({e}).") from None
+    # Que sea el motor y no una página de error: es JS y declara Live2DCubismCore
+    if not data or len(data) > 5 * 1024 * 1024 or b"Live2DCubismCore" not in data:
+        raise ValueError("Lo que se bajó no parece el motor de Live2D: probá de nuevo más tarde.")
+    os.makedirs(folder, exist_ok=True)
+    dest = os.path.join(folder, CUBISM_CORE_FILE)
+    tmp = dest + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, dest)
+    return dest
 
 
 def remove_files(char_id: str, root: str = CHARS_DIR):

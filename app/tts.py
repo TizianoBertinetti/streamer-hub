@@ -113,6 +113,9 @@ def has_permission(permission_setting, badges):
     return True
 
 
+MAX_CRASHES = 5   # caídas seguidas del worker antes de dejar de reintentar
+
+
 class SapiWorker(QObject):
     """Un proceso tts_worker.ps1 de una arquitectura concreta (32 o 64 bits)."""
     voices_listed = Signal(str, list, list)  # arch, voces, salidas de audio
@@ -127,6 +130,7 @@ class SapiWorker(QObject):
         self.busy = False
         self._shutting_down = False
         self._skipping = False
+        self._crashes = 0          # caídas seguidas sin llegar a READY
         self._buffer = ""
         self._voices = []
         self._outputs = []
@@ -143,6 +147,8 @@ class SapiWorker(QObject):
         self.is_ready = False
         self.busy = False
         self._voices, self._outputs = [], []
+        # Bypass solo para este proceso y este script de la app: con RemoteSigned, Windows bloquea el
+        # .ps1 si la app vino en un .zip bajado de internet (queda marcado como «de internet»)
         self.process.start(exe, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                                  "-File", WORKER_SCRIPT])
 
@@ -178,6 +184,7 @@ class SapiWorker(QObject):
                 self._outputs.append(line[7:])
             elif line == "READY":
                 self.is_ready = True
+                self._crashes = 0
                 self.voices_listed.emit(self.arch, self._voices, self._outputs)
                 self.ready.emit()
             elif line == "DONE":
@@ -199,10 +206,16 @@ class SapiWorker(QObject):
                 self.finished_job.emit(False, "omitido")
             self.start()
         else:
-            self.crashed.emit(f"El worker de TTS ({self.arch} bits) se cerró inesperadamente.")
             if was_busy:
                 self.finished_job.emit(False, "worker caído")
-            QTimer.singleShot(2000, self.start)
+            self._crashes += 1
+            if self._crashes > MAX_CRASHES:
+                # Se cae apenas arranca: reintentar para siempre solo llena el registro
+                self.crashed.emit(f"El worker de TTS ({self.arch} bits) se cayó {MAX_CRASHES} veces seguidas: "
+                                  "se dejó de reintentar. Reiniciá la app para probar de nuevo.")
+                return
+            self.crashed.emit(f"El worker de TTS ({self.arch} bits) se cerró inesperadamente.")
+            QTimer.singleShot(2000 * self._crashes, self.start)   # cada vez espera un poco más
 
     def _on_error(self, error):
         if error == QProcess.FailedToStart:

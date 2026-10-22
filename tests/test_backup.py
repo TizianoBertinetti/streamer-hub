@@ -124,3 +124,24 @@ def test_roundtrip_keeps_ai_character_files_with_subfolders(tmp_path):
         zf.writestr("backend/public_aichar/chars/suelto.js", "x")   # fuera de la carpeta de un personaje
     with pytest.raises(ValueError):
         read_backup(str(loose))
+
+def test_rejects_pages_and_scripts_in_served_folders(tmp_path):
+    # Esas carpetas las sirve el servidor en orígenes que el bus acepta (C-16)
+    for name in ("backend/public_alerts/custom/alerta.html", "backend/public_alerts/custom/x.js",
+                 "backend/public_alerts/custom/logo.svg", "backend/public_aichar/chars/pato/inyectado.js",
+                 "backend/public_aichar/chars/pato/modelo/index.html",
+                 "backend/public_alerts/custom/modelo.json"):
+        bad = tmp_path / "malo.zip"
+        with zipfile.ZipFile(bad, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({"app": "streamer-hub", "format": 1}))
+            zf.writestr(name, "x")
+        with pytest.raises(ValueError):
+            read_backup(str(bad))
+        bad.unlink()
+    ok = tmp_path / "bueno.zip"
+    with zipfile.ZipFile(ok, "w") as zf:
+        zf.writestr("manifest.json", json.dumps({"app": "streamer-hub", "format": 1}))
+        for name in ("backend/public_alerts/custom/sub.MP3", "backend/public_aichar/chars/pato/m/m.moc3",
+                     "backend/public_aichar/chars/pato/m/cara.exp3.json"):
+            zf.writestr(name, "{}" if name.endswith(".json") else "x")
+    assert len(read_backup(str(ok))["files"]) == 3

@@ -293,6 +293,7 @@ class StreamerHub(QMainWindow):
         # Los pasos encadenados de una tecla esperan con un QTimer: corren en el hilo de la interfaz
         self.deck_controller.schedule = lambda seconds, fn: QTimer.singleShot(int(seconds * 1000), fn)
         self.deck_controller.on_chain_step = self.deck_ui.update_deck_grid_states
+        self.deck_ui.run_obs_in_background(self.deck_controller)
         self._register_game_actions()
         sio_signals.alert_received.connect(self.deck_controller.handle_stream_event)
 
@@ -438,6 +439,8 @@ class StreamerHub(QMainWindow):
             save_settings(self.settings)
         if getattr(self, "tray_icon", None) is not None:
             self.tray_icon.hide()
+        if hasattr(self, 'deck_ui'):
+            self.deck_ui.stop_obs_thread()
         if hasattr(self, 'deck_controller'):
             self.deck_controller.shutdown()
         if hasattr(self, 'native_hotkey_filter'):

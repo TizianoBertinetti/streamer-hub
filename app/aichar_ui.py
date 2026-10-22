@@ -104,6 +104,7 @@ class AiCharUI(QObject):
     """Arma las pestañas de Personajes IA. `hub` es la ventana principal (StreamerHub)."""
 
     _test_done = Signal(bool, str)
+    _core_done = Signal(str)
 
     def __init__(self, hub):
         super().__init__(hub)
@@ -124,6 +125,7 @@ class AiCharUI(QObject):
         self.mic.heard.connect(self._on_heard)
         self.hub.tts_engine.voices_changed.connect(lambda _: self._fill_voices())
         self._test_done.connect(self._on_test_done)
+        self._core_done.connect(self._on_core_done)
 
     # --- utilidades ---
     def _save(self, resend=False):
@@ -530,9 +532,43 @@ class AiCharUI(QObject):
         form.add_row("Parámetro de la boca", self.inp_mouth, hint="Casi siempre ParamMouthOpenY.")
         self.lbl_l2d_expr = ui.label("", "muted", wrap=True)
         form.add_row("Expresiones", self.lbl_l2d_expr)
-        form.add_full(ui.note("Modelos de Cubism 3 o 4 (los de VTube Studio). Se copia toda su carpeta. "
-                              "El overlay baja el motor de Live2D de internet la primera vez."))
+        self.lbl_core = ui.status_text()
+        self.btn_core = ui.button("Bajar el motor de Live2D", on_click=self._download_core)
+        form.add_row("Motor", ui.inline(self.btn_core, self.lbl_core, spacing=8))
+        form.add_full(ui.note("Modelos de Cubism 3 o 4 (los de VTube Studio). Se copian solo los archivos que "
+                              "usa el modelo. El motor de Live2D (Cubism Core) es de Live2D Inc. y tiene su propia "
+                              "licencia: se baja una sola vez desde su sitio y queda en tu PC. Al bajarlo aceptás "
+                              f"su licencia ({aichar.CUBISM_LICENSE_URL})."))
+        self._show_core()
         return w
+
+    def _show_core(self):
+        if aichar.has_cubism_core():
+            ui.set_status_text(self.lbl_core, "ok", "Instalado")
+            self.btn_core.setText("Volver a bajar")
+        else:
+            ui.set_status_text(self.lbl_core, "warn", "Falta: sin él los modelos Live2D no se ven")
+
+    def _download_core(self):
+        self.btn_core.setEnabled(False)
+        ui.set_status_text(self.lbl_core, "idle", "Bajando…")
+
+        def run():
+            try:
+                aichar.download_cubism_core()
+                self._core_done.emit("")
+            except ValueError as e:
+                self._core_done.emit(str(e))
+        threading.Thread(target=run, daemon=True, name="cubism-core").start()
+
+    def _on_core_done(self, error):
+        self.btn_core.setEnabled(True)
+        if error:
+            ui.set_status_text(self.lbl_core, "error", error)
+            return
+        self._show_core()
+        self._log("○ Motor de Live2D instalado")
+        self.engine.send_state()   # que el overlay vuelva a intentar cargar los modelos
 
     # --- lista de personajes ---
     def _fill_chars(self, select=None):

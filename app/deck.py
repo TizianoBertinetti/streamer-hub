@@ -899,6 +899,12 @@ class DeckController:
         self.schedule: Callable[[float, Callable[[], None]], None] = \
             lambda seconds, fn: threading.Timer(seconds, fn).start()
         self.on_chain_step: Callable[[], None] = lambda: None
+        # Las acciones de OBS esperan la red (hasta 3 s si OBS no contesta): la app pasa acá un hilo propio
+        # para que no traben la interfaz. `deliver` vuelve al hilo de la interfaz con el resultado.
+        # None = todo en el momento (tests y uso sin Qt).
+        self.background: Optional[Callable[[Callable[[], None]], None]] = None
+        self.deliver: Callable[[Callable[[], None]], None] = lambda fn: fn()
+        self.on_obs_done: Callable[[], None] = lambda: None
 
         self._register_default_actions()
 
@@ -1325,14 +1331,31 @@ class DeckController:
             self.log_callback(msg, False)
             return ActionResult(success=False, message=msg)
 
+        if self._goes_to_background(action_id):
+            def job():
+                res = self._run_handler(action_id, action, params)
+                self.deliver(lambda: self._obs_finished(res.message, res.success))
+            self.background(job)
+            return ActionResult(success=True, message=f"{action.name}: enviado a OBS")
+
+        res = self._run_handler(action_id, action, params)
+        self.log_callback(res.message, res.success)
+        return res
+
+    def _goes_to_background(self, action_id: str) -> bool:
+        return self.background is not None and action_id.startswith("obs.")
+
+    @staticmethod
+    def _run_handler(action_id: str, action: "DeckAction", params: Dict[str, Any]) -> "ActionResult":
         try:
-            res = action.handler(**params)
-            self.log_callback(res.message, res.success)
-            return res
+            return action.handler(**params)
         except Exception as e:
-            msg = f"Error ejecutando '{action_id}': {e}"
-            self.log_callback(msg, False)
-            return ActionResult(success=False, message=msg)
+            return ActionResult(success=False, message=f"Error ejecutando '{action_id}': {e}")
+
+    def _obs_finished(self, message: str, success: bool):
+        """En el hilo de la interfaz, cuando OBS contestó."""
+        self.log_callback(message, success)
+        self.on_obs_done()
 
     def execute_button(self, button_id: int) -> ActionResult:
         buttons = self.settings.get("deck", {}).get("buttons", [])
@@ -1395,29 +1418,45 @@ class DeckController:
         """Evalúa el evento recibido y ejecuta las reglas coincidentes."""
         matches = self.rule_engine.evaluate(event)
         for rule in matches:
-            prev_scene = ""
-            if rule.revert_delay > 0 and rule.action_id == "obs.set_scene":
-                prev_scene = self.obs.get_current_scene()
+            if self._goes_to_background(rule.action_id):
+                # Toda la regla en el hilo de OBS: también leer la escena actual espera la red
+                self.background(lambda r=rule: self._run_rule(r, background=True))
+            else:
+                self._run_rule(rule, background=False)
 
-            res = self.execute_action(rule.action_id, **rule.action_params)
-            log_msg = f"[Regla '{rule.name}'] Disparada: {res.message}"
-            self.log_callback(log_msg, res.success)
-
-            if rule.revert_delay > 0:
-                self._schedule_revert(rule, prev_scene)
+    def _run_rule(self, rule: "EventRule", background: bool):
+        prev_scene = ""
+        if rule.revert_delay > 0 and rule.action_id == "obs.set_scene":
+            prev_scene = self.obs.get_current_scene()
+        action = self.registry.get(rule.action_id)
+        if action is None or not action.handler:
+            res = ActionResult(success=False, message=f"Acción desconocida '{rule.action_id}'")
+        else:
+            res = self._run_handler(rule.action_id, action, rule.action_params)
+        msg = f"[Regla '{rule.name}'] Disparada: {res.message}"
+        if background:
+            self.deliver(lambda: self._obs_finished(msg, res.success))
+        else:
+            self.log_callback(res.message, res.success)
+            self.log_callback(msg, res.success)
+        if rule.revert_delay > 0:
+            self._schedule_revert(rule, prev_scene)
 
     def _schedule_revert(self, rule: EventRule, prev_scene: str):
         delay = float(rule.revert_delay)
 
         def do_revert():
             time.sleep(delay)
+            # Este hilo no es el de la interfaz: el aviso vuelve por `deliver`
             if rule.action_id == "obs.set_scene" and prev_scene:
                 self.obs.set_scene(prev_scene)
-                self.log_callback(f"[Regla '{rule.name}'] Revertido a escena anterior '{prev_scene}'", True)
+                msg = f"[Regla '{rule.name}'] Revertido a escena anterior '{prev_scene}'"
+                self.deliver(lambda: self._obs_finished(msg, True))
             elif rule.action_id == "obs.show_source":
                 p = rule.action_params
                 self.obs.set_source_visibility(p.get("scene_name", ""), p.get("source_name", ""), False)
-                self.log_callback(f"[Regla '{rule.name}'] Revertido: fuente '{p.get('source_name')}' ocultada", True)
+                msg = f"[Regla '{rule.name}'] Revertido: fuente '{p.get('source_name')}' ocultada"
+                self.deliver(lambda: self._obs_finished(msg, True))
 
         t = threading.Thread(target=do_revert, daemon=True)
         t.start()

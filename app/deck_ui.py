@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import (
@@ -20,6 +21,7 @@ from PySide6.QtCore import (
     QTimer,
     Qt,
     Signal,
+    Slot,
 )
 from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -949,13 +951,34 @@ PLATFORM_NAMES = {"any": "Todas", "twitch": "Twitch", "kick": "Kick", "tiktok": 
 class DeckUI(QObject):
     """Pestañas del Control Deck: botonera, conexión con OBS y reglas por evento. `hub` es la ventana principal."""
 
+    # Lo que manda el hilo de OBS para correr en el de la interfaz (ver run_obs_in_background)
+    _on_main_thread = Signal(object)
+
     def __init__(self, hub):
         super().__init__(hub)
         self.hub = hub
+        self._obs_pool = None
+        self._on_main_thread.connect(self._run_on_main_thread)
         self.known_scenes = []
         self.known_sources_map = {}
         self.known_inputs = []
         self.deck_btn_widgets = {}
+
+    def run_obs_in_background(self, controller):
+        """Las acciones de OBS del Deck y de las reglas van a un hilo propio, una detrás de otra: si OBS
+        tarda en contestar (hasta 3 s), la interfaz sigue respondiendo."""
+        self._obs_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="obs-deck")
+        controller.background = self._obs_pool.submit
+        controller.deliver = self._on_main_thread.emit
+        controller.on_obs_done = self.update_deck_grid_states
+
+    def stop_obs_thread(self):
+        if self._obs_pool is not None:
+            self._obs_pool.shutdown(wait=False, cancel_futures=True)
+
+    @Slot(object)
+    def _run_on_main_thread(self, fn):
+        fn()
 
     def on_deck_sound_feedback(self, toggle_id, state):
         if not self.hub.settings.get("deck", {}).get("sound_feedback", False):

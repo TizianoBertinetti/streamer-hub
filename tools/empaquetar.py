@@ -30,7 +30,8 @@ BACKEND_JS_SKIP = re.compile(r".*\.test\.js")
 # Aun dentro de la lista blanca, nunca: estado del usuario y basura de ejecución
 SKIP_DIRS = {"__pycache__", "custom", "chars", "speech", "node_modules", "_archive", ".pytest_cache"}
 SKIP_FILES = {"hub_settings.json", "emotes_cache.json", "points.json", "subathon.json", "chat_history.json",
-              "config.json", "kick.json", "youtube.json", "alert_sources.json", ".server.pid"}
+              "config.json", "kick.json", "youtube.json", "alert_sources.json", ".server.pid",
+              "live2dcubismcore.min.js"}   # licencia de Live2D: lo baja cada uno desde la app
 SKIP_EXT = {".pyc", ".log", ".zip", ".rar", ".exe", ".tmp", ".hprof", ".bak"}
 # El config.json del Chaos Mod de RDR2 sí va: es parte del mod, no del usuario
 ALLOW = {"assets/mods/rdr2/ChaosMod/config.json"}

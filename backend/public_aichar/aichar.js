@@ -18,11 +18,10 @@ const stage = document.getElementById('stage');
 if (isPreview) document.body.classList.add('preview');
 if (onlyChar) document.body.classList.add('single');
 
-const LIVE2D_LIBS = [
-    'https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js',
-    'https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js',
-    'https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js',
-];
+// Todo local (vendor/LEEME.md): nada de CDNs corriendo en un origen al que el servidor le da permisos.
+// El motor de Live2D (Cubism Core) tiene licencia propia: no va en el repo, lo baja la app a pedido.
+const CUBISM_CORE = 'vendor/live2dcubismcore.min.js';
+const LIVE2D_LIBS = [CUBISM_CORE, 'vendor/pixi.min.js', 'vendor/pixi-live2d-display-cubism4.min.js'];
 
 const actors = {};     // id -> actor
 let audioCtx = null;
@@ -43,7 +42,8 @@ function render(state) {
     }
     for (const c of list) {
         const key = JSON.stringify(c);
-        if (actors[c.id] && actors[c.id].key === key) continue;
+        // Un Live2D que falló (por ejemplo, sin el motor) se vuelve a armar con cada estado nuevo
+        if (actors[c.id] && actors[c.id].key === key && !actors[c.id].failed) continue;
         if (actors[c.id]) removeActor(c.id);
         actors[c.id] = createActor(c, key);
     }
@@ -179,12 +179,16 @@ async function loadLive2D(actor) {
         }
     } catch (e) {
         console.error('[Personajes IA] Live2D:', e);
+        actor.failed = true;
         canvas.remove();
         buildPng(actor);
         const tag = document.createElement('div');
         tag.className = 'error-tag';
-        tag.textContent = 'No se pudo cargar el modelo Live2D';
+        tag.textContent = String(e && e.message).includes(CUBISM_CORE)
+            ? 'Falta el motor de Live2D: bajalo desde Personajes IA, en la app'
+            : 'No se pudo cargar el modelo Live2D';
         actor.body.appendChild(tag);
+        live2dReady = null;   // que lo vuelva a intentar cuando cambie el estado (por si recién lo bajaron)
     }
 }
 

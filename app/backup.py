@@ -30,6 +30,10 @@ FILES = ("hub_settings.json", "backend/config.json", "emotes_cache.json", "point
 CUSTOM_DIR = "backend/public_alerts/custom"
 CHARS_DIR = "backend/public_aichar/chars"
 MANIFEST = "manifest.json"
+# Esas carpetas las sirve el servidor en orígenes que el bus acepta: solo medios y modelos, nunca
+# páginas ni scripts (.html, .js, .svg, que puede llevar scripts adentro)
+MEDIA_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".ogg", ".m4a", ".webm", ".mp4"}
+LIVE2D_EXT = {".json", ".moc3"}   # .model3.json, .exp3.json, .physics3.json, .motion3.json... y el .moc3
 # Las claves (hub_settings.SECRET_KEYS) nunca van en la copia: el .zip se comparte o se sube a la nube
 _without_secrets = without_secrets
 
@@ -43,9 +47,12 @@ def _allowed(name: str) -> bool:
         return False
     if name in FILES:
         return True
+    ext = os.path.splitext(name)[1].lower()
     if name.startswith(CHARS_DIR + "/"):
-        return len(parts) > len(CHARS_DIR.split("/")) + 1  # chars/<personaje>/<archivo...>
-    return name.startswith(CUSTOM_DIR + "/") and len(parts) == len(CUSTOM_DIR.split("/")) + 1
+        # chars/<personaje>/<archivo...>
+        return len(parts) > len(CHARS_DIR.split("/")) + 1 and ext in MEDIA_EXT | LIVE2D_EXT
+    return (name.startswith(CUSTOM_DIR + "/") and len(parts) == len(CUSTOM_DIR.split("/")) + 1
+            and ext in MEDIA_EXT)
 
 
 def export_backup(dest: str, root: str, settings: dict | None = None) -> list[str]:
