@@ -72,6 +72,8 @@ class MicListener(QObject):
         self._quiet = 0.0         # segundos de silencio seguidos
         self._preroll = []
         self._busy = False        # Whisper trabajando
+        self._device = None       # micrófono elegido al arrancar (en "push" se abre solo al grabar)
+        self._armed = False       # arrancado en algún modo (aunque en "push" esté cerrado)
         self._transcribed.connect(self._on_transcribed)
 
     @property
@@ -80,7 +82,8 @@ class MicListener(QObject):
 
     # --- Arranque ---
     def start(self):
-        """Abre el micrófono según el modo. Devuelve un mensaje de error o ""."""
+        """Prepara el micrófono según el modo. Devuelve un mensaje de error o "".
+        En "pulsar para hablar" no se abre hasta que pulsás: Windows no lo muestra en uso todo el tiempo."""
         self.stop()
         if self.mode == "off":
             return ""
@@ -88,7 +91,7 @@ class MicListener(QObject):
             self._set_state("error")
             return "Falta instalar faster-whisper (botón «Instalar» en IA y chat)."
         try:
-            from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices
+            from PySide6.QtMultimedia import QAudioFormat, QMediaDevices
         except ImportError:
             self._set_state("error")
             return "Este Python no tiene QtMultimedia."
@@ -105,30 +108,56 @@ class MicListener(QObject):
         if not device.isFormatSupported(fmt):
             fmt = device.preferredFormat()
         self.fmt = fmt
-        self.source = QAudioSource(device, fmt, self)
+        self._device = device
+        self._armed = True
+        if self.mode == "push":
+            self._set_state("ready")
+            self.log.emit(f"Micrófono: {device.description()} (se abre solo mientras grabás)")
+            return ""
+        error = self._open()
+        if not error:
+            self.log.emit(f"Micrófono: {device.description()}")
+        return error
+
+    def _open(self):
+        """Abre el micrófono elegido. Devuelve un mensaje de error o ""."""
+        if self.source is not None:
+            return ""
+        from PySide6.QtMultimedia import QAudioSource
+        self.source = QAudioSource(self._device, self.fmt, self)
         self.io = self.source.start()
         if self.io is None:
+            self.source.deleteLater()
             self.source = None
             self._set_state("error")
             return "No se pudo abrir el micrófono."
         self.io.readyRead.connect(self._read)
-        self._set_state("ready")
-        self.log.emit(f"Micrófono: {device.description()}")
+        if not self._recording:
+            self._set_state("ready")
         return ""
 
-    def stop(self):
+    def _close(self):
         if self.source is not None:
             self.source.stop()
             self.source.deleteLater()
         self.source = None
         self.io = None
+
+    def stop(self):
+        self._close()
+        self._device = None
+        self._armed = False
         self._recording = False
         self._chunks = []
         self._set_state("off")
 
     # --- Pulsar para hablar ---
     def push_start(self):
-        if self.source is None or self.mode != "push" or self._busy:
+        if not self._armed or self.mode != "push" or self._busy:
+            return False
+        error = self._open()
+        if error:
+            self.log.emit(error)
             return False
         self._begin()
         return True
@@ -194,9 +223,11 @@ class MicListener(QObject):
         import numpy as np
         self._recording = False
         chunks, self._chunks = self._chunks, []
+        if self.mode == "push":
+            self._close()         # soltaste: el micrófono se cierra hasta la próxima vez
         speech = self._recorded - self._quiet
         if not chunks or speech < MIN_SPEECH:
-            self._set_state("ready" if self.source else "off")
+            self._set_state("ready" if self._armed else "off")
             return
         audio = np.concatenate(chunks)
         self._busy = True
@@ -215,7 +246,7 @@ class MicListener(QObject):
 
     def _on_transcribed(self, text, error):
         self._busy = False
-        self._set_state("ready" if self.source else "off")
+        self._set_state("ready" if self._armed else "off")
         if error:
             self.log.emit(f"× Whisper: {error}")
         elif text:

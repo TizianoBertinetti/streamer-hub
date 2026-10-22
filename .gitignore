@@ -61,3 +61,4 @@ Thumbs.db
 *.hprof
 .agents/
 backups/
+backend/public_aichar/vendor/live2dcubismcore.min.js
