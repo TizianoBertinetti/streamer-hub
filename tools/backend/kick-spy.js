@@ -1,11 +1,14 @@
+const path = require('path');
+module.paths.push(path.join(__dirname, '..', '..', 'backend', 'node_modules'));
+
 const Pusher = require('pusher-js');
 
-// Uso: node kick-spy.js <chatroom_id> <channel_id> <user_id>
+// Uso: node tools/backend/kick-spy.js <chatroom_id> <channel_id> <user_id>
 // (los tres salen de https://kick.com/api/v2/channels/<canal>)
 const pusherKey = '34bf7a0ff419a2a775b9';
 const [chatroomId, channelId, userId] = process.argv.slice(2);
 if (!chatroomId || !channelId || !userId) {
-    console.log('Uso: node kick-spy.js <chatroom_id> <channel_id> <user_id>');
+    console.log('Uso: node tools/backend/kick-spy.js <chatroom_id> <channel_id> <user_id>');
     process.exit(1);
 }
 

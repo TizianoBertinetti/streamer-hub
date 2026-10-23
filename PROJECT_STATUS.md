@@ -236,7 +236,7 @@ Fuentes:
 | QSS: variantes `:disabled` de `danger` y `ghost` (C-06) | S | — |
 | Empaquetado por lista blanca; sacar `subathon.json`, `.ruff_cache` y datos de terceros (C-05) | S | — |
 | Secretos a `keyring` (OBS, Kick, YouTube, Streamlabs, StreamElements) y `obs_password` fuera del zip | M | — |
-| Grabar payloads reales de eventos de Kick en un directo (`backend/tools/kick-spy.js`) y convertirlos en tests de contrato de `kick_events.js` | S | Un directo propio |
+| Grabar payloads reales de eventos de Kick en un directo (`tools/backend/kick-spy.js`) y convertirlos en tests de contrato de `kick_events.js` | S | Un directo propio |
 | Aviso de permisos o derechos de autor en el Clipper al vigilar o subir canales ajenos | S | — |
 
 ### Fase 1: MVP sólido (4-6 semanas)
