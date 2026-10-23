@@ -133,6 +133,7 @@ class StreamerHub(QMainWindow):
         super().__init__()
         self.settings = load_settings()
         self.is_dark_mode = bool(self.settings.get("dark_mode", False))
+        theme.text_scale = min(1.5, max(0.8, float(self.settings.get("text_scale", 1.0) or 1.0)))
         theme.apply("dark" if self.is_dark_mode else "light")
 
         self.setWindowTitle("Streamer Hub")

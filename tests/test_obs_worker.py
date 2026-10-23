@@ -63,8 +63,9 @@ def make_worker(fails):
 def test_retries_until_obs_opens():
     obs, worker, events = make_worker(fails=2)
     worker.start()
-    assert wait_until(lambda: obs.is_connected), f"no reintentó: {events}"
-    assert obs.attempts == 3 and events[-1][0] is True
+    # Esperar el aviso, no solo la conexión: is_connected se prende un instante antes de que llegue la señal
+    assert wait_until(lambda: events and events[-1][0] is True), f"no reintentó: {events}"
+    assert obs.attempts == 3
     worker.disconnect_now()
 
 

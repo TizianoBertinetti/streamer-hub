@@ -475,6 +475,7 @@ DEFAULTS = {
     "tray": False,          # al minimizar, la ventana se va a la bandeja (al lado del reloj)
     "start_minimized": False,
     "dark_mode": False,
+    "text_scale": 1.0,         # tamaño del texto (Ajustes → Apariencia): 0,9 a 1,3
 }
 
 
