@@ -98,7 +98,13 @@ function createKickEvents({ now = () => Date.now() } = {}) {
         return !name.startsWith('pusher') && !IGNORED.has(name) && !HANDLED.has(name);
     }
 
-    return { toAlerts, unknown };
+    return { toAlerts, unknown, formatUnknown };
 }
 
-module.exports = { createKickEvents };
+function formatUnknown(name, data, maxLen = 200) {
+    const raw = typeof data === 'string' ? data : JSON.stringify(data);
+    const snippet = String(raw || '').slice(0, maxLen);
+    return snippet ? `[Kick] Evento sin manejar: ${name} ${snippet}` : `[Kick] Evento sin manejar: ${name}`;
+}
+
+module.exports = { createKickEvents, formatUnknown };

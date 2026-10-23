@@ -122,3 +122,14 @@ def test_port_is_free_detects_a_busy_port():
         busy = s.getsockname()[1]
         assert hub_server.port_is_free(busy) is False
     assert hub_server.port_is_free(busy) is True
+
+
+def test_requirements_check_modules_message(tmp_path):
+    import requirements_check
+
+    items = requirements_check.check(base_dir=str(tmp_path), which=lambda cmd: None, has_module=lambda name: False)
+    modules_item = next(i for i in items if i["key"] == "modules")
+    assert modules_item["state"] == "error"
+    assert "backend/0_Instalar.bat" in modules_item["fix"]
+    assert "Node.js" in modules_item["fix"]
+    assert "1_Instalar.bat" not in modules_item["fix"]

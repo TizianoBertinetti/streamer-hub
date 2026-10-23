@@ -152,10 +152,12 @@ class KickFetchThread(QThread):
 
     def run(self):
         import urllib.request
+        import urllib.parse
         import json
         try:
+            safe_user = urllib.parse.quote(str(self.username or ""), safe="")
             req = urllib.request.Request(
-                f'https://kick.com/api/v1/channels/{self.username}',
+                f'https://kick.com/api/v1/channels/{safe_user}',
                 headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
             )
             with urllib.request.urlopen(req, timeout=15) as response:

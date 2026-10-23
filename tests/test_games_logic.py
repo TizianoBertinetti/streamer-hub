@@ -445,3 +445,31 @@ def test_kickplays_democracy_executes_most_voted():
     assert kb.events == [("A", True)]
     engine.set_enabled(False)
     assert kb.events[-1] == ("A", False)
+
+
+def test_kickplays_last_by_user_pruning():
+    engine, kb = make_kp(user_cooldown=5)
+    # 1. Poda por cooldown vencido
+    engine._last_by_user = {
+        "kick:viejo": 100.0,
+        "kick:reciente": 108.0,
+    }
+    engine._prune_last_by_user(now=110.0, cooldown=5.0)
+    assert "kick:viejo" not in engine._last_by_user
+    assert "kick:reciente" in engine._last_by_user
+
+    # 2. Límite a las últimas 1000 entradas más recientes
+    engine._last_by_user = {f"kick:user{i}": 1000.0 + i for i in range(1200)}
+    engine._prune_last_by_user(now=3000.0, cooldown=5000.0)
+    assert len(engine._last_by_user) == 1000
+    assert "kick:user0" not in engine._last_by_user
+    assert "kick:user199" not in engine._last_by_user
+    assert "kick:user200" in engine._last_by_user
+    assert "kick:user1199" in engine._last_by_user
+
+    # 3. Al ejecutar comandos en vivo, se poda automáticamente. Sin los 1200 de antes: tienen horas
+    # inventadas y en una máquina recién prendida (CI) el reloj real queda por debajo de ellas
+    engine._last_by_user = {"kick:viejo": -1e9}
+    engine.handle_chat(chat("kick", "nuevo", "saltar"))
+    assert "kick:viejo" not in engine._last_by_user
+    assert "kick:nuevo" in engine._last_by_user

@@ -273,7 +273,21 @@ class KickPlaysEngine(QObject):
         if self.press(cmd):
             self._last_by_user[key] = now
             self._recent.append(now)
+            self._prune_last_by_user(now, cooldown)
             self.executed.emit({"user": user, "platform": platform, "command": text, "keys": cmd.get("keys", "")})
+
+    def _prune_last_by_user(self, now: float | None = None, cooldown: float | None = None):
+        """C-14: poda entradas vencidas respecto al cooldown y limita a las últimas 1000."""
+        if now is None:
+            now = time.monotonic()
+        if cooldown is None:
+            cooldown = float(self.settings.get("user_cooldown", 2))
+        cutoff = now - max(cooldown, 0.0)
+        self._last_by_user = {k: t for k, t in self._last_by_user.items() if t > cutoff}
+        if len(self._last_by_user) > 1000:
+            old_keys = sorted(self._last_by_user, key=self._last_by_user.get)[:-1000]
+            for old_k in old_keys:
+                del self._last_by_user[old_k]
 
     # --- Democracia ---
     def _restart_vote(self):

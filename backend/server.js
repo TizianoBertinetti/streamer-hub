@@ -7,6 +7,8 @@ const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
 const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
+const { createPendingGiftBombs } = require('./gift_bombs');
+const { formatAlert } = require('./alerts');
 const { isAllowedOrigin, isAllowedHost, tokenMatches } = require('./origin');
 const { sanitizeConfigUpdate } = require('./config_schema');
 const axios = require('axios');
@@ -323,18 +325,8 @@ const stringToColor = (str) => {
 // --- Alertas ---
 // Un solo lugar arma cada evento: va al overlay de Alertas (stream_event) y, como aviso, al
 // chat (chat_alert). Los dos llevan el tipo, así cada uno usa su sello.
-const ALERT_TYPES = ['follow', 'sub', 'resub', 'gift', 'bits', 'donation', 'raid', 'other'];
 function emitAlert(ev, { chat = true } = {}) {
-    const event = {
-        type: ALERT_TYPES.includes(ev.type) ? ev.type : 'other',
-        platform: String(ev.platform || ''),
-        username: String(ev.username || 'Alguien').slice(0, 60),
-        amount: Math.max(0, Number(ev.amount) || 1),
-        amountText: String(ev.amountText || '').slice(0, 30),   // monto con moneda (Super Chat)
-        title: String(ev.title || '').slice(0, 200),
-        message: String(ev.message || '').trim().slice(0, 300),  // lo que escribió el usuario
-        imageUrl: typeof ev.imageUrl === 'string' && /^https:\/\//.test(ev.imageUrl) ? ev.imageUrl : ''
-    };
+    const event = formatAlert(ev);
     io.emit('stream_event', event);
     if (chat) io.emit('chat_alert', event);
 }
@@ -350,7 +342,7 @@ function parseMoney(text) {
 }
 
 // Twitch manda una alerta por cada sub de un regalo masivo: se muestra solo la del total
-const pendingGiftBombs = {};
+const pendingGiftBombs = createPendingGiftBombs();
 
 // --- Manejo de Conexiones ---
 function emitStatus() {
@@ -445,7 +437,7 @@ async function connectKick() {
             }
             if (kickEvents.unknown(eventName) && !unknownLogged.has(eventName)) {
                 unknownLogged.add(eventName);
-                console.log(`[Kick] Evento sin manejar: ${eventName} ${JSON.stringify(data).slice(0, 300)}`);
+                console.log(kickEvents.formatUnknown(eventName, data));
             }
         });
         
@@ -683,13 +675,11 @@ function connectTwitch() {
     });
     client.on("submysterygift", (channel, username, numbOfSubs, methods, userstate) => {
         const n = Number(numbOfSubs) || 1;
-        pendingGiftBombs[String(username).toLowerCase()] = (pendingGiftBombs[String(username).toLowerCase()] || 0) + n;
+        pendingGiftBombs.add(username, n);
         emitAlert({ type: 'gift', platform: 'twitch', username, amount: n, title: `¡Regaló ${n} suscripciones a la comunidad!` });
     });
     client.on("subgift", (channel, username, streakMonths, recipient, methods, userstate) => {
-        const key = String(username).toLowerCase();
-        if (pendingGiftBombs[key] > 0) {   // parte de un regalo masivo ya anunciado
-            pendingGiftBombs[key] -= 1;
+        if (pendingGiftBombs.consume(username)) {   // parte de un regalo masivo ya anunciado
             return;
         }
         emitAlert({ type: 'gift', platform: 'twitch', username, amount: 1, title: `¡Regaló una suscripción a ${recipient}!` });

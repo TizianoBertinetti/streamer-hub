@@ -161,3 +161,54 @@ def test_session_stats():
     assert "3 de 2 personas" in text and "Subs regaladas: 1 (total 5)" in text and "1. ana (Kick): 2" in text
     st.reset(now=2000)
     assert st.summary(now=2000)["messages"] == 0
+
+
+def test_kick_url_escaping_with_special_characters(monkeypatch):
+    """C-13: los nombres de usuario con caracteres raros deben ir escapados con safe=''."""
+    import urllib.parse
+    import clipper_sources
+    import clip_vod
+    from hub_server import KickFetchThread
+
+    called_urls = []
+
+    def fake_http_get(url, timeout=10):
+        called_urls.append(url)
+        if "/videos" in url:
+            return b"[]"
+        return b'{"id": 123, "user": {"username": "a/b?c"}}'
+
+    monkeypatch.setattr(clipper_sources, "http_get", fake_http_get)
+    monkeypatch.setattr(clip_vod, "http_get", fake_http_get)
+
+    weird_name = "a/b?c"
+    escaped = urllib.parse.quote(weird_name, safe="")
+    assert escaped == "a%2Fb%3Fc"
+
+    clipper_sources.fetch_channel(weird_name)
+    assert f"https://kick.com/api/v2/channels/{escaped}" in called_urls
+
+    called_urls.clear()
+    clip_vod.list_vods(weird_name)
+    assert f"https://kick.com/api/v2/channels/{escaped}/videos" in called_urls
+
+    thread = KickFetchThread(weird_name)
+    recorded_requests = []
+
+    class DummyResponse:
+        def read(self):
+            return b'{"user": {"username": "a/b?c", "profile_pic": ""}}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    def fake_urlopen(req, timeout=15):
+        recorded_requests.append(req.full_url)
+        return DummyResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    thread.run()
+    assert f"https://kick.com/api/v1/channels/{escaped}" in recorded_requests

@@ -28,6 +28,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+from urllib.parse import quote
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -147,11 +148,12 @@ def _vod(item, channel=None):
 def list_vods(slug):
     """VODs de un canal, del más nuevo al más viejo (sin el que está en vivo)."""
     from clipper_sources import fetch_channel
-    slug = clean_slug(slug)
+    slug = clean_slug(slug) or str(slug or "")
     info = fetch_channel(slug)
     channel = {"id": info.get("id"), "slug": slug,
                "user": {"username": (info.get("user") or {}).get("username") or slug}}
-    items = json.loads(http_get(f"https://kick.com/api/v2/channels/{slug}/videos").decode("utf-8"))
+    safe_slug = quote(slug, safe="")
+    items = json.loads(http_get(f"https://kick.com/api/v2/channels/{safe_slug}/videos").decode("utf-8"))
     vods = [_vod(it, channel) for it in items if isinstance(it, dict)]
     return [v for v in vods if v["source"] and not v["live"] and v["duration"] > 0]
 
