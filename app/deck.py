@@ -294,253 +294,91 @@ class DeckController:
 
     # --- Acciones internas ---
     def _register_default_actions(self):
+        """Las acciones que trae el Deck: id, nombre, categoría, tipo (toggle o trigger), qué hace y,
+        en los toggles, cómo leer su estado."""
+        add = self._add_action
+
         # 1. Panic
-        self.registry.register(
-            DeckAction(
-                id="panic",
-                name="Silenciar todo / restaurar (pánico)",
-                category="Hub",
-                action_type="toggle",
-                description="Apaga TTS, Alertas y VideoShare de golpe. Al volver a presionar restaura el estado previo.",
-                handler=lambda **p: self._action_panic(),
-                get_state=lambda: self.panic_manager.is_active(),
-            )
-        )
+        add("panic", "Silenciar todo / restaurar (pánico)", "Hub", "toggle",
+            lambda **p: self._action_panic(),
+            get_state=lambda: self.panic_manager.is_active(),
+            description="Apaga TTS, Alertas y VideoShare de golpe. Al volver a presionar restaura el estado previo.")
 
         # 2. TTS Toggles y Disparos
-        self.registry.register(
-            DeckAction(
-                id="tts.enabled",
-                name="TTS: Activar / Desactivar",
-                category="TTS",
-                action_type="toggle",
-                handler=lambda **p: self._action_toggle_setting("tts", "enabled", "TTS"),
-                get_state=lambda: bool(self.settings.get("tts", {}).get("enabled", True)),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="tts.read_alerts",
-                name="TTS: leer alertas sí/no",
-                category="TTS",
-                action_type="toggle",
-                handler=lambda **p: self._action_toggle_setting("tts", "read_alerts", "TTS lectura de alertas"),
-                get_state=lambda: bool(self.settings.get("tts", {}).get("read_alerts", False)),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="tts.skip",
-                name="TTS: Saltar audio actual",
-                category="TTS",
-                action_type="trigger",
-                handler=lambda **p: self._action_tts_skip(),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="tts.clear",
-                name="TTS: Limpiar toda la cola",
-                category="TTS",
-                action_type="trigger",
-                handler=lambda **p: self._action_tts_clear(),
-            )
-        )
+        add("tts.enabled", "TTS: Activar / Desactivar", "TTS", "toggle",
+            lambda **p: self._action_toggle_setting("tts", "enabled", "TTS"),
+            get_state=lambda: bool(self.settings.get("tts", {}).get("enabled", True)))
+        add("tts.read_alerts", "TTS: leer alertas sí/no", "TTS", "toggle",
+            lambda **p: self._action_toggle_setting("tts", "read_alerts", "TTS lectura de alertas"),
+            get_state=lambda: bool(self.settings.get("tts", {}).get("read_alerts", False)))
+        add("tts.skip", "TTS: Saltar audio actual", "TTS", "trigger", lambda **p: self._action_tts_skip())
+        add("tts.clear", "TTS: Limpiar toda la cola", "TTS", "trigger", lambda **p: self._action_tts_clear())
 
         # 3. Alertas Toggles y Disparos
-        self.registry.register(
-            DeckAction(
-                id="alerts.enabled",
-                name="Alertas: Activar / Desactivar Overlay",
-                category="Alertas",
-                action_type="toggle",
-                handler=lambda **p: self._action_toggle_alerts(),
-                get_state=lambda: bool(self.settings.get("alerts", {}).get("enabled", True)),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="alerts.test",
-                name="Alertas: Probar Alerta en Pantalla",
-                category="Alertas",
-                action_type="trigger",
-                handler=lambda **p: self._action_alerts_test(**p),
-            )
-        )
+        add("alerts.enabled", "Alertas: Activar / Desactivar Overlay", "Alertas", "toggle",
+            lambda **p: self._action_toggle_alerts(),
+            get_state=lambda: bool(self.settings.get("alerts", {}).get("enabled", True)))
+        add("alerts.test", "Alertas: Probar Alerta en Pantalla", "Alertas", "trigger",
+            lambda **p: self._action_alerts_test(**p))
 
         # 4. VideoShare Toggles y Disparos
-        self.registry.register(
-            DeckAction(
-                id="videoshare.enabled",
-                name="VideoShare: aceptar pedidos sí/no",
-                category="VideoShare",
-                action_type="toggle",
-                handler=lambda **p: self._action_toggle_setting("videoshare", "enabled", "VideoShare"),
-                get_state=lambda: bool(self.settings.get("videoshare", {}).get("enabled", True)),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="videoshare.skip",
-                name="VideoShare: Saltar Video Actual",
-                category="VideoShare",
-                action_type="trigger",
-                handler=lambda **p: self._action_vs_skip(),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="videoshare.pause",
-                name="VideoShare: Pausar / Reanudar",
-                category="VideoShare",
-                action_type="trigger",
-                handler=lambda **p: self._action_vs_pause(),
-            )
-        )
+        add("videoshare.enabled", "VideoShare: aceptar pedidos sí/no", "VideoShare", "toggle",
+            lambda **p: self._action_toggle_setting("videoshare", "enabled", "VideoShare"),
+            get_state=lambda: bool(self.settings.get("videoshare", {}).get("enabled", True)))
+        add("videoshare.skip", "VideoShare: Saltar Video Actual", "VideoShare", "trigger",
+            lambda **p: self._action_vs_skip())
+        add("videoshare.pause", "VideoShare: Pausar / Reanudar", "VideoShare", "trigger",
+            lambda **p: self._action_vs_pause())
 
         # 5. OBS Studio
-        self.registry.register(
-            DeckAction(
-                id="obs.set_scene",
-                name="OBS: Cambiar a Escena",
-                category="OBS",
-                action_type="trigger",
-                param_schema=[{"name": "scene_name", "type": "scene", "label": "Nombre de la escena"}],
-                handler=lambda **p: self._action_obs_set_scene(p.get("scene_name", "")),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.toggle_source",
-                name="OBS: Alternar Fuente (Mostrar/Ocultar)",
-                category="OBS",
-                action_type="toggle",
-                param_schema=[
-                    {"name": "scene_name", "type": "scene", "label": "Escena"},
-                    {"name": "source_name", "type": "source", "label": "Fuente"},
-                ],
-                handler=lambda **p: self._action_obs_toggle_source(p.get("scene_name", ""), p.get("source_name", "")),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.show_source",
-                name="OBS: Mostrar Fuente",
-                category="OBS",
-                action_type="trigger",
-                param_schema=[
-                    {"name": "scene_name", "type": "scene", "label": "Escena"},
-                    {"name": "source_name", "type": "source", "label": "Fuente"},
-                ],
-                handler=lambda **p: self._action_obs_set_source(p.get("scene_name", ""), p.get("source_name", ""), True),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.hide_source",
-                name="OBS: Ocultar Fuente",
-                category="OBS",
-                action_type="trigger",
-                param_schema=[
-                    {"name": "scene_name", "type": "scene", "label": "Escena"},
-                    {"name": "source_name", "type": "source", "label": "Fuente"},
-                ],
-                handler=lambda **p: self._action_obs_set_source(p.get("scene_name", ""), p.get("source_name", ""), False),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.toggle_audio_mute",
-                name="OBS: silenciar o activar audio",
-                category="OBS",
-                action_type="toggle",
-                param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}],
-                handler=lambda **p: self._action_obs_toggle_mute(p.get("input_name", "")),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.mute_audio",
-                name="OBS: silenciar audio",
-                category="OBS",
-                action_type="trigger",
-                param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}],
-                handler=lambda **p: self._action_obs_set_mute(p.get("input_name", ""), True),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.unmute_audio",
-                name="OBS: activar audio",
-                category="OBS",
-                action_type="trigger",
-                param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}],
-                handler=lambda **p: self._action_obs_set_mute(p.get("input_name", ""), False),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.toggle_stream",
-                name="OBS: transmitir o cortar",
-                category="OBS",
-                action_type="toggle",
-                handler=lambda **p: self._action_obs_toggle_stream(),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.start_stream",
-                name="OBS: empezar a transmitir",
-                category="OBS",
-                action_type="trigger",
-                handler=lambda **p: self._action_obs_stream(True),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.stop_stream",
-                name="OBS: cortar la transmisión",
-                category="OBS",
-                action_type="trigger",
-                handler=lambda **p: self._action_obs_stream(False),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.toggle_record",
-                name="OBS: Alternar Grabación",
-                category="OBS",
-                action_type="toggle",
-                handler=lambda **p: self._action_obs_toggle_record(),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.start_record",
-                name="OBS: Iniciar Grabación",
-                category="OBS",
-                action_type="trigger",
-                handler=lambda **p: self._action_obs_record(True),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.stop_record",
-                name="OBS: Detener Grabación",
-                category="OBS",
-                action_type="trigger",
-                handler=lambda **p: self._action_obs_record(False),
-            )
-        )
-        self.registry.register(
-            DeckAction(
-                id="obs.save_replay_buffer",
-                name="OBS: guardar el búfer de repetición",
-                category="OBS",
-                action_type="trigger",
-                handler=lambda **p: self._action_obs_replay(),
-            )
-        )
+        add("obs.set_scene", "OBS: Cambiar a Escena", "OBS", "trigger",
+            lambda **p: self._action_obs_set_scene(p.get("scene_name", "")),
+            param_schema=[{"name": "scene_name", "type": "scene", "label": "Nombre de la escena"}])
+        add("obs.toggle_source", "OBS: Alternar Fuente (Mostrar/Ocultar)", "OBS", "toggle",
+            lambda **p: self._action_obs_toggle_source(p.get("scene_name", ""), p.get("source_name", "")),
+            param_schema=[
+                                {"name": "scene_name", "type": "scene", "label": "Escena"},
+                                {"name": "source_name", "type": "source", "label": "Fuente"},
+                            ])
+        add("obs.show_source", "OBS: Mostrar Fuente", "OBS", "trigger",
+            lambda **p: self._action_obs_set_source(p.get("scene_name", ""), p.get("source_name", ""), True),
+            param_schema=[
+                                {"name": "scene_name", "type": "scene", "label": "Escena"},
+                                {"name": "source_name", "type": "source", "label": "Fuente"},
+                            ])
+        add("obs.hide_source", "OBS: Ocultar Fuente", "OBS", "trigger",
+            lambda **p: self._action_obs_set_source(p.get("scene_name", ""), p.get("source_name", ""), False),
+            param_schema=[
+                                {"name": "scene_name", "type": "scene", "label": "Escena"},
+                                {"name": "source_name", "type": "source", "label": "Fuente"},
+                            ])
+        add("obs.toggle_audio_mute", "OBS: silenciar o activar audio", "OBS", "toggle",
+            lambda **p: self._action_obs_toggle_mute(p.get("input_name", "")),
+            param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}])
+        add("obs.mute_audio", "OBS: silenciar audio", "OBS", "trigger",
+            lambda **p: self._action_obs_set_mute(p.get("input_name", ""), True),
+            param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}])
+        add("obs.unmute_audio", "OBS: activar audio", "OBS", "trigger",
+            lambda **p: self._action_obs_set_mute(p.get("input_name", ""), False),
+            param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}])
+        add("obs.toggle_stream", "OBS: transmitir o cortar", "OBS", "toggle",
+            lambda **p: self._action_obs_toggle_stream())
+        add("obs.start_stream", "OBS: empezar a transmitir", "OBS", "trigger",
+            lambda **p: self._action_obs_stream(True))
+        add("obs.stop_stream", "OBS: cortar la transmisión", "OBS", "trigger",
+            lambda **p: self._action_obs_stream(False))
+        add("obs.toggle_record", "OBS: Alternar Grabación", "OBS", "toggle",
+            lambda **p: self._action_obs_toggle_record())
+        add("obs.start_record", "OBS: Iniciar Grabación", "OBS", "trigger", lambda **p: self._action_obs_record(True))
+        add("obs.stop_record", "OBS: Detener Grabación", "OBS", "trigger", lambda **p: self._action_obs_record(False))
+        add("obs.save_replay_buffer", "OBS: guardar el búfer de repetición", "OBS", "trigger",
+            lambda **p: self._action_obs_replay())
+
+    def _add_action(self, action_id, name, category, action_type, handler, get_state=None, description="",
+                    param_schema=None):
+        self.registry.register(DeckAction(id=action_id, name=name, category=category, action_type=action_type,
+                                          description=description, handler=handler, get_state=get_state,
+                                          param_schema=param_schema or []))
 
     # --- Handlers concretos ---
     def _action_panic(self) -> ActionResult:
