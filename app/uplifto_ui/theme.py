@@ -521,6 +521,10 @@ QPushButton[variant="segment"] {
 }
 QPushButton[variant="segment"]:hover { background: ${hover}; color: ${ink}; }
 QPushButton[variant="segment"]:checked { background: ${ink}; color: ${paper}; }
+/* Deshabilitado no puede parecer elegido y activo: queda apagado, con la opción marcada en gris */
+#segmented:disabled { background: ${field_ro}; border-color: ${line}; }
+QPushButton[variant="segment"]:disabled { color: ${ink_off}; }
+QPushButton[variant="segment"]:checked:disabled { background: ${line_strong}; color: ${ink_2}; }
 
 
 /* ---------- Campos ---------- */
