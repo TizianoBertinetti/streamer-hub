@@ -26,7 +26,7 @@ import urllib.request
 import uuid
 from collections import deque
 from datetime import datetime
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 from PySide6.QtCore import QObject, Signal
 
@@ -86,7 +86,8 @@ def http_get(url, timeout=10) -> bytes:
 
 
 def fetch_channel(slug) -> dict:
-    return json.loads(http_get(f"https://kick.com/api/v2/channels/{slug}").decode("utf-8"))
+    safe_slug = quote(str(slug or ""), safe="")
+    return json.loads(http_get(f"https://kick.com/api/v2/channels/{safe_slug}").decode("utf-8"))
 
 
 def parse_pdt(text):
