@@ -289,110 +289,84 @@ def live2d_expressions(model_json: str) -> list[str]:
     return [e["Name"] for e in exps if isinstance(e, dict) and e.get("Name")]
 
 
+def _lower_keys(d) -> dict:
+    return {k.lower(): v for k, v in d.items() if isinstance(k, str)} if isinstance(d, dict) else {}
+
+
+def live2d_references(data: dict) -> list[str]:
+    """Los archivos que usa un .model3.json (moc, texturas, física, expresiones, movimientos y sonidos), sin repetir."""
+    refs = _lower_keys(data.get("FileReferences"))
+    found: list[str] = []
+
+    def collect(value):
+        if isinstance(value, str) and value.strip():
+            found.append(value.strip())
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+
+    for key in ("moc", "textures", "physics", "pose", "displayinfo", "userdata"):
+        collect(refs.get(key))
+    for exp in refs.get("expressions") or []:
+        collect(_lower_keys(exp).get("file"))
+    motions = refs.get("motions")
+    for group in motions.values() if isinstance(motions, dict) else []:
+        for motion in group if isinstance(group, list) else []:
+            m = _lower_keys(motion)
+            collect(m.get("file"))
+            collect(m.get("sound"))
+    return list(dict.fromkeys(found))
+
+
+def _model_file(src_dir: str, rel_path: str) -> str:
+    """Ruta real de un archivo del modelo; ValueError si apunta afuera de su carpeta o no existe."""
+    norm = rel_path.replace("\\", "/")
+    if os.path.isabs(rel_path) or norm.startswith("/") or re.match(r"^[a-zA-Z]:", rel_path) or ".." in norm.split("/"):
+        raise ValueError(f"Referencia no permitida en el modelo: '{rel_path}' no puede ser absoluta ni contener '..'.")
+    full = os.path.abspath(os.path.join(src_dir, rel_path))
+    try:
+        inside = os.path.commonpath([src_dir, full]) == src_dir
+    except ValueError:          # otra unidad de disco
+        inside = False
+    if not inside:
+        raise ValueError(f"Referencia fuera de la carpeta del modelo: '{rel_path}'.")
+    if not os.path.isfile(full):
+        raise ValueError(f"Falta el archivo referenciado por el modelo: '{rel_path}'.")
+    return full
+
+
 def copy_live2d(char_id: str, model_json: str, root: str = CHARS_DIR):
     """Copia los archivos del modelo (.model3.json, .moc3, texturas...) a chars/<id>/live2d/.
     Devuelve (ruta del modelo para el overlay, expresiones que trae)."""
     if not model_json.lower().endswith(".model3.json"):
         raise ValueError("Elegí el archivo .model3.json del modelo (Cubism 3 o 4, como los de VTube Studio).")
-
     try:
         with open(model_json, encoding="utf-8-sig") as f:
             data = json.load(f)
     except (OSError, ValueError):
-        raise ValueError("No se pudo leer el archivo .model3.json del modelo.")
-
+        raise ValueError("No se pudo leer el archivo .model3.json del modelo.") from None
     if not isinstance(data, dict):
         raise ValueError("El archivo .model3.json no contiene un objeto JSON válido.")
-
-    file_refs = data.get("FileReferences")
-    if not isinstance(file_refs, dict):
+    if not isinstance(data.get("FileReferences"), dict):
         raise ValueError("El archivo .model3.json no contiene la sección 'FileReferences'.")
 
-    referenced: list[str] = []
-
-    def _collect(val):
-        if isinstance(val, str):
-            clean = val.strip()
-            if clean:
-                referenced.append(clean)
-        elif isinstance(val, list):
-            for item in val:
-                _collect(item)
-
-    ref_map = {k.lower(): v for k, v in file_refs.items() if isinstance(k, str)}
-    _collect(ref_map.get("moc"))
-    _collect(ref_map.get("textures"))
-    _collect(ref_map.get("physics"))
-    _collect(ref_map.get("pose"))
-    _collect(ref_map.get("displayinfo"))
-    _collect(ref_map.get("userdata"))
-
-    expressions = ref_map.get("expressions")
-    if isinstance(expressions, list):
-        for exp in expressions:
-            if isinstance(exp, dict):
-                exp_map = {k.lower(): v for k, v in exp.items() if isinstance(k, str)}
-                _collect(exp_map.get("file"))
-
-    motions = ref_map.get("motions")
-    if isinstance(motions, dict):
-        for group in motions.values():
-            if isinstance(group, list):
-                for motion in group:
-                    if isinstance(motion, dict):
-                        m_map = {k.lower(): v for k, v in motion.items() if isinstance(k, str)}
-                        _collect(m_map.get("file"))
-                        _collect(m_map.get("sound"))
-
-    unique_refs = list(dict.fromkeys(referenced))
     src_dir = os.path.dirname(os.path.abspath(model_json))
-
-    resolved_files: list[tuple[str, str]] = []
-    total_size = os.path.getsize(model_json)
-
-    for rel_path in unique_refs:
-        norm_slash = rel_path.replace("\\", "/")
-        parts = norm_slash.split("/")
-        if (
-            os.path.isabs(rel_path)
-            or norm_slash.startswith("/")
-            or bool(re.match(r"^[a-zA-Z]:", rel_path))
-            or ".." in parts
-        ):
-            raise ValueError(f"Referencia no permitida en el modelo: '{rel_path}' no puede ser absoluta ni contener '..'.")
-
-        full_src = os.path.abspath(os.path.join(src_dir, rel_path))
-        try:
-            if os.path.commonpath([src_dir, full_src]) != src_dir:
-                raise ValueError(f"Referencia fuera de la carpeta del modelo: '{rel_path}'.")
-        except ValueError:
-            raise ValueError(f"Referencia fuera de la carpeta del modelo: '{rel_path}'.")
-
-        if not os.path.isfile(full_src):
-            raise ValueError(f"Falta el archivo referenciado por el modelo: '{rel_path}'.")
-
-        total_size += os.path.getsize(full_src)
-        resolved_files.append((rel_path, full_src))
-
-    if total_size > 300 * 1024 * 1024:
+    files = [(rel, _model_file(src_dir, rel)) for rel in live2d_references(data)]
+    if os.path.getsize(model_json) + sum(os.path.getsize(full) for _, full in files) > 300 * 1024 * 1024:
         raise ValueError("Los archivos del modelo pesan más de 300 MB: dejá solo los archivos del modelo.")
 
     dest = os.path.join(char_dir(char_id, root), "live2d")
     if os.path.isdir(dest):
         shutil.rmtree(dest)
     os.makedirs(dest, exist_ok=True)
-
-    for rel_path, full_src in resolved_files:
-        target_file = os.path.join(dest, rel_path)
-        os.makedirs(os.path.dirname(target_file), exist_ok=True)
-        shutil.copyfile(full_src, target_file)
-
+    for rel, full in files:
+        target = os.path.join(dest, rel)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(full, target)
     # El .model3.json con un nombre simple (las rutas de adentro son relativas: siguen andando)
     shutil.copyfile(model_json, os.path.join(dest, "modelo.model3.json"))
-    orig_name = os.path.basename(model_json)
-    if orig_name != "modelo.model3.json":
-        shutil.copyfile(model_json, os.path.join(dest, orig_name))
-
+    if os.path.basename(model_json) != "modelo.model3.json":
+        shutil.copyfile(model_json, os.path.join(dest, os.path.basename(model_json)))
     return f"chars/{safe_name(char_id)}/live2d/modelo.model3.json", live2d_expressions(model_json)
 
 

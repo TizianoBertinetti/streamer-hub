@@ -54,6 +54,19 @@ class TtsUI(QObject):
         cfg = self.hub.settings["tts"]
         body, lay = ui.page_body()
 
+        voices = self._tts_voices_panel(cfg)
+        voice_cfg = self._tts_voice_cfg_panel(cfg)
+        dictionary = self._tts_dictionary_panel(cfg)
+        queue = self._tts_queue_panel(cfg)
+        rules_panel = self._tts_rules_panel(cfg)
+        alerts_panel = self._tts_alerts_panel(cfg)
+
+        lay.addLayout(ui.columns([voices, self.hub.online_voices_ui.create_panel(),
+                                  self.hub.neural_voices_ui.create_panel(), voice_cfg, dictionary],
+                                 [queue, rules_panel, alerts_panel]))
+        return body
+
+    def _tts_voices_panel(self, cfg):
         # Columna izquierda: voces
         voices = ui.Panel("Voces disponibles")
         self.tts_voice_list = QListWidget()
@@ -63,7 +76,9 @@ class TtsUI(QObject):
         self.tts_voice_list.currentItemChanged.connect(self.on_tts_voice_selected)
         voices.add(self.tts_voice_list)
         voices.add(ui.note("Tildá las voces que se pueden usar desde el chat y elegí una para editarla."))
+        return voices
 
+    def _tts_voice_cfg_panel(self, cfg):
         voice_cfg = ui.Panel("Configuración de voz")
         self.lbl_tts_editing = ui.label("Elegí una voz de la lista.", "muted", wrap=True)
         voice_cfg.add(self.lbl_tts_editing)
@@ -96,7 +111,9 @@ class TtsUI(QObject):
         self._tts_voice_editor = [self.inp_tts_voice_cmd, self.sld_tts_volume, self.sld_tts_rate, btn_test]
         for w in self._tts_voice_editor:
             w.setEnabled(False)
+        return voice_cfg
 
+    def _tts_dictionary_panel(self, cfg):
         dictionary = ui.Panel("Diccionario de pronunciación")
         dictionary.add(ui.label("Un reemplazo por línea, con el formato origen=reemplazo.", "muted", wrap=True))
         rep_lines = "\n".join(f"{k}={v}" for k, v in cfg.get("replacements", {}).items())
@@ -117,6 +134,9 @@ class TtsUI(QObject):
         dictionary.add(txt_rep)
 
         # Columna derecha: cola + reglas
+        return dictionary
+
+    def _tts_queue_panel(self, cfg):
         queue = ui.Panel("Cola de mensajes")
         self.tts_now = ui.NowPlaying("En silencio", "Leyendo", "Nada en lectura")
         queue.add(self.tts_now)
@@ -132,6 +152,9 @@ class TtsUI(QObject):
             self.btn_tts_pause,
         ))
 
+        return queue
+
+    def _tts_rules_panel(self, cfg):
         def bind_check(text, key):
             cb = QCheckBox(text)
             cb.setChecked(cfg[key])
@@ -225,7 +248,9 @@ class TtsUI(QObject):
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(12)
         rules_panel.add(rules)
+        return rules_panel
 
+    def _tts_alerts_panel(self, cfg):
         alerts_panel = ui.Panel("Lectura de alertas")
         cb_alerts = QCheckBox("Leer las alertas del stream en voz alta")
         cb_alerts.setChecked(cfg.get("read_alerts", False))
@@ -257,11 +282,7 @@ class TtsUI(QObject):
         add_tmpl_field("raid", "Raid")
         add_tmpl_field("other", "Otros")
         alerts_panel.add(tmpl)
-
-        lay.addLayout(ui.columns([voices, self.hub.online_voices_ui.create_panel(),
-                                  self.hub.neural_voices_ui.create_panel(), voice_cfg, dictionary],
-                                 [queue, rules_panel, alerts_panel]))
-        return body
+        return alerts_panel
 
     def create_tts_viewer(self):
         body, lay = ui.page_body(scroll=False)
