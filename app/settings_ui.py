@@ -25,6 +25,18 @@ import startup
 import ui_kit as ui
 
 
+
+def profile_error_text(err) -> str:
+    """El error de buscar el perfil de Kick, en palabras (U-23: antes se mostraba la excepción cruda)."""
+    text = str(err).lower()
+    if "404" in text:
+        return "No existe un canal de Kick con ese nombre. Revisá cómo está escrito."
+    if any(code in text for code in ("403", "429", "503")):
+        return "Kick no dejó buscar el perfil en este momento. Probá de nuevo en un rato."
+    if any(k in text for k in ("timed out", "timeout", "getaddrinfo", "urlopen error", "connection")):
+        return "No hay conexión con Kick. Revisá internet y probá de nuevo."
+    return "No se pudo buscar el perfil de Kick. Probá de nuevo en un rato."
+
 class SettingsUI(QObject):
     """Página de Ajustes: perfil de Kick, apariencia, copia de seguridad y puertos locales. `hub` es la ventana principal."""
 
@@ -36,11 +48,12 @@ class SettingsUI(QObject):
         body, lay = ui.page_body()
 
         profile = ui.Panel("Perfil de Kick")
-        profile.add(ui.label("Tu usuario de Kick: se usa para la foto y el nombre de la barra lateral.", "muted",
-                             wrap=True))
+        profile.add(ui.label("Tu usuario de Kick: el mismo con el que se conecta el Chat. Se usa también para "
+                             "la foto y el nombre de la barra lateral.", "muted", wrap=True))
         self.input_userid = QLineEdit()
         self.input_userid.setPlaceholderText("ej.: uplifto")
-        saved_user = self.hub.settings.get("kick_profile", "")
+        # Un solo usuario de Kick (U-09): si todavía no se buscó el perfil, el del Chat
+        saved_user = self.hub.settings.get("kick_profile", "") or read_config().get("kickUsername", "")
         if saved_user:
             self.input_userid.setText(saved_user)
             QTimer.singleShot(500, self.fetch_kick_profile)
@@ -216,6 +229,12 @@ class SettingsUI(QObject):
         ui.set_status_text(self.lbl_ports_status, "ok", "Puertos guardados. Reiniciando el servidor…")
         self.hub.server.restart()
 
+    def use_kick_username(self, username):
+        """Cambió el usuario de Kick en el Chat: el perfil sigue al mismo (U-09)."""
+        if hasattr(self, "input_userid") and self.input_userid.text().strip().lower() != username.lower():
+            self.input_userid.setText(username)
+            self.fetch_kick_profile()
+
     def fetch_kick_profile(self):
         username = self.input_userid.text().strip()
         if not username:
@@ -235,6 +254,7 @@ class SettingsUI(QObject):
         if username != 'Desconocido':
             self.hub.settings["kick_profile"] = username
             self.hub.schedule_settings_save()
+            self.hub.multichat_ui.use_kick_username(username)   # que el Chat use el mismo
         img_bytes = data.get('image_bytes', b'')
 
         self.hub.lbl_name.setText(username)
@@ -250,4 +270,5 @@ class SettingsUI(QObject):
 
     def on_profile_error(self, err):
         self.btn_search.setEnabled(True)
-        ui.set_status_text(self.lbl_status, "error", f"No se pudo buscar el perfil: {err}")
+        ui.set_status_text(self.lbl_status, "error", profile_error_text(err))
+        self.lbl_status.setToolTip(str(err))   # el detalle técnico, por si hace falta

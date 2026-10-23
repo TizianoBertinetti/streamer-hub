@@ -25,6 +25,12 @@ class OnlineVoicesUI(QObject):
         panel = ui.Panel("Voces en línea")
         panel.add(ui.label("Las voces que usan Streamlabs y Microsoft, más naturales que las de Windows. "
                            "No piden cuenta.", "muted", wrap=True))
+        # Arriba y no en la nota del final: es lo primero que hay que saber antes de usarlas (U-11)
+        privacy = ui.status_text()
+        ui.set_status_text(privacy, "warn", "Privacidad: el texto de cada mensaje que se lee (lo que escriben "
+                                            "en el chat) se manda a Streamlabs o a Microsoft para armar el audio.")
+        privacy.setWordWrap(True)
+        panel.add(privacy)
         self.cb_voice = QComboBox()
         self.btn_install = ui.button("Instalar voces de Microsoft", "primary", on_click=self._install)
         self.btn_add = ui.button("Agregar", "primary", on_click=self._add)
@@ -35,8 +41,8 @@ class OnlineVoicesUI(QObject):
         self.lbl = ui.status_text()
         self.lbl.setWordWrap(True)
         panel.add(self.lbl)
-        panel.add(ui.note("Necesitan internet, y el texto de cada mensaje se manda a ese servicio para armar el "
-                          "audio. Las agregadas aparecen arriba, en «Voces disponibles», como una voz más."))
+        panel.add(ui.note("Necesitan internet. Las agregadas aparecen arriba, en «Voces disponibles», como "
+                          "una voz más."))
         self.cb_voice.currentIndexChanged.connect(lambda *_: self._sync())
         self._fill()
         return panel

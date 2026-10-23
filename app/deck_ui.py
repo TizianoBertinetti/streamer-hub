@@ -781,7 +781,8 @@ class DeckButtonWidget(QWidget):
 
     - Leyenda arriba a la izquierda con la hotkey; ⚙ arriba a la derecha para configurarla.
     - Nombre al centro; los toggles muestran una luz ON/OFF abajo.
-    - La tecla de pánico ("Silenciar todo") va en bermellón.
+    - La tecla de pánico ("Silenciar todo") tiene borde bermellón y se pinta entera de bermellón
+      solo mientras está silenciando (en rojo todo el tiempo parecía estar siempre activa).
     """
 
     clicked = Signal(int)
@@ -850,7 +851,8 @@ class DeckButtonWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.TextAntialiasing, True)
         t = theme
-        panic = self._is_panic()
+        panic = self._is_panic() and bool(self._state)   # pánico activo: tecla entera en bermellón
+        panic_key = self._is_panic()
         empty = not self._action_id()
         pressed = self._pressed
         hover = self.underMouse()
@@ -871,6 +873,8 @@ class DeckButtonWidget(QWidget):
             ink_soft = t.color("ink_2")
             edge_color = t.color("key_edge")
             border = t.color("ink_3" if hover else "line_strong")
+            if panic_key:
+                border = t.color("shu")            # apagada: se reconoce como la de pánico por el borde
 
         p.fillRect(face, face_color)
         p.fillRect(QRect(0, h - edge, w, edge), edge_color)
@@ -895,7 +899,7 @@ class DeckButtonWidget(QWidget):
             bottom_reserved = 22
             on = bool(self._state)
             led = QRect(0, 0, 16, 5)
-            caption = "ON" if on else "OFF"
+            caption = "ACTIVO" if on else "APAGADO"
             f = t.font("ui", 10, QFont.Bold, letter_spacing=0.8)
             tw = QFontMetrics(f).horizontalAdvance(caption)
             total = led.width() + 6 + tw

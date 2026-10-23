@@ -926,7 +926,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="panic",
-                name="Silenciar Todo / Restaurar (Panic)",
+                name="Silenciar todo / restaurar (pánico)",
                 category="Hub",
                 action_type="toggle",
                 description="Apaga TTS, Alertas y VideoShare de golpe. Al volver a presionar restaura el estado previo.",
@@ -949,7 +949,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="tts.read_alerts",
-                name="TTS: Leer Alertas On/Off",
+                name="TTS: leer alertas sí/no",
                 category="TTS",
                 action_type="toggle",
                 handler=lambda **p: self._action_toggle_setting("tts", "read_alerts", "TTS lectura de alertas"),
@@ -1000,7 +1000,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="videoshare.enabled",
-                name="VideoShare: Aceptar Pedidos On/Off",
+                name="VideoShare: aceptar pedidos sí/no",
                 category="VideoShare",
                 action_type="toggle",
                 handler=lambda **p: self._action_toggle_setting("videoshare", "enabled", "VideoShare"),
@@ -1079,7 +1079,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="obs.toggle_audio_mute",
-                name="OBS: Alternar Mute de Audio",
+                name="OBS: silenciar o activar audio",
                 category="OBS",
                 action_type="toggle",
                 param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}],
@@ -1089,7 +1089,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="obs.mute_audio",
-                name="OBS: Mutear Audio",
+                name="OBS: silenciar audio",
                 category="OBS",
                 action_type="trigger",
                 param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}],
@@ -1099,7 +1099,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="obs.unmute_audio",
-                name="OBS: Desmutear Audio",
+                name="OBS: activar audio",
                 category="OBS",
                 action_type="trigger",
                 param_schema=[{"name": "input_name", "type": "input", "label": "Entrada de audio"}],
@@ -1109,7 +1109,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="obs.toggle_stream",
-                name="OBS: Alternar Streaming",
+                name="OBS: transmitir o cortar",
                 category="OBS",
                 action_type="toggle",
                 handler=lambda **p: self._action_obs_toggle_stream(),
@@ -1118,7 +1118,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="obs.start_stream",
-                name="OBS: Iniciar Streaming",
+                name="OBS: empezar a transmitir",
                 category="OBS",
                 action_type="trigger",
                 handler=lambda **p: self._action_obs_stream(True),
@@ -1127,7 +1127,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="obs.stop_stream",
-                name="OBS: Detener Streaming",
+                name="OBS: cortar la transmisión",
                 category="OBS",
                 action_type="trigger",
                 handler=lambda **p: self._action_obs_stream(False),
@@ -1163,7 +1163,7 @@ class DeckController:
         self.registry.register(
             DeckAction(
                 id="obs.save_replay_buffer",
-                name="OBS: Guardar Replay Buffer",
+                name="OBS: guardar el búfer de repetición",
                 category="OBS",
                 action_type="trigger",
                 handler=lambda **p: self._action_obs_replay(),

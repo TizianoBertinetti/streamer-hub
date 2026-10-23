@@ -816,6 +816,10 @@ class GamesUI:
         for w in (self.cmb_fx_set_sev, self.cmb_fx_set_rar, self.btn_fx_reset):
             w.setEnabled(bool(rows))
         self.btn_fx_fire.setEnabled(len(rows) == 1)
+        # Deshabilitado sin explicación confundía (U-18): el tooltip dice por qué
+        self.btn_fx_fire.setToolTip("Manda el efecto al juego sin votación" if len(rows) == 1 else
+                                    "Elegí un solo efecto en la tabla para lanzarlo" if rows else
+                                    "Elegí un efecto en la tabla para lanzarlo")
         if not rows:
             self.lbl_fx_sel.setText("Elegí uno o varios efectos (Ctrl o Shift + clic).")
             return
