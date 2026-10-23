@@ -69,6 +69,7 @@ from hub_settings import load_settings, save_settings
 import hub_log
 import requirements_check
 from update_check import UpdateCheck, current_version
+from tool_status import tool_status
 from welcome_ui import WelcomeDialog
 from kickplays import KickPlaysEngine
 from media import MediaWatcher, NowPlaying
@@ -526,8 +527,7 @@ class StreamerHub(QMainWindow):
         for key, section in (("tts.enabled", "tts"), ("alerts.enabled", "alerts"), ("videoshare.enabled", "videoshare"),
                              ("emotes.enabled", "emotes"), ("nowplaying.enabled", "nowplaying"),
                              ("community.enabled", "community"), ("aichar.enabled", "aichar")):
-            on = bool(self.settings.get(section, {}).get("enabled", True))
-            self.set_status(key, "ok" if on else "idle", "Activo" if on else "Apagado")
+            self.set_status(key, *tool_status(section, self.settings, sio.connected))
 
     def status_rows(self, rows):
         """Filas "nombre ··· estado" (rows: [(clave, nombre, ícono o None)])."""
@@ -1144,6 +1144,7 @@ class StreamerHub(QMainWindow):
         self.set_status("server", st, text)
 
     def on_socket_state(self, connected):
+        self.refresh_tool_states()   # las que se ven en OBS dependen del servidor
         if connected:
             # El servidor (re)arrancó: recargar las vistas que muestran el chat
             for view in (getattr(self.multichat_ui, 'web_chat_view', None), getattr(self.multichat_ui, 'floating_web_view', None)):

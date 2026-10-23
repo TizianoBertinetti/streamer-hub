@@ -62,9 +62,9 @@ class CasinoUI:
         self.lbl_test = ui.status_text()
         table.add(ui.label("Probar desde acá (como @streamer, sin cooldown):", "muted"))
         table.add(ui.button_row(
-            ui.button("Tragamonedas", "ghost", "small", on_click=lambda: self._test("slots")),
-            ui.button("Ruleta", "ghost", "small", on_click=lambda: self._test("roulette")),
-            ui.button("Blackjack", "ghost", "small", on_click=lambda: self._test("blackjack")),
+            ui.button("Tragamonedas", size="small", on_click=lambda: self._test("slots")),
+            ui.button("Ruleta", size="small", on_click=lambda: self._test("roulette")),
+            ui.button("Blackjack", size="small", on_click=lambda: self._test("blackjack")),
         ))
         table.add(self.lbl_test)
 
