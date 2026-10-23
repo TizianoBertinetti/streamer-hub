@@ -29,7 +29,8 @@ DEFAULTS = {
         "kick_reward": "",
         "banned_words": [],
         "voices": {},  # descripción SAPI -> {"enabled", "command", "volume", "rate"}
-        "online_voices": [],  # voces en línea agregadas (claves de tts_online.CATALOG)
+        "online_voices": [],
+        "streamlabs_voices": None,   # None = solo si ya había alguna agregada (ver tts_online.streamlabs_allowed)  # voces en línea agregadas (claves de tts_online.CATALOG)
         "blocked_users": [],
         "user_voices": {},  # "plataforma:usuario" -> nombre de voz
         "mod_prefix": "!tts",
