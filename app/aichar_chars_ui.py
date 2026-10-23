@@ -45,7 +45,20 @@ class AiCharCharactersMixin:
     # ------------------------------------------------------------------
     def create_characters_page(self):
         body, lay = ui.page_body()
+        roster = self._chars_roster_panel()
+        who = self._chars_who_panel()
+        mind = self._chars_mind_panel()
+        voice = self._chars_voice_panel()
+        look = self._chars_look_panel()
 
+        self.editor = [who, mind, voice, look]
+        lay.addLayout(ui.columns([roster], [who], stretches=[2, 3]))
+        lay.addLayout(ui.columns([mind, voice], [look], stretches=[2, 3]))   # mismo reparto que la fila de arriba
+        self._fill_voices()
+        self._fill_chars()
+        return body
+
+    def _chars_roster_panel(self):
         roster = ui.Panel("Personajes", grow=True)
         self.list_chars = QListWidget()
         self.list_chars.setMinimumHeight(260)
@@ -58,8 +71,9 @@ class AiCharCharactersMixin:
             ui.button("Borrar", "danger", on_click=self._del_char),
         ))
         roster.add(ui.note("Los marcados con ○ están en escena: aparecen en OBS y contestan."))
+        return roster
 
-        # Datos
+    def _chars_who_panel(self):
         who = ui.Panel("Personaje")
         form = ui.FormGrid()
         self.inp_name = QLineEdit()
@@ -80,7 +94,9 @@ class AiCharCharactersMixin:
         form.add_full(self.cb_active)
         form.add_full(self.cb_main)
         who.add(form)
+        return who
 
+    def _chars_mind_panel(self):
         mind = ui.Panel("Personalidad")
         self.txt_personality = QPlainTextEdit()
         self.txt_personality.setPlaceholderText("Quién es, cómo habla, qué le gusta, qué odia, sus muletillas…")
@@ -90,7 +106,9 @@ class AiCharCharactersMixin:
         mind.add(self.txt_personality)
         mind.add(ui.note("Cuanto más concreta, mejor: «habla como un pirata viejo, odia a las gaviotas "
                          "y exagera todo» funciona mejor que «gracioso»."))
+        return mind
 
+    def _chars_voice_panel(self):
         voice = ui.Panel("Voz")
         form = ui.FormGrid()
         self.cmb_voice = narrow(QComboBox())
@@ -110,8 +128,9 @@ class AiCharCharactersMixin:
         voice.add(ui.note("Son las voces de Texto a voz (de Windows, neuronales o en línea). Se escucha por "
                           "el overlay de OBS o por la salida elegida en IA y chat (y en la «Vista previa» "
                           "con el sonido activado)."))
+        return voice
 
-        # Apariencia
+    def _chars_look_panel(self):
         look = ui.Panel("Apariencia")
         self.seg_kind = ui.Segmented([("png", "Imagen PNG"), ("live2d", "Live2D")], "png")
         self.seg_kind.changed.connect(self._set_kind)
@@ -144,13 +163,7 @@ class AiCharCharactersMixin:
         self.link_char = ui.CopyField("")
         look.add(ui.field_label("Link para OBS solo de este personaje"))
         look.add(self.link_char)
-
-        self.editor = [who, mind, voice, look]
-        lay.addLayout(ui.columns([roster], [who], stretches=[2, 3]))
-        lay.addLayout(ui.columns([mind, voice], [look], stretches=[2, 3]))   # mismo reparto que la fila de arriba
-        self._fill_voices()
-        self._fill_chars()
-        return body
+        return look
 
     def _png_editor(self):
         w = QWidget()

@@ -55,6 +55,17 @@ class SongsUI(QObject):
         songs = self.hub.songs
         body, lay = ui.page_body()
 
+        queue = self._songs_queue_panel(cfg, songs)
+        add = self._songs_add_panel(songs)
+        log = self._songs_log_panel()
+        req = self._songs_requests_panel(cfg)
+        screen = self._songs_screen_panel(cfg)
+        mix = self._songs_mix_panel()
+
+        lay.addLayout(ui.columns([queue, add, log], [req, screen, mix], stretches=[3, 2]))
+        return body
+
+    def _songs_queue_panel(self, cfg, songs):
         queue = ui.Panel("Canciones pedidas")
         queue.add(self._check("Aceptar pedidos de canciones por chat", "enabled"))
         self.now = ui.NowPlaying("En silencio", "Suena", "Ninguna canción")
@@ -85,7 +96,9 @@ class SongsUI(QObject):
         ))
         queue.add(ui.note("Suenan en la misma fuente de navegador de VideoShare, sin mostrar el video. Si el chat "
                           "pide un video, la canción se pausa y después sigue."))
+        return queue
 
+    def _songs_add_panel(self, songs):
         add = ui.Panel("Agregar una canción")
         inp = QLineEdit()
         inp.setPlaceholderText("Nombre de la canción o link de YouTube")
@@ -97,7 +110,9 @@ class SongsUI(QObject):
 
         inp.returnPressed.connect(add_manual)
         add.add(ui.inline(inp, ui.button("Agregar", on_click=add_manual), stretch_end=False))
+        return add
 
+    def _songs_requests_panel(self, cfg):
         req = ui.Panel("Pedidos")
         form = ui.FormGrid()
         form.add_row("Comando", self._text("command", "!sr"))
@@ -120,7 +135,9 @@ class SongsUI(QObject):
         form.add_row("Usuarios bloqueados", self._list("blocked_users"))
         form.add_row("Palabras bloqueadas", self._list("blocked_words"))
         req.add(form)
+        return req
 
+    def _songs_screen_panel(self, cfg):
         screen = ui.Panel("Rótulo en pantalla")
         seg = ui.Segmented([("always", "Siempre"), ("start", "Al empezar"), ("never", "Nunca")],
                            cfg.get("tag_mode", "start"))
@@ -136,7 +153,9 @@ class SongsUI(QObject):
         form.add_row("Mostrar", seg)
         form.add_row("Durante", spin_tag)
         screen.add(form)
+        return screen
 
+    def _songs_mix_panel(self):
         mix = ui.Panel("Con videos de VideoShare")
         form = ui.FormGrid()
         form.add_full(self._check("La música sigue sonando mientras hay un video", "overlap"))
@@ -144,13 +163,13 @@ class SongsUI(QObject):
         form.add_full(ui.note("Con la casilla apagada, la música se pausa mientras dura el video. "
                               "El cambio se aplica al empezar el próximo pedido."))
         mix.add(form)
+        return mix
 
+    def _songs_log_panel(self):
         self.list_log = ui.log_list(130)
         log = ui.Panel("Actividad", actions=[ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear)])
         log.add(self.list_log)
-
-        lay.addLayout(ui.columns([queue, add, log], [req, screen, mix], stretches=[3, 2]))
-        return body
+        return log
 
     # --- Señales del gestor ---
     def on_queue_changed(self, items):

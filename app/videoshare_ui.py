@@ -86,8 +86,15 @@ class VideoShareUI(QObject):
     def create_videoshare_config(self):
         cfg = self.hub.settings["videoshare"]
         body, lay = ui.page_body()
+        req = self._vs_requests_panel(cfg)
+        mod = self._vs_moderation_panel(cfg)
+        dur = self._vs_duration_panel(cfg)
+        screen = self._vs_screen_panel(cfg)
 
-        # Pedidos
+        lay.addLayout(ui.columns([req, mod], [dur, screen], stretches=[1, 1]))
+        return body
+
+    def _vs_requests_panel(self, cfg):
         req = ui.Panel("Pedidos")
         form = ui.FormGrid()
         self.cb_vs_enabled = QCheckBox("Aceptar pedidos de videos por chat")
@@ -120,8 +127,9 @@ class VideoShareUI(QObject):
         form.add_full(self._vs_check("Reproducción automática", "autoplay"))
         form.add_row("Pausa entre videos", self._vs_spin("gap", 0, 60, " s", "Sin pausa"))
         req.add(form)
+        return req
 
-        # Duración por tipo
+    def _vs_duration_panel(self, cfg):
         dur = ui.Panel("Duración")
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
@@ -187,8 +195,9 @@ class VideoShareUI(QObject):
         form.add_full(self._vs_check("Aceptar directos (no terminan solos)", "allow_live", False))
         form.add_full(self._vs_check("Bajar el volumen al final de los videos recortados", "fade_out"))
         dur.add(form)
+        return dur
 
-        # Saltar y moderación
+    def _vs_moderation_panel(self, cfg):
         mod = ui.Panel("Saltar y moderación")
         form = ui.FormGrid()
         inp_skip = QLineEdit(cfg.get("skip_command", "!skip"))
@@ -202,8 +211,9 @@ class VideoShareUI(QObject):
         form.add_row("Palabras bloqueadas", self._vs_list_field("blocked_words"))
         form.add_full(ui.note("Las palabras bloqueadas se buscan en el título y el canal del video."))
         mod.add(form)
+        return mod
 
-        # En pantalla
+    def _vs_screen_panel(self, cfg):
         screen = ui.Panel("En pantalla")
         form = ui.FormGrid()
         seg_tag = ui.Segmented([("always", "Siempre"), ("start", "Al empezar"), ("never", "Nunca")],
@@ -227,9 +237,7 @@ class VideoShareUI(QObject):
         form.add_full(self._vs_check("Mostrar el título del video en el rótulo", "show_title"))
         screen.add(form)
         screen.add(ui.note("El volumen y la pausa están en el Panel."))
-
-        lay.addLayout(ui.columns([req, mod], [dur, screen], stretches=[1, 1]))
-        return body
+        return screen
 
     def create_videoshare_dash(self):
         cfg = self.hub.settings["videoshare"]

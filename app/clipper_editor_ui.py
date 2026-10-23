@@ -37,6 +37,23 @@ class ClipperEditorMixin:
     # ------------------------------------------------------------------
     def create_editor_page(self):
         body, lay = ui.page_body()
+        video = self._editor_clip_panel(body)
+        export = self._editor_export_panel()
+        fmt = self._editor_format_panel()
+        texts = self._editor_texts_panel()
+
+        lay.addLayout(ui.columns([video], [export], stretches=[3, 2]))
+        lay.addLayout(ui.columns([fmt], [texts], stretches=[1, 1]))
+        self._fill_editor_combo()
+        self._load_editor_defaults()
+        self._sync_zones()
+        self._sync_whisper()
+        self._set_editor_enabled(False)
+        if self.library.clips:
+            self.open_in_editor(self.library.clips[0]["id"])
+        return body
+
+    def _editor_clip_panel(self, body):
         from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 
         self.cb_clip = QComboBox()
@@ -89,8 +106,9 @@ class ClipperEditorMixin:
                           "chat. Los textos acá son aproximados: la vista previa de Exportar es la exacta. "
                           "Teclas: Espacio reproduce, ← → mueven 1 s (con Mayús, un cuadro), I y O marcan "
                           "entrada y salida, X quita un tramo."))
+        return video
 
-        # Formato
+    def _editor_format_panel(self):
         fmt = ui.Panel("Formato")
         self.cb_layout = QComboBox()
         for key, text in render.LAYOUTS:
@@ -109,8 +127,9 @@ class ClipperEditorMixin:
         fmt.add(ui.button_row(self.btn_grab, self.btn_clear))
         self.lbl_zones = ui.note("")
         fmt.add(self.lbl_zones)
+        return fmt
 
-        # Textos
+    def _editor_texts_panel(self):
         texts = ui.Panel("Textos")
         self.inp_vtitle = QLineEdit()
         self.inp_vtitle.setPlaceholderText("Título arriba (opcional)")
@@ -164,8 +183,9 @@ class ClipperEditorMixin:
         self.txt_subs.setFixedHeight(120)
         self.txt_subs.textChanged.connect(lambda: self._changed_edit(preview=True, text=True))
         texts.add(self.txt_subs)
+        return texts
 
-        # Exportar
+    def _editor_export_panel(self):
         export = ui.Panel("Exportar")
         self.lbl_preview = QLabel()
         self.lbl_preview.setObjectName("clipPreview")
@@ -182,6 +202,7 @@ class ClipperEditorMixin:
             lambda *_: (self.cfg["editor"].__setitem__("quality", self.cb_equality.currentData()), self._save()))
         form = ui.FormGrid()
         form.add_row("Calidad", self.cb_equality)
+        ed = self.cfg.setdefault("editor", {})
         self.chk_norm = QCheckBox("Volumen parejo")
         self.chk_norm.setToolTip("Lleva el sonido al nivel que usan TikTok y YouTube: ni muy bajo ni saturado")
         self.chk_norm.setChecked(bool(ed.get("norm", True)))
@@ -206,17 +227,7 @@ class ClipperEditorMixin:
         export.add(self.bar_export)
         self.lbl_export = ui.status_text()
         export.add(self.lbl_export)
-
-        lay.addLayout(ui.columns([video], [export], stretches=[3, 2]))
-        lay.addLayout(ui.columns([fmt], [texts], stretches=[1, 1]))
-        self._fill_editor_combo()
-        self._load_editor_defaults()
-        self._sync_zones()
-        self._sync_whisper()
-        self._set_editor_enabled(False)
-        if self.library.clips:
-            self.open_in_editor(self.library.clips[0]["id"])
-        return body
+        return export
 
     def _set_editor_enabled(self, on):
         for w in (self.trim, self.btn_play_pause, self.cb_layout, self.seg_region, self.picker, self.inp_vtitle,

@@ -30,7 +30,15 @@ class ChaosRulesMixin:
     def create_rules_page(self):
         cfg = self.chaos.settings
         body, lay = ui.page_body()
+        dur = self._rules_duration_panel(cfg)
+        vote = self._rules_vote_panel(cfg)
+        meta = self._rules_meta_panel(cfg)
+        events = self._rules_events_panel(cfg)
 
+        lay.addLayout(ui.columns([dur, vote, meta], [events], stretches=[5, 4]))
+        return body
+
+    def _rules_duration_panel(self, cfg):
         dur = ui.Panel("Duración por gravedad")
         form = ui.FormGrid()
         secs = cfg.setdefault("severity_seconds", {})
@@ -46,7 +54,9 @@ class ChaosRulesMixin:
         dur.add(form)
         dur.add(ui.note("La gravedad de cada efecto se cambia en la pestaña Efectos. Los efectos "
                         "instantáneos (muerte, teletransportes, dinero) no usan la duración."))
+        return dur
 
+    def _rules_vote_panel(self, cfg):
         vote = ui.Panel("Votación")
         form = ui.FormGrid()
         cmb_mode = QComboBox()
@@ -64,7 +74,9 @@ class ChaosRulesMixin:
         vote.add(form)
         vote.add(ui.note("La frecuencia de cada efecto (común, raro, muy raro) también se cambia en Efectos: "
                          "un efecto común sale unas 10 veces más que uno muy raro."))
+        return vote
 
+    def _rules_meta_panel(self, cfg):
         meta = ui.Panel("Metaefectos")
         form = ui.FormGrid()
         form.add_row("Aparecen en", self._spin(cfg, "meta_chance", 0, 100, " % de las rondas"))
@@ -78,7 +90,9 @@ class ChaosRulesMixin:
             meta.add(ui.column(cb, ui.note(desc), spacing=0, stretch_end=False))
         meta.add(ui.note("Un metaefecto ocupa una de las tres opciones. Si gana, cambia las reglas de la "
                          "votación siguiente. Solo funcionan cuando la app cuenta los votos."))
+        return meta
 
+    def _rules_events_panel(self, cfg):
         ev_cfg = cfg.setdefault("events", {})
         events = ui.Panel("Eventos del stream")
         cb_on = QCheckBox("Subs, donaciones y raids lanzan caos")
@@ -134,9 +148,7 @@ class ChaosRulesMixin:
         events.add(ui.note("Solo funcionan con el Chaos iniciado. «Efecto heavy» elige entre los fuertes y "
                            "extremos; el fuego rápido espera a la próxima votación. El mínimo de donación es "
                            "en la moneda en que llega. Las alertas de prueba también cuentan."))
-
-        lay.addLayout(ui.columns([dur, vote, meta], [events], stretches=[5, 4]))
-        return body
+        return events
 
     def _toggle_meta(self, meta_id: str, enabled: bool):
         disabled = set(self.chaos.settings.get("meta_disabled") or [])
