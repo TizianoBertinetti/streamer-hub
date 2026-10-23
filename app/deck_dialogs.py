@@ -171,13 +171,29 @@ class DeckButtonDialog(QDialog):
         layout = _dialog_layout(self)
         layout.addWidget(ui.dialog_header(f"Configurar botón #{self.button_data.get('id', 0) + 1}"))
 
+        layout.addLayout(self._deck_action_panel())
+        layout.addWidget(self._deck_params_panel())
+
+        layout.addLayout(self._deck_hotkey_panel())
+        layout.addWidget(ui.note("Funciona aunque la app esté en segundo plano. Evitá combinaciones que ya "
+                                 "use otro programa."))
+
+        layout.addWidget(ui.label("Después, también", "fieldLabel"))
+        self.setMinimumWidth(780)
+        layout.addLayout(self._deck_chain_panel())
+        layout.addWidget(ui.note("Por ejemplo: cambiar de escena, a los 2 s silenciar el micrófono y avisar en el "
+                                 "chat. La espera de cada paso cuenta desde el anterior."))
+
+        layout.addSpacing(4)
+        layout.addWidget(ui.hrule())
+        layout.addWidget(_save_cancel_buttons(self, self._on_save))
+
+    def _deck_action_panel(self):
         form = ui.FormGrid()
-        # 1. Etiqueta / Nombre
         self.inp_label = QLineEdit()
         self.inp_label.setPlaceholderText("Nombre que se ve en la tecla")
         form.add_row("Etiqueta", self.inp_label)
 
-        # 2. Selector de Acción (agrupado por categoría)
         self.cmb_action = QComboBox()
         self.cmb_action.addItem("Sin acción", "")
         cats = {}
@@ -190,9 +206,9 @@ class DeckButtonDialog(QDialog):
                 self.cmb_action.addItem(f"{act.name}{suffix}", act.id)
         self.cmb_action.currentIndexChanged.connect(self._on_action_changed)
         form.add_row("Acción", self.cmb_action)
-        layout.addLayout(form)
+        return form
 
-        # 3. Contenedor dinámico de parámetros
+    def _deck_params_panel(self):
         self.params_frame = QFrame()
         self.params_frame.setObjectName("subPanel")
         self.params_layout = QGridLayout(self.params_frame)
@@ -200,9 +216,7 @@ class DeckButtonDialog(QDialog):
         self.params_layout.setHorizontalSpacing(14)
         self.params_layout.setVerticalSpacing(8)
         self.params_layout.setColumnStretch(1, 1)
-        layout.addWidget(self.params_frame)
 
-        # Widgets de parámetros OBS
         self.lbl_scene = ui.field_label("Escena")
         self.cmb_scene = QComboBox()
         self.cmb_scene.setEditable(True)
@@ -220,8 +234,9 @@ class DeckButtonDialog(QDialog):
         self.inp_text = QLineEdit()
         self.inp_text.setMaxLength(500)
         self.inp_text.setPlaceholderText("Lo que se escribe en el chat de Kick")
+        return self.params_frame
 
-        # 4. Asignación de hotkey
+    def _deck_hotkey_panel(self):
         hk_form = ui.FormGrid()
         self.inp_hotkey = QLineEdit()
         self.inp_hotkey.setPlaceholderText("ej.: F10, Ctrl+Alt+1")
@@ -233,13 +248,9 @@ class DeckButtonDialog(QDialog):
                                                    spacing=6, stretch_end=False))
         self.lbl_hk_status = ui.status_text()
         hk_form.add_row("", self.lbl_hk_status)
-        layout.addLayout(hk_form)
-        layout.addWidget(ui.note("Funciona aunque la app esté en segundo plano. Evitá combinaciones que ya "
-                                 "use otro programa."))
+        return hk_form
 
-
-        # 5. Pasos encadenados: más acciones que corren después de la principal
-        layout.addWidget(ui.label("Después, también", "fieldLabel"))
+    def _deck_chain_panel(self):
         self.chain_rows = []
         chain = QGridLayout()
         chain.setHorizontalSpacing(8)
@@ -247,7 +258,6 @@ class DeckButtonDialog(QDialog):
         chain.setColumnStretch(1, 3)
         chain.setColumnStretch(2, 2)
         chain.setColumnStretch(3, 2)
-        self.setMinimumWidth(780)
         for row in range(MAX_CHAIN):
             delay = QDoubleSpinBox()
             delay.setRange(0, 600)
@@ -267,13 +277,7 @@ class DeckButtonDialog(QDialog):
             chain.addWidget(fields[0], row, 2)
             chain.addWidget(fields[1], row, 3)
             self.chain_rows.append((delay, cmb, fields))
-        layout.addLayout(chain)
-        layout.addWidget(ui.note("Por ejemplo: cambiar de escena, a los 2 s silenciar el micrófono y avisar en el "
-                                 "chat. La espera de cada paso cuenta desde el anterior."))
-
-        layout.addSpacing(4)
-        layout.addWidget(ui.hrule())
-        layout.addWidget(_save_cancel_buttons(self, self._on_save))
+        return chain
 
     # --- Pasos encadenados ---
     def _fill_param_field(self, field, key, value=""):
