@@ -7,7 +7,7 @@ import time
 
 from PySide6.QtCore import QTimer, QObject
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QCheckBox, QLineEdit, QGridLayout, QSpinBox, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QGridLayout, QSpinBox, QFileDialog, QMessageBox
 
 from backup import export_backup, import_backup, read_backup
 from hub_server import (
@@ -23,7 +23,11 @@ from hub_server import (
 )
 import startup
 import ui_kit as ui
+from ui_theme import theme
 
+
+
+TEXT_SCALES = ((0.9, "Más chico"), (1.0, "Normal"), (1.15, "Grande"), (1.3, "Muy grande"))
 
 
 def profile_error_text(err) -> str:
@@ -66,6 +70,16 @@ class SettingsUI(QObject):
         appearance = ui.Panel("Apariencia")
         appearance.add(ui.label("Claro: papel y tinta. Oscuro: laca negra y bermellón.", "muted", wrap=True))
         appearance.add(ui.inline(ui.field_label("Tema"), self.hub.theme_selector()))
+        # Accesibilidad (U-05): agranda todo el texto de la app
+        self.cmb_text = QComboBox()
+        for scale, name in TEXT_SCALES:
+            self.cmb_text.addItem(name, scale)
+        current = float(self.hub.settings.get("text_scale", 1.0) or 1.0)
+        self.cmb_text.setCurrentIndex(min(range(len(TEXT_SCALES)), key=lambda i: abs(TEXT_SCALES[i][0] - current)))
+        self.cmb_text.currentIndexChanged.connect(self._set_text_scale)
+        appearance.add(ui.inline(ui.field_label("Tamaño del texto"), self.cmb_text))
+        self.lbl_text_scale = ui.status_text()
+        appearance.add(self.lbl_text_scale)
 
         boot = ui.Panel("Inicio y bandeja")
         self.chk_autostart = QCheckBox("Abrir Streamer Hub al iniciar Windows")
@@ -228,6 +242,13 @@ class SettingsUI(QObject):
 
         ui.set_status_text(self.lbl_ports_status, "ok", "Puertos guardados. Reiniciando el servidor…")
         self.hub.server.restart()
+
+    def _set_text_scale(self, _index):
+        scale = self.cmb_text.currentData()
+        self.hub.settings["text_scale"] = scale
+        self.hub.schedule_settings_save()
+        theme.set_text_scale(scale)
+        ui.set_status_text(self.lbl_text_scale, "ok", "○ Listo. Algunos títulos se agrandan del todo al reiniciar la app.")
 
     def use_kick_username(self, username):
         """Cambió el usuario de Kick en el Chat: el perfil sigue al mismo (U-09)."""

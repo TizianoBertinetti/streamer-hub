@@ -98,7 +98,7 @@ if (!process.env.HUB_TOKEN) {
 }
 
 // Lo único que pueden mandar los overlays de OBS (no tienen el token)
-const OVERLAY_EVENTS = new Set(['videoshare_ended', 'aichar_done']);
+const OVERLAY_EVENTS = new Set(['videoshare_ended', 'aichar_done', 'aichar_claim']);
 
 const toolApps = {};
 for (const [toolId, tool] of Object.entries(TOOLS)) {
@@ -976,6 +976,8 @@ function onSocketConnection(socket) {
     });
     on('aichar_stop', () => io.emit('aichar_stop'));
     on('aichar_done', (data) => io.emit('aichar_done', { id: Math.floor(Number(data && data.id) || 0) }));
+    // Un overlay de un solo personaje avisa que lo muestra él (ver public_aichar/aichar.js)
+    on('aichar_claim', (data) => io.emit('aichar_claim', { char: clip(data && data.char, 40) }));
 
     // Ahora suena: la app manda el tema y si se muestra; se guarda para los que entran después
     on('nowplaying_state', (data) => {
