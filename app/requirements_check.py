@@ -25,8 +25,8 @@ def check(base_dir: str = BASE_DIR, which=shutil.which, has_module=None) -> list
                                 "Instalalo con «winget install OpenJS.NodeJS.LTS» o desde nodejs.org y reabrí la app."},
         {"key": "modules", "name": "Servidor local", "state": "ok" if modules else "error",
          "text": "Instalado" if modules else "Sin instalar",
-         "fix": "" if modules else "Faltan las dependencias del servidor: corré «1_Instalar.bat» "
-                                   "(o «npm install» en la carpeta backend)."},
+         "fix": "" if modules else "Faltan las dependencias de Node.js para el servidor local: corré «backend/0_Instalar.bat» "
+                                   "(o «npm install» en la carpeta backend) o volvé a correr el instalador si usás la app instalada."},
         {"key": "ffmpeg", "name": "ffmpeg", "state": "ok" if ffmpeg else "warn",
          "text": "Instalado" if ffmpeg else "Falta (solo Clipper)",
          "fix": "" if ffmpeg else "Sin ffmpeg el Clipper no puede cortar ni exportar; el resto anda igual. "
