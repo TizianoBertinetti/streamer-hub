@@ -1,6 +1,7 @@
 """MultiChat → Escribir y moderar: mandar mensajes al chat de Kick y suspender o banear usuarios.
 
-La cuenta y los pedidos están en kick_api.py. Acá solo la interfaz (ui_kit, ver CLAUDE.md).
+Dos formas de conectar la cuenta: por el relay oficial (kick_relay_client.py, un solo botón) o con una app
+de Kick propia (kick_api.py, avanzado). Si hay sesión en el relay, se usa esa. Acá solo la interfaz.
 """
 import threading
 
@@ -47,7 +48,17 @@ class ChatModUI(QObject):
     def create_page(self):
         body, lay = ui.page_body()
 
-        acc = ui.Panel("Cuenta de Kick")
+        relay = ui.Panel("Kick (oficial)")
+        relay.add(ui.label("Iniciá sesión con tu cuenta de Kick: el chat, los eventos (follows, subs, regalos, "
+                           "KICKs) y lo que escribas o moderes van por la API oficial de Kick.", "muted", wrap=True))
+        self.btn_relay = ui.button("Conectar con Kick", "primary", on_click=self._relay_connect)
+        self.btn_relay_off = ui.button("Desconectar", on_click=self._relay_disconnect)
+        relay.add(ui.button_row(self.btn_relay, self.btn_relay_off))
+        self.lbl_relay = ui.status_text()
+        self.lbl_relay.setWordWrap(True)
+        relay.add(self.lbl_relay)
+
+        acc = ui.Panel("Con tu propia app de Kick (avanzado)")
         self.inp_id = QLineEdit(self.account.data.get("client_id", ""))
         self.inp_id.setPlaceholderText("Client ID de tu app de Kick")
         self.inp_secret = QLineEdit(self.account.data.get("client_secret", ""))
@@ -97,14 +108,29 @@ class ChatModUI(QObject):
         self.lbl_mod.setWordWrap(True)
         mod.add(self.lbl_mod)
 
-        lay.addLayout(ui.columns([acc, write], [mod], stretches=[2, 3]))
+        lay.addLayout(ui.columns([relay, write, acc], [mod], stretches=[2, 3]))
         self._sync()
         return body
+
+    @property
+    def active(self):
+        """La cuenta con la que se escribe y modera: el relay si hay sesión, si no la app propia."""
+        relay = self.hub.kick_relay
+        return relay if relay.connected else self.account
 
     def _sync(self):
         if not hasattr(self, "btn_connect"):
             return
-        on = self.account.connected
+        relay = self.hub.kick_relay
+        self.btn_relay.setEnabled(relay.available)
+        self.btn_relay.setText("Volver a conectar" if relay.connected else "Conectar con Kick")
+        self.btn_relay_off.setVisible(relay.connected)
+        if not relay.available:
+            ui.set_status_text(self.lbl_relay, "idle", "El relay oficial todavía no está publicado: por ahora el chat "
+                                                       "llega como siempre y para escribir hace falta tu propia app.")
+        elif relay.connected and not self.lbl_relay.text():
+            ui.set_status_text(self.lbl_relay, "ok", f"○ Conectado como {relay.name or 'tu cuenta'}.")
+        on = self.active.connected
         self.btn_connect.setText("Volver a conectar" if on else "Conectar")
         self.btn_disconnect.setVisible(on)
         if on and not self.lbl_account.text():
@@ -122,7 +148,34 @@ class ChatModUI(QObject):
         elif self.lbl_send.property("state") == "idle":
             ui.set_status_text(self.lbl_send, "idle", "")
 
-    # --- Cuenta ---
+    # --- Relay oficial ---
+    def _relay_connect(self):
+        relay = self.hub.kick_relay
+        self.btn_relay.setEnabled(False)
+        ui.set_status_text(self.lbl_relay, "idle", "Se abrió el navegador: iniciá sesión en Kick y aceptá los permisos…")
+
+        def done(result):
+            self.btn_relay.setEnabled(True)
+            if isinstance(result, Exception):
+                ui.set_status_text(self.lbl_relay, "error", f"× {result}")
+            else:
+                self.hub.schedule_settings_save()
+                self.hub.server.set_kick_relay(relay.url, relay.session)   # el chat pasa a llegar por el relay
+                ui.set_status_text(self.lbl_relay, "ok", f"○ Conectado como {result or 'tu cuenta'}.")
+            self._sync()
+        self._run(relay.login, done)
+
+    def _relay_disconnect(self):
+        relay = self.hub.kick_relay
+
+        def done(_result):
+            self.hub.schedule_settings_save()
+            self.hub.server.set_kick_relay(relay.url, "")              # vuelve a Pusher
+            ui.set_status_text(self.lbl_relay, "idle", "Sesión cerrada. El chat vuelve a llegar como antes.")
+            self._sync()
+        self._run(relay.logout, done)
+
+    # --- Cuenta propia ---
     def _connect(self):
         try:
             self.account.set_client(self.inp_id.text(), self.inp_secret.text())
@@ -178,7 +231,7 @@ class ChatModUI(QObject):
                 self.inp_msg.clear()
                 ui.set_status_text(self.lbl_send, "ok", "○ Enviado.")
             self._sync()
-        self._run(lambda: self.account.send(self.broadcaster_id, text), done)
+        self._run(lambda: self.active.send(self.broadcaster_id, text), done)
 
     # --- Moderar ---
     def _picked(self):
@@ -199,7 +252,7 @@ class ChatModUI(QObject):
         def done(result):
             failed = isinstance(result, Exception)
             ui.set_status_text(self.lbl_mod, "error" if failed else "ok", f"× {result}" if failed else f"○ {what}")
-        self._run(lambda: self.account.ban(self.broadcaster_id, user_id, minutes), done)
+        self._run(lambda: self.active.ban(self.broadcaster_id, user_id, minutes), done)
 
     def _unban(self):
         user_id, name = self._picked()
@@ -210,4 +263,4 @@ class ChatModUI(QObject):
             failed = isinstance(result, Exception)
             ui.set_status_text(self.lbl_mod, "error" if failed else "ok",
                                f"× {result}" if failed else f"○ A {name} se le quitó el ban.")
-        self._run(lambda: self.account.unban(self.broadcaster_id, user_id), done)
+        self._run(lambda: self.active.unban(self.broadcaster_id, user_id), done)

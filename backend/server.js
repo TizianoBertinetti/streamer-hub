@@ -7,6 +7,8 @@ const { LiveChat } = require('youtube-chat');
 const Pusher = require('pusher-js');
 const crypto = require('crypto');
 const { createKickEvents } = require('./kick_events');
+const { createKickOfficial } = require('./kick_official');
+const { createKickRelay } = require('./kick_relay');
 const { createPendingGiftBombs } = require('./gift_bombs');
 const { formatAlert } = require('./alerts');
 const { isAllowedOrigin, isAllowedHost, tokenMatches } = require('./origin');
@@ -296,6 +298,21 @@ app.post('/api/config', (req, res) => {
     reconnectAllPlatforms();
 });
 
+// La app inicia o cierra la sesión de Kick en el relay oficial (la sesión no se guarda en config.json)
+const RELAY_SESSION_RE = /^[A-Za-z0-9_-]{20,200}$/;
+app.post('/api/kick-relay', (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const url = String(body.url || '');
+    const session = String(body.session || '');
+    if ((url && !/^https:\/\/[\w.-]+(:\d+)?\/?$/.test(url)) || (session && !RELAY_SESSION_RE.test(session))) {
+        return res.status(400).json({ success: false });
+    }
+    kickRelay.url = url;
+    kickRelay.session = session;
+    connectKick();
+    res.json({ success: true });
+});
+
 // Filtros del chat en pantalla y minutos de historial: no tocan las conexiones, así que no reconectan
 app.post('/api/chat-filters', (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -378,6 +395,38 @@ async function kickPusherCredentials(channelId) {
     return KICK_PUSHER;
 }
 
+// Relay oficial de Kick (relay/ en este repo): la app lo configura al arrancar (KICK_RELAY_URL y
+// KICK_RELAY_SESSION) o en caliente con POST /api/kick-relay al iniciar o cerrar sesión
+const kickRelay = { url: process.env.KICK_RELAY_URL || '', session: process.env.KICK_RELAY_SESSION || '' };
+
+function connectKickRelay() {
+    const kick = createKickOfficial({ colorOf: stringToColor });
+    const handle = { disconnect: () => relay.stop() };
+    const relay = createKickRelay({
+        url: kickRelay.url, session: kickRelay.session, log: (m) => console.log(m),
+        onHello: ({ user }) => {
+            if (activeConnections.kick !== handle || !user) return;
+            platformStatus.kickUserId = user.id;
+            emitStatus();
+        },
+        onEvent: (type, data) => {
+            if (activeConnections.kick !== handle) return;
+            const r = kick.translate(type, data);
+            if (r.chat) io.emit('chat_message', r.chat);
+            r.alerts.forEach(({ ev, chat }) => emitAlert(ev, { chat }));
+        },
+        onState: (ok, message) => {
+            if (activeConnections.kick !== handle) return;
+            platformStatus.kick = ok;
+            platformErrors.kick = ok ? '' : String(message || '').slice(0, 160);
+            emitStatus();
+        },
+    });
+    activeConnections.kick = handle;
+    console.log('[Kick] Conectando por el relay oficial');
+    relay.start();
+}
+
 async function connectKick() {
     clearTimeout(kickRetryTimer);
     kickRetryTimer = null;
@@ -389,6 +438,12 @@ async function connectKick() {
     }
     platformErrors.kick = '';
     platformStatus.kick = false; emitStatus();
+
+    // Con sesión en el relay oficial, Kick llega por ahí (API documentada); si no, por Pusher como antes
+    if (kickRelay.url && kickRelay.session) {
+        connectKickRelay();
+        return;
+    }
 
     const username = config.kickUsername;
     if (username !== lastUsernames.kick) {

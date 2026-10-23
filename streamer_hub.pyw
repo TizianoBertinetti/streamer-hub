@@ -71,6 +71,7 @@ import requirements_check
 from update_check import UpdateCheck, current_version
 from tool_status import tool_status
 from welcome_ui import WelcomeDialog
+from kick_relay_client import KickRelay
 from kickplays import KickPlaysEngine
 from media import MediaWatcher, NowPlaying
 from multichat_ui import MultiChatUI
@@ -142,6 +143,9 @@ class StreamerHub(QMainWindow):
 
         # --- Lógica MultiChat ---
         self.server = ServerManager(self)
+        # Kick por el relay oficial, si hay sesión (si no, el servidor sigue con Pusher)
+        self.kick_relay = KickRelay(self.settings["kick_relay"])
+        self.server.set_kick_relay(self.kick_relay.url, self.kick_relay.session)
 
         self._init_registries()
         self._create_tool_uis()

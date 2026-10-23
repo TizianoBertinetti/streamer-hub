@@ -46,6 +46,10 @@ jobs:
         working-directory: backend
         run: npm test
 
+      - name: Tests del relay de Kick (Node)
+        working-directory: relay
+        run: npm test
+
       - name: Tests
         run: pytest --cov=. --cov-report=term-missing:skip-covered
 

@@ -50,9 +50,9 @@ def copy_backend(dest):
     shutil.copytree(BACKEND, dest, ignore=shutil.ignore_patterns("node_modules", "config.json", ".server.pid"))
 
 
-def start(backend_dir, config):
+def start(backend_dir, config, extra_env=None):
     (backend_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
-    env = {**os.environ, "NODE_PATH": os.path.join(BACKEND, "node_modules"), "HUB_TOKEN": TOKEN}
+    env = {**os.environ, "NODE_PATH": os.path.join(BACKEND, "node_modules"), "HUB_TOKEN": TOKEN, **(extra_env or {})}
     return subprocess.Popen(["node", "server.js"], cwd=backend_dir, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8")
 
@@ -280,3 +280,40 @@ def test_single_character_overlay_can_claim_its_character(server):
     finally:
         general.disconnect()
         single.disconnect()
+
+
+def test_kick_by_the_official_relay_reaches_chat_and_alerts(tmp_path):
+    # El relay falso manda un mensaje de chat y un follow con el formato de la API oficial de Kick
+    relay = subprocess.Popen(["node", os.path.join(ROOT, "tests", "fixtures", "fake_relay.js")],
+                             env={**os.environ, "WS_PATH": os.path.join(BACKEND, "node_modules", "ws")},
+                             stdout=subprocess.PIPE, text=True)
+    try:
+        relay_port = int(relay.stdout.readline())
+        backend_dir = tmp_path / "backend"
+        copy_backend(backend_dir)
+        ports = dict(zip(TOOLS, free_ports(len(TOOLS))))
+        got = {"chat": [], "alerts": [], "status": []}
+        sio = socketio.Client(reconnection=False)
+        sio.on("chat_message", lambda d: got["chat"].append(d))
+        sio.on("stream_event", lambda d: got["alerts"].append(d))
+        sio.on("platform_status", lambda d: got["status"].append(d))
+        proc = start(backend_dir, {**EMPTY_ACCOUNTS, "ports": ports}, {
+            "KICK_RELAY_URL": f"http://127.0.0.1:{relay_port}", "KICK_RELAY_SESSION": "sesion-de-prueba-0123456789"})
+        try:
+            ok, lines = wait_for_line(proc, "Servidor corriendo")
+            assert ok, "".join(lines)
+            sio.connect(f"http://127.0.0.1:{ports['multichat']}", auth={"token": TOKEN}, wait_timeout=10)
+            deadline = time.time() + 10
+            while time.time() < deadline and not (got["chat"] and got["alerts"]):
+                time.sleep(0.05)
+            msg = next(m for m in got["chat"] if m.get("message") == "hola desde la API oficial")
+            assert msg["username"] == "viewer_oficial" and msg["color"] == "#C8412B" and msg["platform"] == "kick"
+            assert any(a.get("type") == "follow" and a.get("username") == "nuevo_seguidor" for a in got["alerts"])
+            assert any(st.get("kick") is True and st.get("kickUserId") == 77 for st in got["status"])
+            assert "Conectando por el relay oficial" in "".join(lines)
+        finally:
+            sio.disconnect()
+            proc.terminate()
+            proc.wait(5)
+    finally:
+        relay.kill()

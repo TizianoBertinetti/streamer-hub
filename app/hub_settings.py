@@ -12,7 +12,7 @@ from hub_paths import ROOT
 
 SETTINGS_PATH = os.path.join(ROOT, "hub_settings.json")
 # Se guardan cifradas (secret_store) y nunca van en la copia de seguridad. "a.b" = clave b dentro de a.
-SECRET_KEYS = ("obs_password", "aichar.gemini_key", "aichar.openai_key")
+SECRET_KEYS = ("obs_password", "aichar.gemini_key", "aichar.openai_key", "kick_relay.session")
 
 DEFAULTS = {
     "tts": {
@@ -476,6 +476,12 @@ DEFAULTS = {
     "tray": False,          # al minimizar, la ventana se va a la bandeja (al lado del reloj)
     "start_minimized": False,
     "dark_mode": False,
+    "kick_relay": {
+        # Kick por el relay oficial (kick_relay_client.py): la sesión se guarda cifrada
+        "url": "",             # vacío = el relay publicado (kick_relay_client.RELAY_URL)
+        "session": "",
+        "name": "",
+    },
     "text_scale": 1.0,         # tamaño del texto (Ajustes → Apariencia): 0,9 a 1,3
 }
 

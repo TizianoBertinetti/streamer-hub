@@ -199,6 +199,7 @@ class ServerManager(QObject):
         self._restart_pending = False
         self._socket_thread = None
         self._pending_config = None   # config que se mandó a Node; si no llega, se guarda acá
+        self._kick_relay = ("", "")     # (url, sesión) del relay oficial de Kick
         self._config_after_stop = None
         self.net = QNetworkAccessManager(self)
 
@@ -207,6 +208,7 @@ class ServerManager(QObject):
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("HUB_TOKEN", SESSION_TOKEN)
+        self._env = env
         self.process.setProcessEnvironment(env)
         self.process.started.connect(self._write_pid_file)
         self.process.readyReadStandardOutput.connect(self._read_output)
@@ -227,6 +229,10 @@ class ServerManager(QObject):
         self._stopping = False
         self._set_state("starting")
         self.log_line.emit("[Hub] Iniciando servidor...")
+        url, session = self._kick_relay
+        self._env.insert("KICK_RELAY_URL", url)
+        self._env.insert("KICK_RELAY_SESSION", session)
+        self.process.setProcessEnvironment(self._env)
         # Ruta absoluta para poder reconocer este proceso después (ver _is_our_server)
         self.process.start("node", [NODE_SCRIPT])
 
@@ -237,6 +243,16 @@ class ServerManager(QObject):
             self.process.kill()
             self.process.waitForFinished(2000)
         self._remove_pid_file()
+
+    def set_kick_relay(self, url, session):
+        """Kick por el relay oficial: Node lo usa al arrancar; si ya anda, se le avisa en caliente."""
+        self._kick_relay = (url or "", session or "")
+        if self.state == "running":
+            req = QNetworkRequest(QUrl(tool_url("multichat", "/api/kick-relay")))
+            req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+            req.setRawHeader(b"X-Hub-Token", SESSION_TOKEN.encode())
+            reply = self.net.post(req, json.dumps({"url": url or "", "session": session or ""}).encode("utf-8"))
+            reply.finished.connect(reply.deleteLater)
 
     def save_config(self, data):
         """Guarda la config de las plataformas: con el servidor andando la manda a Node (que la guarda y

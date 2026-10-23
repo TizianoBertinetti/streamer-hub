@@ -1,0 +1,10 @@
+{
+  "name": "streamer-hub-relay",
+  "private": true,
+  "type": "module",
+  "description": "Relay oficial de Kick para Streamer Hub (Cloudflare Worker)",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "npx wrangler@4 deploy"
+  }
+}

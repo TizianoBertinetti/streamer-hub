@@ -1,0 +1,21 @@
+# Relay oficial de Kick para Streamer Hub. Cómo publicarlo: relay/LEEME.md
+name = "streamer-hub-relay"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+# La URL pública del Worker (la que da `wrangler deploy`); también va en la app de Kick como
+# Redirect URI (<esta>/callback) y Webhook URL (<esta>/webhook)
+PUBLIC_URL = "https://streamer-hub-relay.REEMPLAZAR.workers.dev"
+
+[[durable_objects.bindings]]
+name = "CHANNEL"
+class_name = "Channel"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Channel"]
+
+[[kv_namespaces]]
+binding = "RELAY_KV"
+id = "REEMPLAZAR_CON_EL_ID_DE_wrangler_kv_namespace_create"
