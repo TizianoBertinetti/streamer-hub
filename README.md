@@ -202,6 +202,12 @@ Lo próximo: escribir y moderar también en Twitch y YouTube, apuestas con punto
 predicciones, probar la subida a YouTube con una cuenta real y confirmar en vivo los eventos de
 Kick, que la plataforma no documenta.
 
+## Datos de tus espectadores
+
+Qué guarda la app en tu PC (chat, puntos, clips, registros), qué manda a servicios de terceros
+(Personajes IA, voces en línea) y cómo borrarlo: [POLITICA_DE_DATOS.md](POLITICA_DE_DATOS.md). También se
+abre desde Ajustes → Copia de seguridad.
+
 ## Licencia
 
 [MIT](LICENSE) © 2026 Tiziano Bertinetti

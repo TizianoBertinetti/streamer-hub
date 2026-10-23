@@ -5,8 +5,8 @@ Antes vivía en streamer_hub.pyw.
 import os
 import time
 
-from PySide6.QtCore import QTimer, QObject
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QTimer, QObject, QUrl
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QGridLayout, QSpinBox, QFileDialog, QMessageBox
 
 from backup import export_backup, import_backup, read_backup
@@ -107,8 +107,11 @@ class SettingsUI(QObject):
         ))
         self.lbl_backup_status = ui.status_text()
         backup.add(self.lbl_backup_status)
-        backup.add(ui.note("La copia incluye la contraseña de OBS si la cargaste: guardala en un lugar "
-                           "privado. Al importar, lo que había antes queda en _archive."))
+        backup.add(ui.note("La copia no lleva tus claves (OBS, IA), pero sí los puntos de tus espectadores: "
+                           "guardala en un lugar privado. Al importar, lo que había antes queda en _archive."))
+        backup.add(ui.button_row(ui.button("Qué datos guarda la app", "ghost", "small",
+                                           on_click=lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
+                                               os.path.join(BASE_DIR, "POLITICA_DE_DATOS.md"))))))
 
         lay.addLayout(ui.columns([profile, appearance], [boot, backup]))
         # Los links para OBS necesitan ancho: el panel de puertos va abajo, a lo ancho
