@@ -48,9 +48,18 @@ class MultiChatUI(QObject):
                                           "chatHistoryMinutes": data["chatHistoryMinutes"]})
         ui.set_status_text(self.lbl_filters, "ok", "○ Filtros guardados: ya se aplican en el chat.")
 
+    def use_kick_username(self, username):
+        """El usuario de Kick que se eligió en Ajustes → Perfil: el Chat usa el mismo (U-09)."""
+        if self.mc_inputs['kick'].text().strip().lower() != username.lower():
+            self.mc_inputs['kick'].setText(username)
+            self.save_and_connect_multichat()
+
     def save_and_connect_multichat(self):
         data = read_config()
+        old_kick = data.get("kickUsername", "")
         data["kickUsername"] = self.mc_inputs['kick'].text().strip()
+        if data["kickUsername"] and data["kickUsername"].lower() != old_kick.lower():
+            self.hub.settings_ui.use_kick_username(data["kickUsername"])
         data["tiktokUsername"] = self.mc_inputs['tiktok'].text().strip()
         data["twitchUsername"] = self.mc_inputs['twitch'].text().strip()
         data["youtubeId"] = self.mc_inputs['youtube'].text().strip()

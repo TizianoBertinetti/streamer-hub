@@ -17,7 +17,8 @@ from PySide6.QtCore import QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal, S
 from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QLabel, QLineEdit, QListView, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QProgressBar, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
+    QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar, QSizePolicy, QSlider, QSpinBox, QVBoxLayout,
+    QWidget,
 )
 
 import clip_export
@@ -34,6 +35,20 @@ from youtube_upload import PRIVACY, YouTube, YouTubeError, video_url
 STATE = {"live": "ok", "starting": "idle", "idle": "idle", "warn": "warn", "error": "error"}
 PERMISSIONS = (("all", "Todos"), ("subs", "Subs y mods"), ("mods", "Solo mods"))
 THUMB = QSize(168, 94)
+
+
+OWN_SOURCES = {"", "mi stream", "mi directo"}
+
+
+def foreign_channels(names, own: str) -> list[str]:
+    """Los canales que no son el del streamer (para el aviso de derechos de autor, U-21)."""
+    own = (own or "").strip().lower()
+    out = []
+    for name in names:
+        key = (name or "").strip().lower()
+        if key not in OWN_SOURCES and key != own and name not in out:
+            out.append(name)
+    return out
 
 
 class _Bridge(QObject):
@@ -55,7 +70,10 @@ class _Bridge(QObject):
                 result = fn()
             except Exception as e:  # noqa: BLE001 - se muestra en la app
                 result = e
-            self.done.emit(callback, result)
+            try:
+                self.done.emit(callback, result)
+            except RuntimeError:
+                pass   # la ventana ya se cerró mientras el trabajo seguía: no hay a quién avisarle
         threading.Thread(target=job, daemon=True).start()
 
 
@@ -201,8 +219,27 @@ class ClipperUI(QObject):
         self._refresh_live()
         return body
 
+    def _rights_ok(self, names, what: str) -> bool:
+        """Antes de vigilar o subir clips de otro canal: avisa una vez por canal (U-21)."""
+        own = self.hub.settings.get("kick_profile", "")
+        confirmed = self.__dict__.setdefault("_rights_confirmed", set())
+        pending = [n for n in foreign_channels(names, own) if n.lower() not in confirmed]
+        if not pending:
+            return True
+        answer = QMessageBox.question(
+            self.hub, "Clips de otro canal",
+            f"Vas a {what} clips de {', '.join(pending)}.\n\nSubir el contenido de otro streamer sin su "
+            "permiso puede violar sus derechos de autor y las reglas de YouTube, TikTok y Kick, y te pueden "
+            "bajar el video o sancionar la cuenta.\n\n¿Tenés su permiso?")
+        if answer != QMessageBox.Yes:
+            return False
+        confirmed.update(n.lower() for n in pending)
+        return True
+
     def _watch(self):
         quality = self.cb_quality.currentData()
+        if not self._rights_ok([self.inp_channel.text().strip()], "vigilar y cortar"):
+            return
         src, error = self.engine.watch_channel(self.inp_channel.text(), quality)
         if error:
             ui.set_status_text(self.lbl_watch, "warn", error)
@@ -663,6 +700,8 @@ class ClipperUI(QObject):
         if self.current and any(c["id"] == self.current["id"] for c in clips):
             self._save_edit()
         upload = self.youtube.connected and self.chk_batch_upload.isChecked()
+        if upload and not self._rights_ok([c.get("source_name", "") for c in clips], "subir"):
+            return
         self.queue.add(clips, upload=upload)
         ui.set_status_text(self.lbl_batch, "idle", "Exportando…")
         self._sync_batch()
@@ -673,6 +712,8 @@ class ClipperUI(QObject):
             return
         if not self.youtube.connected:
             ui.set_status_text(self.lbl_batch, "warn", "Conectá tu cuenta de YouTube en Preferencias.")
+            return
+        if not self._rights_ok([clip.get("source_name", "")], "subir"):
             return
         has_export = any(os.path.exists(e.get("file", "")) for e in clip.get("exports") or [])
         self.queue.add([clip], upload=True, export=not has_export)
@@ -790,12 +831,11 @@ class ClipperUI(QObject):
         self.player.positionChanged.connect(self._on_position)
         self.player.mediaStatusChanged.connect(self._on_media_status)
         self.player.playbackStateChanged.connect(self._on_play_state)
-        video.add(self.video)
         self.trim = TrimBar()
         self.trim.seek.connect(lambda t: self.player.setPosition(int(t * 1000)))
         self.trim.range_changed.connect(self._on_range)
-        video.add(self.trim)
         self.btn_play_pause = ui.button("Reproducir", on_click=self._toggle_play)
+        # Los controles van arriba del video: abajo quedaban fuera de la vista con la ventana baja (U-22)
         video.add(ui.button_row(
             ui.button("−1 s", size="small", on_click=lambda: self._nudge(-1)),
             self.btn_play_pause,
@@ -806,6 +846,8 @@ class ClipperUI(QObject):
                       tooltip="La salida del recorte pasa a donde está el cabezal"),
             ui.button("Ver recorte", size="small", on_click=self._play_range),
         ))
+        video.add(self.video)
+        video.add(self.trim)
         self.btn_cut = ui.button("Quitar un tramo desde acá", size="small", on_click=self._mark_cut,
                                  tooltip="Saca un pedazo del medio: marcá dónde empieza y después dónde termina")
         self.btn_uncut = ui.button("Deshacer los tramos quitados", "ghost", "small", on_click=self._clear_cuts)
@@ -1433,6 +1475,8 @@ class ClipperUI(QObject):
             return
         if upload and not self.youtube.connected:
             ui.set_status_text(self.lbl_export, "warn", "Conectá tu cuenta de YouTube en Preferencias.")
+            return
+        if upload and not self._rights_ok([self.current.get("source_name", "")], "subir"):
             return
         self.btn_export.setEnabled(False)
         self.btn_upload.setEnabled(False)

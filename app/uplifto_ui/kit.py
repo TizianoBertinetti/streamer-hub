@@ -29,6 +29,7 @@ from PySide6.QtGui import QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
+    QBoxLayout,
     QButtonGroup,
     QDialog,
     QFrame,
@@ -478,9 +479,46 @@ def column(*items, stretch_end: bool = True, spacing: int = GAP) -> QVBoxLayout:
     return col
 
 
-def columns(*cols, stretches: Sequence[int] | None = None, spacing: int = GAP) -> QHBoxLayout:
-    """Fila de columnas. Cada columna puede ser un layout, un widget o una lista de ellos."""
-    row = QHBoxLayout()
+class ColumnsLayout(QBoxLayout):
+    """Columnas lado a lado que pasan a ir una debajo de la otra si no entran en el ancho.
+
+    Sin esto, con la ventana chica (1080×680) la columna de la derecha quedaba cortada: la página
+    no tiene scroll horizontal y el contenido se salía por el costado."""
+
+    def __init__(self):
+        super().__init__(QBoxLayout.LeftToRight)
+
+    def _items(self):
+        return [self.itemAt(i) for i in range(self.count()) if not self.itemAt(i).isEmpty()]
+
+    def side_by_side_width(self) -> int:
+        """Ancho mínimo para que entren todas las columnas una al lado de la otra."""
+        items = self._items()
+        m = self.contentsMargins()
+        return (sum(it.minimumSize().width() for it in items) + self.spacing() * max(0, len(items) - 1)
+                + m.left() + m.right())
+
+    def setGeometry(self, rect):
+        wanted = (QBoxLayout.LeftToRight if rect.width() >= self.side_by_side_width()
+                  else QBoxLayout.TopToBottom)
+        if wanted != self.direction():
+            self.setDirection(wanted)
+        super().setGeometry(rect)
+
+    def minimumSize(self):
+        size = super().minimumSize()
+        if self.direction() == QBoxLayout.LeftToRight:
+            # Puede achicarse hasta la columna más ancha: ahí pasa a una debajo de la otra
+            m = self.contentsMargins()
+            widest = max((it.minimumSize().width() for it in self._items()), default=0)
+            size.setWidth(widest + m.left() + m.right())
+        return size
+
+
+def columns(*cols, stretches: Sequence[int] | None = None, spacing: int = GAP) -> ColumnsLayout:
+    """Fila de columnas. Cada columna puede ser un layout, un widget o una lista de ellos.
+    Si la ventana es angosta y no entran, van una debajo de la otra."""
+    row = ColumnsLayout()
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(spacing)
     for i, col in enumerate(cols):

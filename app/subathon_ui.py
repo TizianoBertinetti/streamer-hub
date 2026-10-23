@@ -72,7 +72,7 @@ class SubathonUI(QObject):
         counter.add(self.lbl_totals)
         self.btn_start = ui.button("Empezar", "primary", on_click=self._start)
         self.btn_pause = ui.button("Pausar", on_click=self.eng.toggle_pause)
-        self.btn_reset = ui.button("Reiniciar", "ghost", on_click=self._reset)
+        self.btn_reset = ui.button("Reiniciar", "danger", on_click=self._reset)   # borra el contador
         counter.add(ui.button_row(self.btn_start, self.btn_pause, self.btn_reset))
         counter.add(ui.note("«Empezar» arranca con el tiempo base y olvida los follows del extensible anterior."))
 

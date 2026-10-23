@@ -255,15 +255,17 @@ class AlertsUI(QObject):
         per.add(row)
 
         # Vista previa en vivo
-        preview = ui.Panel("Vista previa", grow=True)
+        preview = ui.Panel("Vista previa")
         self.view = self.hub.make_preview_view(autoplay=True)
-        self.view.setMinimumHeight(420)
+        # Arriba y a todo el ancho: el overlay es apaisado (16:9); en una columna quedaba angosto (U-14)
+        self.view.setMinimumHeight(380)
         self.hub.register_preview(self.view, "alerts")
         preview.add(self.hub.preview_frame(self.view), 1)
         preview.add(ui.note("Es el mismo overlay de OBS, con sonido. «Probar este tipo» manda una alerta "
                             "de ejemplo a OBS y a esta vista."))
 
-        lay.addLayout(ui.columns([card, per], [preview], stretches=[5, 4]))
+        lay.addWidget(preview)
+        lay.addLayout(ui.columns([card], [per], stretches=[1, 1]))
         self.list_types.setCurrentRow(1)
         return body
 
