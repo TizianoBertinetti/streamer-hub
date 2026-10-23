@@ -826,9 +826,49 @@ class StreamerHub(QMainWindow):
         self.subathon_ui = SubathonUI(self)
         self.aichar_ui = AiCharUI(self)
 
+        tools = self._tool_specs()
+
+        # Los textos sueltos de la lista son rótulos de sección del índice: van antes de su primera herramienta
+        self.nav_sections = {}
+        section = None
+        for entry in tools:
+            if isinstance(entry, str):
+                section = entry
+            elif section:
+                self.nav_sections[entry[0]] = section
+                section = None
+        tools = [entry for entry in tools if not isinstance(entry, str)]
+        self.tool_numbers = {key: (number, title, nav_text) for key, number, title, nav_text, *_ in tools}
+        for key, number, title, nav_text, desc, tabs, single, help_page, side in tools:
+            page = ui.ToolPage(number, title, desc,
+                               tabs=[(text, build()) for text, build in tabs] if tabs else None,
+                               page=single() if single else None,
+                               help=help_page() if help_page else None,
+                               side=side() if side else None)
+            self.tool_pages[key] = page
+            self.pages.addWidget(page)
+
+        # Indicadores a la derecha del título de cada herramienta
+        self.tool_pages["multichat"].header.add_right(self.status_badge("server"))
+        self.tool_pages["videoshare"].header.add_right(self.status_badge("videoshare.enabled"))
+        self.tool_pages["tts"].header.add_right(self.status_badge("tts.enabled"))
+        self.tool_pages["alerts"].header.add_right(self.status_badge("alerts.enabled"))
+        self.tool_pages["chaos"].header.add_right(self.status_badge("chaos.game"))
+        self.tool_pages["emotes"].header.add_right(self.status_badge("emotes.enabled"))
+        self.tool_pages["nowplaying"].header.add_right(self.status_badge("nowplaying.enabled"))
+        self.tool_pages["community"].header.add_right(self.status_badge("community.enabled"))
+        self.tool_pages["clipper"].header.add_right(self.status_badge("clipper"))
+        self.tool_pages["subathon"].header.add_right(self.status_badge("subathon"))
+        self.tool_pages["aichar"].header.add_right(self.status_badge("aichar.enabled"))
+
+        root.addWidget(self.build_sidebar())
+        root.addWidget(self.pages, 1)
+        self.build_status_bar()
+
+    def _tool_specs(self):
         # (clave, número, título, texto del índice, descripción, pestañas o None, página única o None,
         #  ayuda o None, vista previa lateral o None). Los textos sueltos son rótulos de sección del índice.
-        tools = [
+        return [
             ("home", "00", "Inicio", "Inicio",
              "Estado general del hub y accesos a cada herramienta.",
              None, self.create_home_page, None, None),
@@ -911,42 +951,6 @@ class StreamerHub(QMainWindow):
              "Perfil de Kick, apariencia, copia de seguridad, puertos y fuentes para OBS.",
              None, self.settings_ui.create_settings_page, None, None),
         ]
-        # Los textos sueltos de la lista son rótulos de sección del índice: van antes de su primera herramienta
-        self.nav_sections = {}
-        section = None
-        for entry in tools:
-            if isinstance(entry, str):
-                section = entry
-            elif section:
-                self.nav_sections[entry[0]] = section
-                section = None
-        tools = [entry for entry in tools if not isinstance(entry, str)]
-        self.tool_numbers = {key: (number, title, nav_text) for key, number, title, nav_text, *_ in tools}
-        for key, number, title, nav_text, desc, tabs, single, help_page, side in tools:
-            page = ui.ToolPage(number, title, desc,
-                               tabs=[(text, build()) for text, build in tabs] if tabs else None,
-                               page=single() if single else None,
-                               help=help_page() if help_page else None,
-                               side=side() if side else None)
-            self.tool_pages[key] = page
-            self.pages.addWidget(page)
-
-        # Indicadores a la derecha del título de cada herramienta
-        self.tool_pages["multichat"].header.add_right(self.status_badge("server"))
-        self.tool_pages["videoshare"].header.add_right(self.status_badge("videoshare.enabled"))
-        self.tool_pages["tts"].header.add_right(self.status_badge("tts.enabled"))
-        self.tool_pages["alerts"].header.add_right(self.status_badge("alerts.enabled"))
-        self.tool_pages["chaos"].header.add_right(self.status_badge("chaos.game"))
-        self.tool_pages["emotes"].header.add_right(self.status_badge("emotes.enabled"))
-        self.tool_pages["nowplaying"].header.add_right(self.status_badge("nowplaying.enabled"))
-        self.tool_pages["community"].header.add_right(self.status_badge("community.enabled"))
-        self.tool_pages["clipper"].header.add_right(self.status_badge("clipper"))
-        self.tool_pages["subathon"].header.add_right(self.status_badge("subathon"))
-        self.tool_pages["aichar"].header.add_right(self.status_badge("aichar.enabled"))
-
-        root.addWidget(self.build_sidebar())
-        root.addWidget(self.pages, 1)
-        self.build_status_bar()
 
     def build_sidebar(self):
         side = QFrame()
