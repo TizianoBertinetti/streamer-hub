@@ -144,8 +144,16 @@ class AlertsUI(QObject):
     def create_custom_page(self):
         cfg = self.cfg
         body, lay = ui.page_body()
+        preview = self._custom_preview_panel()
+        card = self._custom_card_panel(cfg)
+        per = self._custom_types_panel()
 
-        # Tarjeta (para todas las alertas)
+        lay.addWidget(preview)
+        lay.addLayout(ui.columns([card], [per], stretches=[1, 1]))
+        self.list_types.setCurrentRow(1)
+        return body
+
+    def _custom_card_panel(self, cfg):
         card = ui.Panel("Tarjeta")
         form = ui.FormGrid()
         style = ui.Segmented([("washi", "Papel"), ("urushi", "Laca")], cfg.get("style", "washi"))
@@ -187,8 +195,9 @@ class AlertsUI(QObject):
             spacing=6))
         card.add(form)
         self._refresh_general_sound()
+        return card
 
-        # Por tipo
+    def _custom_types_panel(self):
         per = ui.Panel("Cada tipo de evento")
         self.list_types = QListWidget()
         self.list_types.setFixedWidth(190)
@@ -253,8 +262,9 @@ class AlertsUI(QObject):
         row = ui.inline(self.list_types, spacing=16, stretch_end=False)
         row.addLayout(ui.column(editor), 1)
         per.add(row)
+        return per
 
-        # Vista previa en vivo
+    def _custom_preview_panel(self):
         preview = ui.Panel("Vista previa")
         self.view = self.hub.make_preview_view(autoplay=True)
         # Arriba y a todo el ancho: el overlay es apaisado (16:9); en una columna quedaba angosto (U-14)
@@ -263,11 +273,7 @@ class AlertsUI(QObject):
         preview.add(self.hub.preview_frame(self.view), 1)
         preview.add(ui.note("Es el mismo overlay de OBS, con sonido. «Probar este tipo» manda una alerta "
                             "de ejemplo a OBS y a esta vista."))
-
-        lay.addWidget(preview)
-        lay.addLayout(ui.columns([card], [per], stretches=[1, 1]))
-        self.list_types.setCurrentRow(1)
-        return body
+        return preview
 
     # --- Editor por tipo ---
     def _type(self):
@@ -428,30 +434,39 @@ class AlertsUI(QObject):
         lay.addStretch(1)
         return body
 
+    def _save_alert_setting(self, key, val):
+        self.hub.settings["alerts"][key] = val
+        self.hub.schedule_settings_save()
+        if sio.connected:
+            sio.emit('update_alerts_config', self.hub.settings["alerts"])
+
+    def _save_plat_toggle(self, pkey, val):
+        self.hub.settings["alerts"].setdefault("platforms", {})[pkey] = val
+        self.hub.schedule_settings_save()
+        if sio.connected:
+            sio.emit('update_alerts_config', self.hub.settings["alerts"])
+
     def create_alerts_dash(self):
         cfg = self.hub.settings["alerts"]
         body, lay = ui.page_body()
+        general = self._dash_general_panel(cfg)
+        plats = self._dash_platforms_panel(cfg)
+        obs = self._dash_obs_panel()
+        test = self._dash_test_panel()
+        activity = self._dash_activity_panel()
 
-        def save_alert_setting(key, val):
-            cfg[key] = val
-            self.hub.schedule_settings_save()
-            if sio.connected:
-                sio.emit('update_alerts_config', cfg)
+        lay.addLayout(ui.columns([general, plats, obs], [test, activity]))
+        lay.addStretch(1)
+        return body
 
-        def save_plat_toggle(pkey, val):
-            cfg.setdefault("platforms", {})[pkey] = val
-            self.hub.schedule_settings_save()
-            if sio.connected:
-                sio.emit('update_alerts_config', cfg)
-
-        # 1. Configuración general
+    def _dash_general_panel(self, cfg):
         general = ui.Panel("Configuración general")
         form = ui.FormGrid()
 
         self.cb_alerts_enabled = QCheckBox("Overlay de alertas habilitado")
         self.cb_alerts_enabled.setChecked(bool(cfg.get("enabled", True)))
         self.cb_alerts_enabled.toggled.connect(lambda v: (
-            save_alert_setting("enabled", v),
+            self._save_alert_setting("enabled", v),
             self.hub.deck_controller._notify_toggle_changed("alerts.enabled", v),
             self.hub.update_deck_grid_states()
         ))
@@ -462,7 +477,7 @@ class AlertsUI(QObject):
         sp_duration.setRange(2, 30)
         sp_duration.setSuffix(" s")
         sp_duration.setValue(int(cfg.get("duration", 5)))
-        sp_duration.valueChanged.connect(lambda v: save_alert_setting("duration", v))
+        sp_duration.valueChanged.connect(lambda v: self._save_alert_setting("duration", v))
         form.add_row("Duración en pantalla", sp_duration)
 
         sld_vol = QSlider(Qt.Horizontal)
@@ -471,33 +486,36 @@ class AlertsUI(QObject):
         lbl_vol_val = ui.label(f"{sld_vol.value()}%", "muted")
         lbl_vol_val.setFixedWidth(38)
         lbl_vol_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        sld_vol.valueChanged.connect(lambda v: (lbl_vol_val.setText(f"{v}%"), save_alert_setting("volume", v)))
+        sld_vol.valueChanged.connect(lambda v: (lbl_vol_val.setText(f"{v}%"), self._save_alert_setting("volume", v)))
         form.add_row("Volumen del sonido", ui.inline(sld_vol, lbl_vol_val, stretch_end=False))
 
         cb_sound = QCheckBox("Efectos de sonido habilitados")
         cb_sound.setChecked(bool(cfg.get("sound_enabled", True)))
-        cb_sound.toggled.connect(lambda v: save_alert_setting("sound_enabled", v))
+        cb_sound.toggled.connect(lambda v: self._save_alert_setting("sound_enabled", v))
         form.add_full(cb_sound)
 
         general.add(form)
         general.add(ui.note("Qué tipos se muestran, sus mínimos, sonidos e imágenes: pestaña Personalización."))
+        return general
 
-        # 3. Plataformas
+    def _dash_platforms_panel(self, cfg):
         plats = ui.Panel("Plataformas")
         plat_checks = []
         for pkey, pname in (("twitch", "Twitch"), ("tiktok", "TikTok"), ("kick", "Kick"), ("youtube", "YouTube")):
             cb = QCheckBox(pname)
             cb.setChecked(bool(cfg.get("platforms", {}).get(pkey, True)))
-            cb.toggled.connect(lambda v, k=pkey: save_plat_toggle(k, v))
+            cb.toggled.connect(lambda v, k=pkey: self._save_plat_toggle(k, v))
             plat_checks.append(cb)
         plats.add(ui.inline(*plat_checks, spacing=18))
+        return plats
 
-        # 4. Link para OBS
+    def _dash_obs_panel(self):
         obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("alerts"))
         obs.add(ui.note("Fuente de navegador en OBS (1920×1080)."))
+        return obs
 
-        # Columna derecha: probar alerta y actividad
+    def _dash_test_panel(self):
         test = ui.Panel("Probar alerta")
         test_form = ui.FormGrid()
         self.cmb_test_type = QComboBox()
@@ -532,17 +550,16 @@ class AlertsUI(QObject):
         test.add(test_form)
         test.add(ui.button_row(ui.button("Enviar alerta de prueba", "primary", on_click=self.trigger_test_alert),
                                align="right"))
+        return test
 
+    def _dash_activity_panel(self):
         self.list_alerts_log = ui.log_list()
         self.list_alerts_log.setMinimumHeight(220)
         activity = ui.Panel("Actividad", grow=True, actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_alerts_log.clear),
         ])
         activity.add(self.list_alerts_log, 1)
-
-        lay.addLayout(ui.columns([general, plats, obs], [test, activity]))
-        lay.addStretch(1)
-        return body
+        return activity
 
     def trigger_test_alert(self):
         event = sample_event(
