@@ -43,7 +43,15 @@ class AiCharAiMixin:
     def create_ai_page(self):
         cfg = self.cfg
         body, lay = ui.page_body()
+        brain = self._ai_brain_panel(cfg)
+        rules = self._ai_rules_panel(cfg)
+        chat = self._ai_chat_panel(cfg)
+        mic = self._ai_mic_panel(cfg)
 
+        lay.addLayout(ui.columns([brain, rules], [chat, mic], stretches=[1, 1]))
+        return body
+
+    def _ai_brain_panel(self, cfg):
         brain = ui.Panel("Inteligencia artificial")
         form = ui.FormGrid()
         self.seg_provider = ui.Segmented(aichar_llm.PROVIDERS, cfg.get("provider", "gemini"))
@@ -90,7 +98,9 @@ class AiCharAiMixin:
         self._usage_timer.timeout.connect(self._show_usage)
         self._usage_timer.start(5000)
         self._show_usage()
+        return brain
 
+    def _ai_rules_panel(self, cfg):
         rules = ui.Panel("Reglas para todos")
         form = ui.FormGrid()
         form.add_row("Tu nombre", self._line(cfg, "streamer_name", "vacío = el perfil de Kick"),
@@ -118,7 +128,9 @@ class AiCharAiMixin:
         rules.add(form)
         rules.add(ui.note("Se suman a la personalidad de cada personaje. También cuentan las palabras "
                           "prohibidas del Texto a voz."))
+        return rules
 
+    def _ai_chat_panel(self, cfg):
         chat = ui.Panel("Chat")
         c = cfg["chat"]
         form = ui.FormGrid()
@@ -145,8 +157,10 @@ class AiCharAiMixin:
         form.add_row("Bots", self._line(c, "ignore", "usuarios separados por coma", as_list=True))
         chat.add(form)
         chat.add(ui.note("Mods, VIPs y el streamer no tienen cooldown. El micrófono y lo que escribís en el "
-                         "Panel pasan antes que el chat."))
+                          "Panel pasan antes que el chat."))
+        return chat
 
+    def _ai_mic_panel(self, cfg):
         mic = ui.Panel("Micrófono")
         m = cfg["mic"]
         form = ui.FormGrid()
@@ -154,7 +168,7 @@ class AiCharAiMixin:
         self._fill_devices()
         self.cmb_device.currentIndexChanged.connect(self._set_device)
         form.add_row("Micrófono", ui.inline(self.cmb_device, ui.button("Actualizar", "ghost", "small",
-                                                                       on_click=self._fill_devices),
+                                                                        on_click=self._fill_devices),
                                             spacing=6, stretch_end=False))
         form.add_row("Reconocimiento", self._combo(WHISPER_MODELS, m.get("model", "small"), self._set_model))
         form.add_row("Idioma", self._combo(LANGUAGES, m.get("language", "es"),
@@ -171,9 +185,7 @@ class AiCharAiMixin:
         mic.add(ui.note("Se usa faster-whisper en tu compu (sin internet ni costo); es el mismo que los "
                         "subtítulos del Clipper. La primera vez baja el modelo."))
         self._sync_whisper()
-
-        lay.addLayout(ui.columns([brain, rules], [chat, mic], stretches=[1, 1]))
-        return body
+        return mic
 
     def _provider_form(self, provider, models, key_url):
         cfg = self.cfg
