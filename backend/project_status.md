@@ -284,14 +284,28 @@ Los links viejos con `localhost` siguen andando en OBS; la app usa `127.0.0.1` p
   las alertas con Gemini u OpenAI, en un overlay de OBS con globo y boca sincronizada con la voz. Acciones
   del Deck: on/off, pulsar para hablar y callar. Claves de la IA cifradas con DPAPI y fuera de la copia.
 
+- Auditoría v2 (22-23/10/2026): bus de Socket.IO con Host, Origin y token de sesión (`HUB_TOKEN`); config
+  escrita en forma atómica; Personajes IA en modo seguro (prompts como datos, palabras prohibidas propias,
+  moderación, tope por hora, sin dominios ni emojis en el globo, Live2D vendorizado y solo los archivos que
+  usa el modelo, micrófono abierto solo al grabar, errores de la IA en palabras); acciones de OBS fuera del
+  hilo de la interfaz; esquema de ajustes con reparación de tipos; copia de seguridad con lista blanca de
+  extensiones; política de datos (`POLITICA_DE_DATOS.md`); aviso de derechos en el Clipper; voces de
+  Streamlabs apagadas de entrada; asistente de primeros pasos; escala de texto, foco con teclado y nombres
+  accesibles; pantallas que se acomodan a 1080×680; archivos y funciones largas partidos; lock con hashes
+  (`--require-hashes`); CI también en Windows con Python 3.14 y pyright. Relay propio para la API oficial
+  de Kick (`relay/`, Cloudflare Workers) listo para desplegar.
+
 ## 🐛 Pendiente / ideas
+- Desplegar el relay de Kick (`relay/LEEME.md`) y cargar su dirección en `RELAY_URL` (`app/kick_relay_client.py`).
+- Publicar el fork de ChaosModRDR (GPL-3) y enlazarlo desde el README; firmar el instalador (certificado).
+- Proteger `master` en GitHub: PR obligatorio con los checks de CI.
 - Personajes IA: probar en Windows la voz a .wav con SAPI y un modelo Live2D real (solo se probó el
   overlay PNG en Chromium). Ideas: que dos personajes charlen entre ellos, voces de ElevenLabs o similares,
   y leerle al personaje el contexto del juego.
 - Escribir y moderar en Twitch y YouTube; importar o exportar una página del Deck.
 - Puntos: un ranking de puntos en el overlay de Votaciones y metas y apuestas con puntos en las predicciones.
 - Escribir y moderar: probar con una app real de Kick; sumar Twitch y YouTube (cada una pide su permiso).
-- Aviso de versión: publicar el JSON de la última versión en una dirección pública y cargar `UPDATE_URL`.
+- Aviso de versión (apagado por decisión): publicar el JSON de la última versión y cargar `UPDATE_URL`.
 - Clipper: probar la subida a YouTube con una cuenta real (hace falta el proyecto de Google Cloud),
   TikTok (exige auditoría para publicar en público), el volumen del audio como señal extra. La fuente
   "Mi stream" se probó con un OBS simulado: falta probarla con OBS real y el replay buffer encendido.
