@@ -116,6 +116,25 @@ def parse_openai(data: dict) -> str:
     return text
 
 
+def http_error_text(code: int, detail: str = "") -> str:
+    """El error HTTP de la IA en palabras del streamer, con el detalle original corto entre paréntesis."""
+    low = (detail or "").lower()
+    if code in (401, 403) or "api key" in low or "api_key" in low:
+        text = "la clave no sirve: revisala en IA y chat"
+    elif code == 404 or "model" in low and ("not found" in low or "does not exist" in low):
+        text = "ese modelo no existe o tu clave no lo puede usar: elegí otro en IA y chat"
+    elif code == 429:
+        text = "se acabó la cuota o hubo demasiados pedidos seguidos: esperá un rato o revisá tu plan"
+    elif code >= 500:
+        text = "el servicio de la IA está con problemas: probá en unos minutos"
+    else:
+        text = f"la IA rechazó el pedido (error {code})"
+    detail = " ".join(str(detail or "").split())
+    if detail:
+        text += f" ({code}: {detail[:120]}{'…' if len(detail) > 120 else ''})"
+    return text
+
+
 def _post(url: str, body: dict, headers: dict) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
                                  headers={"Content-Type": "application/json", **headers})
@@ -126,14 +145,14 @@ def _post(url: str, body: dict, headers: dict) -> dict:
         try:
             data = json.loads(e.read().decode("utf-8", "replace"))
         except (ValueError, OSError):
-            raise LlmError(f"error {e.code} del servidor de la IA") from None
+            raise LlmError(http_error_text(e.code)) from None
         if isinstance(data, list) and data:  # Gemini a veces devuelve [{"error": ...}]
             data = data[0]
         if isinstance(data, dict) and data.get("error"):
             err = data["error"]
             msg = err.get("message") if isinstance(err, dict) else str(err)
-            raise LlmError(f"{e.code}: {msg}") from None
-        raise LlmError(f"error {e.code} del servidor de la IA") from None
+            raise LlmError(http_error_text(e.code, msg)) from None
+        raise LlmError(http_error_text(e.code)) from None
     except urllib.error.URLError as e:
         raise LlmError(f"sin conexión con la IA ({e.reason})") from None
     except TimeoutError:

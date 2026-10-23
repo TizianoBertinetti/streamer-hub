@@ -147,7 +147,7 @@ class AiCharCharactersMixin:
 
         self.editor = [who, mind, voice, look]
         lay.addLayout(ui.columns([roster], [who], stretches=[2, 3]))
-        lay.addLayout(ui.columns([mind, voice], [look], stretches=[1, 1]))
+        lay.addLayout(ui.columns([mind, voice], [look], stretches=[2, 3]))   # mismo reparto que la fila de arriba
         self._fill_voices()
         self._fill_chars()
         return body

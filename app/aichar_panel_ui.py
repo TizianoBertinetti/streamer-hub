@@ -47,8 +47,10 @@ class AiCharPanelMixin:
         self.cb_enabled = QCheckBox("Contestar al chat, al micrófono y a las alertas")
         self.cb_enabled.setChecked(self.engine.enabled)
         self.cb_enabled.toggled.connect(self._set_enabled)
-        live.add(ui.button_row(self.cb_enabled, ui.button("Callar", "primary", on_click=self.engine.stop),
-                               align="left"))
+        # «Callar» es de pánico: rojo, y habilitado solo mientras alguien piensa, habla o espera en la cola
+        self.btn_stop = ui.button("Callar", "danger", on_click=self.engine.stop,
+                                  tooltip="Corta al personaje que está hablando")
+        live.add(ui.button_row(self.cb_enabled, self.btn_stop, align="left"))
 
         talk = ui.Panel("Hablale")
         form = ui.FormGrid()
@@ -171,12 +173,19 @@ class AiCharPanelMixin:
             if phase and self.engine.current:
                 text = f"{self.engine.current['name']}: {text.lower()}"
             ui.set_status_text(self.lbl_phase, state, text)
+            self._sync_stop()
 
     def _on_queue(self, items):
         if hasattr(self, "list_queue"):
             self.list_queue.clear()
             for item in items or ["La cola está vacía."]:
                 self.list_queue.addItem(item)
+            self._queued = bool(items)
+            self._sync_stop()
+
+    def _sync_stop(self):
+        if hasattr(self, "btn_stop"):
+            self.btn_stop.setEnabled(bool(self.engine.phase) or getattr(self, "_queued", False))
 
     # --- micrófono ---
     def _set_mic_mode(self, mode):
@@ -209,9 +218,12 @@ class AiCharPanelMixin:
             self.mic.push_stop()
 
     def _on_mic_state(self, state):
+        st, text = MIC_STATES.get(state, MIC_STATES["off"])
+        if getattr(self.hub, "mic_badge", None) is not None:
+            self.hub.set_status("aichar_mic", st, text)
+            self.hub.mic_badge.setVisible(state != "off")
         if not hasattr(self, "lbl_mic"):
             return
-        st, text = MIC_STATES.get(state, MIC_STATES["off"])
         if state == "ready" and self.mic.mode == "push":
             text = "Listo: tocá Hablar"
         ui.set_status_text(self.lbl_mic, st, text)
