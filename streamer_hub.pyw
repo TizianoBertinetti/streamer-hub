@@ -143,6 +143,24 @@ class StreamerHub(QMainWindow):
         # --- Lógica MultiChat ---
         self.server = ServerManager(self)
 
+        self._init_registries()
+        self._create_tool_uis()
+        self._connect_server_signals()
+        self._init_settings_saver()
+        self._create_chat_engines()
+        self._create_game_engines()
+        self._create_overlay_engines()
+        self._create_ai_characters()
+        self._create_clipper()
+        self._create_deck_and_obs()
+
+        self.build_ui()
+        self.clipper.restore(self.obs_controller)
+        self.aichar_ui.restart_mic()
+        self._start_services()
+
+    def _init_registries(self):
+        """Lo que las pantallas registran en la ventana (links, badges, páginas, índice)."""
         self.obs_link_fields = {}  # herramienta -> [CopyField] con su link para OBS
         self.status_badges = {}    # clave -> [StatusBadge] (servidor, plataformas, OBS, herramientas)
         self.problem_labels = []   # dónde se muestra por qué no conecta una plataforma
@@ -152,7 +170,8 @@ class StreamerHub(QMainWindow):
         self.nav_items = {}        # clave -> NavItem
         self.theme_selectors = []
 
-        # Interfaz de cada herramienta (__init__ conecta señales a sus métodos)
+    def _create_tool_uis(self):
+        """Interfaz de cada herramienta (__init__ conecta señales a sus métodos)."""
         self.multichat_ui = MultiChatUI(self)
         self.videoshare_ui = VideoShareUI(self)
         self.songs_ui = SongsUI(self)
@@ -163,7 +182,8 @@ class StreamerHub(QMainWindow):
         self.deck_ui = DeckUI(self)
         self.alerts_ui = AlertsUI(self)
 
-        # Conectar señales del servidor y de Socket.IO
+    def _connect_server_signals(self):
+        """Señales del servidor Node y de Socket.IO."""
         self.server.log_line.connect(self.multichat_ui.append_server_log)
         self.server.log_line.connect(hub_log.write)
         self.server.state_changed.connect(self.on_server_state)
@@ -171,13 +191,16 @@ class StreamerHub(QMainWindow):
         sio_signals.status_updated.connect(self.multichat_ui.update_multichat_status)
         self.deck_log_requested.connect(self.deck_ui._append_deck_log_now)
 
-        # --- Ajustes de la app, VideoShare y TTS ---
+    def _init_settings_saver(self):
+        """Los ajustes se guardan medio segundo después del último cambio."""
         self._state_emit = {}
         self._settings_save_timer = QTimer(self)
         self._settings_save_timer.setSingleShot(True)
         self._settings_save_timer.setInterval(500)
         self._settings_save_timer.timeout.connect(lambda: save_settings(self.settings))
 
+    def _create_chat_engines(self):
+        """VideoShare, pedidos de canciones y Texto a voz."""
         self.videoshare = VideoShareManager(self.settings["videoshare"], sio, self)
         sio_signals.chat_received.connect(self.videoshare.handle_chat)
         sio_signals.video_ended.connect(self.videoshare.on_video_ended)
@@ -191,7 +214,8 @@ class StreamerHub(QMainWindow):
         sio_signals.chat_received.connect(self.tts_engine.handle_chat)
         sio_signals.alert_received.connect(self.tts_engine.handle_alert)
 
-        # --- El chat juega: Chaos Mod (GTA SA y RDR2) y Kick Plays ---
+    def _create_game_engines(self):
+        """El chat juega: Chaos Mod (GTA SA y RDR2) y Kick Plays."""
         self.chaos = ChaosEngine(self.settings["games"]["chaos"], self)
         self.kickplays = KickPlaysEngine(self.settings["games"]["kickplays"], parent=self)
         sio_signals.chat_received.connect(self.chaos.handle_chat)
@@ -200,6 +224,8 @@ class StreamerHub(QMainWindow):
         self.chaos.effect_fired.connect(lambda ev: self.emit_socket("chaos_effect", ev))
         sio_signals.chat_received.connect(self.kickplays.handle_chat)
 
+    def _create_overlay_engines(self):
+        """Emotes, Ahora suena, Casino, Votaciones y metas, Puntos, Sorteos y Extensible."""
         # --- Emotes (7TV, combos y lluvia) y Ahora suena ---
         self.preview_views = []    # (vista, herramienta): se recargan al reconectar el servidor
         self.emote_library = EmoteLibrary(self.settings["emotes"], self)
@@ -253,7 +279,8 @@ class StreamerHub(QMainWindow):
             lambda ok: ok and self.emit_socket("subathon_state", self.subathon.overlay_state()))
         self.subathon.start_timer()
 
-        # --- Personajes IA: leen el chat o te escuchan y contestan con voz en OBS ---
+    def _create_ai_characters(self):
+        """Personajes IA: leen el chat o te escuchan y contestan con voz en OBS."""
         self.aichar = AiCharEngine(self.settings["aichar"], self.tts_engine, self.emit_socket, self,
                                    streamer=lambda: self.settings.get("kick_profile", ""))
         sio_signals.chat_received.connect(self.aichar.handle_chat)
@@ -263,7 +290,8 @@ class StreamerHub(QMainWindow):
         self.aichar.speaking.connect(self.aichar_mic.set_muted)
         self.aichar.start_timer()
 
-        # --- Clipper: clips de los mejores momentos (canales de Kick y tu stream) ---
+    def _create_clipper(self):
+        """Clipper: clips de los mejores momentos (canales de Kick y tu stream)."""
         self.clip_library = ClipLibrary(self.settings["clipper"].get("folder"))
         self.clipper = ClipperEngine(self.settings["clipper"], self.clip_library, self,
                                      save=self.schedule_settings_save)
@@ -272,8 +300,8 @@ class StreamerHub(QMainWindow):
         self.chaos.effect_fired.connect(self.clipper.handle_chaos_effect)
         self.clipper.start_timer()
 
-        # --- Control Deck & OBS ---
-
+    def _create_deck_and_obs(self):
+        """Control Deck, hotkeys globales y la conexión con OBS."""
         self.obs_controller = OBSController(
             host=self.settings.get("obs_host", "localhost"),
             port=int(self.settings.get("obs_port", 4455)),
@@ -310,10 +338,8 @@ class StreamerHub(QMainWindow):
         self.obs_worker.signals.connection_changed.connect(self.deck_ui.on_obs_connection_changed)
         self.obs_worker.signals.data_refreshed.connect(self.deck_ui.on_obs_data_refreshed)
 
-        self.build_ui()
-        self.clipper.restore(self.obs_controller)
-        self.aichar_ui.restart_mic()
-
+    def _start_services(self):
+        """Hotkeys, OBS, servidor, avisos de versión y primeros pasos: lo que arranca al abrir."""
         # Registrar hotkeys iniciales
         hk_warnings = self.deck_controller.reload_hotkeys()
         if hk_warnings:
@@ -323,23 +349,7 @@ class StreamerHub(QMainWindow):
         # Iniciar conexión con OBS en hilo
         self.obs_worker.start()
 
-        self.videoshare.queue_changed.connect(self.videoshare_ui.on_vs_queue_changed)
-        self.videoshare.now_playing.connect(self.videoshare_ui.on_vs_now_playing)
-        self.videoshare.log.connect(self.videoshare_ui.append_vs_log)
-        self.videoshare.paused_changed.connect(self.videoshare_ui.on_vs_paused)
-        self.songs.queue_changed.connect(self.songs_ui.on_queue_changed)
-        self.songs.now_playing.connect(self.songs_ui.on_now_playing)
-        self.songs.log.connect(self.songs_ui.append_log)
-        self.songs.paused_changed.connect(self.songs_ui.on_paused)
-
-        self.tts_engine.voices_changed.connect(self.tts_ui.on_tts_voices_changed)
-        self.tts_engine.outputs_changed.connect(self.tts_ui.on_tts_outputs_changed)
-        self.tts_engine.queue_changed.connect(self.tts_ui.on_tts_queue_changed)
-        self.tts_engine.now_playing.connect(self.tts_ui.on_tts_now_playing)
-        self.tts_engine.log.connect(self.tts_ui.append_tts_log)
-        self.tts_engine.settings_updated.connect(self.schedule_settings_save)
-        self.tts_engine.start()
-        sio_signals.alert_received.connect(self.alerts_ui.append_alert_log)
+        self._connect_engines_to_screens()
 
         self.emote_library.refresh()
         if self.nowplaying.enabled:
@@ -357,6 +367,26 @@ class StreamerHub(QMainWindow):
         self.update_check.found.connect(self.on_update_found)
         self.update_check.start()
         QTimer.singleShot(700, self.maybe_welcome)
+
+    def _connect_engines_to_screens(self):
+        """Lo que muestran las pantallas de VideoShare, Canciones, TTS y Alertas."""
+        self.videoshare.queue_changed.connect(self.videoshare_ui.on_vs_queue_changed)
+        self.videoshare.now_playing.connect(self.videoshare_ui.on_vs_now_playing)
+        self.videoshare.log.connect(self.videoshare_ui.append_vs_log)
+        self.videoshare.paused_changed.connect(self.videoshare_ui.on_vs_paused)
+        self.songs.queue_changed.connect(self.songs_ui.on_queue_changed)
+        self.songs.now_playing.connect(self.songs_ui.on_now_playing)
+        self.songs.log.connect(self.songs_ui.append_log)
+        self.songs.paused_changed.connect(self.songs_ui.on_paused)
+
+        self.tts_engine.voices_changed.connect(self.tts_ui.on_tts_voices_changed)
+        self.tts_engine.outputs_changed.connect(self.tts_ui.on_tts_outputs_changed)
+        self.tts_engine.queue_changed.connect(self.tts_ui.on_tts_queue_changed)
+        self.tts_engine.now_playing.connect(self.tts_ui.on_tts_now_playing)
+        self.tts_engine.log.connect(self.tts_ui.append_tts_log)
+        self.tts_engine.settings_updated.connect(self.schedule_settings_save)
+        self.tts_engine.start()
+        sio_signals.alert_received.connect(self.alerts_ui.append_alert_log)
 
     # --- BANDEJA ---
     def sync_tray(self):
