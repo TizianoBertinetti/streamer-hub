@@ -62,3 +62,7 @@ Thumbs.db
 .agents/
 backups/
 backend/public_aichar/vendor/live2dcubismcore.min.js
+
+# Usuarios y puertos de cada uno: lo crea la app (o el instalador desde config.default.json)
+backend/config.json
+backend/config.json.tmp

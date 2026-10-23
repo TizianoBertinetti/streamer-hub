@@ -36,8 +36,14 @@ def read_config():
         return {}
 
 def write_config(data):
-    with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+    """Escribe config.json de una vez (a un temporal y después lo reemplaza): nunca queda a medias.
+
+    Con el servidor andando, el que escribe config.json es Node: la app le manda los cambios por la API
+    (push_config / push_filters) en vez de escribir el archivo (A-3). Esto se usa con el servidor parado."""
+    tmp = CONFIG_PATH + ".tmp"
+    with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, CONFIG_PATH)
 
 # --- PUERTOS POR HERRAMIENTA ---
 # backend/tools.json lista las herramientas con fuente de navegador (lo leen la app y
@@ -192,6 +198,8 @@ class ServerManager(QObject):
         self._stopping = False
         self._restart_pending = False
         self._socket_thread = None
+        self._pending_config = None   # config que se mandó a Node; si no llega, se guarda acá
+        self._config_after_stop = None
         self.net = QNetworkAccessManager(self)
 
         self.process = QProcess(self)
@@ -230,6 +238,31 @@ class ServerManager(QObject):
             self.process.waitForFinished(2000)
         self._remove_pid_file()
 
+    def save_config(self, data):
+        """Guarda la config de las plataformas: con el servidor andando la manda a Node (que la guarda y
+        reconecta sin reiniciar); si no, la escribe y arranca el servidor."""
+        if self.state == "running":
+            self.push_config(data)
+        else:
+            write_config(data)
+            self.restart()
+
+    def save_filters(self, data, filters):
+        """Filtros del chat: con el servidor andando los guarda Node; si no, se escriben acá."""
+        if self.state == "running":
+            self.push_filters(filters)
+        else:
+            write_config(data)
+
+    def restart_with_config(self, data):
+        """Para cambios que Node no acepta por la API (los puertos): se escribe con el servidor parado."""
+        if self.is_running():
+            self._config_after_stop = data
+            self.restart()
+        else:
+            write_config(data)
+            self.start()
+
     def restart(self):
         if self.is_running():
             self._stopping = True
@@ -258,6 +291,7 @@ class ServerManager(QObject):
         req = QNetworkRequest(QUrl(tool_url("multichat", "/api/config")))
         req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
         req.setRawHeader(b"X-Hub-Token", SESSION_TOKEN.encode())
+        self._pending_config = data
         reply = self.net.post(req, json.dumps(data).encode('utf-8'))
         reply.finished.connect(lambda: self._on_config_pushed(reply))
 
@@ -274,7 +308,8 @@ class ServerManager(QObject):
             self.log_line.emit("[Hub] Configuración enviada. Reconectando plataformas...")
         else:
             self.log_line.emit(f"[Hub] No se pudo enviar la config ({reply.errorString()}). Reiniciando servidor...")
-            self.restart()
+            # Que no se pierda: se escribe con el servidor parado y arranca con ella
+            self.restart_with_config(self._pending_config) if self._pending_config else self.restart()
         reply.deleteLater()
 
     def _read_output(self):
@@ -295,6 +330,9 @@ class ServerManager(QObject):
 
     def _on_finished(self, exit_code, exit_status):
         self._remove_pid_file()
+        if self._config_after_stop is not None:
+            write_config(self._config_after_stop)   # Node ya no corre: no hay quién la pise
+            self._config_after_stop = None
         if self._restart_pending:
             self._restart_pending = False
             self.log_line.emit("[Hub] Reiniciando servidor...")

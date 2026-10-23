@@ -277,6 +277,14 @@ for (const toolApp of Object.values(toolApps)) {
     toolApp.get('/api/emotes', (req, res) => res.json(getEmoteMap()));
 }
 
+// Con el servidor andando, el único que escribe config.json es Node (la app le manda los cambios por la
+// API). De una vez, a un temporal que después reemplaza al archivo: nunca queda a medias (A-3).
+function writeConfig() {
+    const tmp = configPath + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(config, null, 2));
+    fs.renameSync(tmp, configPath);
+}
+
 // Rutas de la API
 app.get('/api/config', (req, res) => res.json(config));
 app.get('/api/status', (req, res) => res.json(platformStatus));
@@ -285,7 +293,7 @@ app.post('/api/config', (req, res) => {
     const update = sanitizeConfigUpdate(req.body);
     if (!update.ok) return res.status(400).json({ success: false, error: update.error });
     config = { ...config, ...update.value };
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    writeConfig();
     res.json({ success: true });
     
     emitStatus(); // Notificar a los clientes del cambio de tema
@@ -304,7 +312,7 @@ app.post('/api/chat-filters', (req, res) => {
         hiddenWords: String(f.hiddenWords || '').slice(0, 2000),
     };
     config.chatHistoryMinutes = Math.max(0, Math.min(720, Number(body.chatHistoryMinutes) || 0));
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    writeConfig();
     io.emit('config_changed');
     res.json({ success: true });
 });
