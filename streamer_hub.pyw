@@ -133,6 +133,7 @@ class StreamerHub(QMainWindow):
         super().__init__()
         self.settings = load_settings()
         self.is_dark_mode = bool(self.settings.get("dark_mode", False))
+        theme.text_scale = min(1.5, max(0.8, float(self.settings.get("text_scale", 1.0) or 1.0)))
         theme.apply("dark" if self.is_dark_mode else "light")
 
         self.setWindowTitle("Streamer Hub")
@@ -447,7 +448,7 @@ class StreamerHub(QMainWindow):
         if hasattr(self, 'native_hotkey_filter'):
             try:
                 QApplication.instance().removeNativeEventFilter(self.native_hotkey_filter)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - al cerrar la app: si ya no estaba, no importa
                 pass
         if hasattr(self, 'obs_worker'):
             self.obs_worker.disconnect_now()
@@ -464,7 +465,7 @@ class StreamerHub(QMainWindow):
         self.server.stop()
         try:
             sio.shutdown()  # corta también los reintentos de conexión pendientes
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - al cerrar la app: si ya estaba cerrado, no importa
             pass
         event.accept()
 
@@ -563,8 +564,8 @@ class StreamerHub(QMainWindow):
         if sio.connected:
             try:
                 sio.emit(event, data)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - socket que se cayó justo: se anota y sigue
+                hub_log.write(f"[Hub] No se pudo mandar '{event}' al servidor: {type(e).__name__}: {e}")
 
     STATE_EMIT_MS = 200   # como mucho 5 envíos por segundo de cada estado de overlay
 

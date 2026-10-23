@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, QObject, QUrl
 from PySide6.QtWidgets import QCheckBox, QMainWindow, QSpinBox, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit
 
 import hub_log
-from hub_server import platform_icon, read_config, PLATFORMS, write_config, sio, obs_url
+from hub_server import platform_icon, read_config, PLATFORMS, sio, obs_url
 import ui_kit as ui
 
 
@@ -42,10 +42,8 @@ class MultiChatUI(QObject):
                                "hiddenUsers": self.inp_hide_users.text().strip(),
                                "hiddenWords": self.inp_hide_words.text().strip()}
         data["chatHistoryMinutes"] = self.sp_history.value()
-        write_config(data)
-        if self.hub.server.state == "running":
-            self.hub.server.push_filters({"chatFilters": data["chatFilters"],
-                                          "chatHistoryMinutes": data["chatHistoryMinutes"]})
+        self.hub.server.save_filters(data, {"chatFilters": data["chatFilters"],
+                                            "chatHistoryMinutes": data["chatHistoryMinutes"]})
         ui.set_status_text(self.lbl_filters, "ok", "○ Filtros guardados: ya se aplican en el chat.")
 
     def use_kick_username(self, username):
@@ -65,13 +63,8 @@ class MultiChatUI(QObject):
         data["youtubeId"] = self.mc_inputs['youtube'].text().strip()
         data["mentionKeyword"] = self.mc_mention.text().strip()
 
-        write_config(data)
-
-        # Con el servidor andando no hace falta reiniciarlo: /api/config reconecta las plataformas
-        if self.hub.server.state == "running":
-            self.hub.server.push_config(data)
-        else:
-            self.hub.server.restart()
+        # Con el servidor andando no hace falta reiniciarlo: /api/config guarda y reconecta las plataformas
+        self.hub.server.save_config(data)
 
     def append_server_log(self, line):
         if hasattr(self, 'server_console'):

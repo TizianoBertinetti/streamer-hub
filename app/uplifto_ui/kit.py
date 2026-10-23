@@ -148,6 +148,7 @@ def button(text: str, variant: str | None = None, size: str | None = None, on_cl
         btn.setProperty("buttonSize", size)
     if tooltip:
         btn.setToolTip(tooltip)
+        btn.setAccessibleDescription(tooltip)   # el lector de pantalla también la lee
     if checkable:
         btn.setCheckable(True)
     if on_click is not None:
@@ -551,6 +552,7 @@ class Panel(QFrame):
         mark.setObjectName("panelMark")
         mark.setFixedSize(6, 6)
         self._header_layout.addWidget(mark, 0, Qt.AlignVCenter)
+        self.setAccessibleName(title)
         self.title_label = QLabel(title.upper())
         self.title_label.setObjectName("panelTitle")
         self.title_label.setFont(theme.font("ui", 11, QFont.Bold, letter_spacing=0.9))
@@ -616,6 +618,11 @@ class FormGrid(QGridLayout):
             self.addLayout(field, self._row, 1)
         else:
             self.addWidget(field, self._row, 1)
+            # La etiqueta nombra al campo para el lector de pantalla
+            if isinstance(lbl, QLabel):
+                lbl.setBuddy(field)
+                if not field.accessibleName():
+                    field.setAccessibleName(lbl.text())
         self._row += 1
         if hint:
             self.addWidget(label(hint, "note", wrap=True), self._row, 1)
@@ -916,6 +923,10 @@ class ToolCard(QFrame):
         self.setObjectName("toolCard")
         self.setAttribute(Qt.WA_Hover, True)
         self.setCursor(Qt.PointingHandCursor)
+        # Con teclado también: Tab llega a la tarjeta y Enter o Espacio la abren (antes solo el mouse)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(description)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 13, 16, 14)
@@ -947,6 +958,12 @@ class ToolCard(QFrame):
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
             self.clicked.emit()
         super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit()
+            return
+        super().keyPressEvent(event)
 
 
 # ---------------------------------------------------------------------------

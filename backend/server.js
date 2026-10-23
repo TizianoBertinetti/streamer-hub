@@ -92,7 +92,7 @@ if (!process.env.HUB_TOKEN) {
 }
 
 // Lo único que pueden mandar los overlays de OBS (no tienen el token)
-const OVERLAY_EVENTS = new Set(['videoshare_ended', 'aichar_done']);
+const OVERLAY_EVENTS = new Set(['videoshare_ended', 'aichar_done', 'aichar_claim']);
 
 const toolApps = {};
 for (const [toolId, tool] of Object.entries(TOOLS)) {
@@ -271,6 +271,14 @@ for (const toolApp of Object.values(toolApps)) {
     toolApp.get('/api/emotes', (req, res) => res.json(getEmoteMap()));
 }
 
+// Con el servidor andando, el único que escribe config.json es Node (la app le manda los cambios por la
+// API). De una vez, a un temporal que después reemplaza al archivo: nunca queda a medias (A-3).
+function writeConfig() {
+    const tmp = configPath + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(config, null, 2));
+    fs.renameSync(tmp, configPath);
+}
+
 // Rutas de la API
 app.get('/api/config', (req, res) => res.json(config));
 app.get('/api/status', (req, res) => res.json(platformStatus));
@@ -279,7 +287,7 @@ app.post('/api/config', (req, res) => {
     const update = sanitizeConfigUpdate(req.body);
     if (!update.ok) return res.status(400).json({ success: false, error: update.error });
     config = { ...config, ...update.value };
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    writeConfig();
     res.json({ success: true });
     
     emitStatus(); // Notificar a los clientes del cambio de tema
@@ -298,7 +306,7 @@ app.post('/api/chat-filters', (req, res) => {
         hiddenWords: String(f.hiddenWords || '').slice(0, 2000),
     };
     config.chatHistoryMinutes = Math.max(0, Math.min(720, Number(body.chatHistoryMinutes) || 0));
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    writeConfig();
     io.emit('config_changed');
     res.json({ success: true });
 });
@@ -970,6 +978,8 @@ function onSocketConnection(socket) {
     });
     on('aichar_stop', () => io.emit('aichar_stop'));
     on('aichar_done', (data) => io.emit('aichar_done', { id: Math.floor(Number(data && data.id) || 0) }));
+    // Un overlay de un solo personaje avisa que lo muestra él (ver public_aichar/aichar.js)
+    on('aichar_claim', (data) => io.emit('aichar_claim', { char: clip(data && data.char, 40) }));
 
     // Ahora suena: la app manda el tema y si se muestra; se guarda para los que entran después
     on('nowplaying_state', (data) => {

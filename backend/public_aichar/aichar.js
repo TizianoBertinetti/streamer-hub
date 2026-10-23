@@ -28,14 +28,24 @@ let audioCtx = null;
 let speech = null;     // lo que está hablando: {id, actor, source, analyser, buf, until, text}
 let level = 0;         // volumen suavizado (0..1)
 let live2dReady = null;
+let lastState = null;
+
+// Un personaje con su propia fuente (?char=) avisa que es suyo: el overlay general no lo muestra ni lo
+// hace hablar, así no habla dos veces si en OBS están los dos links (N-15). La vista previa no cambia.
+const claimed = {};        // id -> último aviso
+const CLAIM_MS = 12000;
+function ownedElsewhere(id) {
+    return !onlyChar && !isPreview && Date.now() - (claimed[id] || 0) < CLAIM_MS;
+}
 
 // ---------------------------------------------------------------------------
 // Personajes
 // ---------------------------------------------------------------------------
 function render(state) {
+    lastState = state;
     document.body.classList.toggle('no-subs', state.subtitles === false);
     document.body.classList.toggle('only-talking', state.only_talking !== false);
-    const list = (state.characters || []).filter(c => !onlyChar || c.id === onlyChar);
+    const list = (state.characters || []).filter(c => (!onlyChar || c.id === onlyChar) && !ownedElsewhere(c.id));
     const keep = new Set(list.map(c => c.id));
     for (const id of Object.keys(actors)) {
         if (!keep.has(id)) removeActor(id);
@@ -342,7 +352,21 @@ socket.on('aichar_think', (data) => {
     const actor = actors[data && data.char];
     if (actor && (!speech || speech.actor !== actor)) showBubble(actor, '', true);
 });
-socket.on('aichar_say', (data) => { if (data) say(data); });
+socket.on('aichar_say', (data) => { if (data && !ownedElsewhere(data.char)) say(data); });
+socket.on('aichar_claim', (data) => {
+    const id = data && data.char;
+    if (!id || onlyChar) return;
+    const was = ownedElsewhere(id);
+    claimed[id] = Date.now();
+    if (!was && lastState) render(lastState);
+});
+if (onlyChar && !isPreview) {
+    const claim = () => socket.emit('aichar_claim', { char: onlyChar });
+    socket.on('connect', claim);
+    setInterval(claim, 4000);
+}
+// Si la fuente propia se cerró, el personaje vuelve al overlay general
+setInterval(() => { if (lastState && !onlyChar) render(lastState); }, 5000);
 socket.on('aichar_stop', () => {
     stopSpeech(false);
     Object.values(actors).forEach(a => hideBubble(a, 0));

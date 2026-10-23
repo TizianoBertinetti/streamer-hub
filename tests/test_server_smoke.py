@@ -262,3 +262,21 @@ def test_two_tools_on_the_same_port_stop_the_server(tmp_path):
         proc.kill()
     assert proc.returncode == 1
     assert "tienen el mismo puerto" in out
+
+
+def test_single_character_overlay_can_claim_its_character(server):
+    # N-15: el overlay de un personaje (sin token) avisa que lo muestra él; el general lo escucha
+    port = server["ports"]["aichar"]
+    general, single, got = socketio.Client(reconnection=False), socketio.Client(reconnection=False), []
+    general.on("aichar_claim", lambda data: got.append(data))
+    try:
+        general.connect(f"http://127.0.0.1:{port}", wait_timeout=10)
+        single.connect(f"http://127.0.0.1:{port}", wait_timeout=10)
+        single.emit("aichar_claim", {"char": "pato"})
+        deadline = time.time() + 5
+        while time.time() < deadline and not got:
+            time.sleep(0.05)
+        assert got and got[0]["char"] == "pato"
+    finally:
+        general.disconnect()
+        single.disconnect()
