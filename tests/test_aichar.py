@@ -698,3 +698,13 @@ def test_openai_reply_goes_through_moderation(monkeypatch):
 def test_openai_reasoning_models_have_a_token_cap():
     _, body = aichar_llm.build_openai("s", [], "gpt-5-mini", 0.7)
     assert body["max_completion_tokens"] == aichar_llm.REASONING_MAX_TOKENS
+
+
+def test_http_errors_are_explained_in_plain_words():
+    assert aichar_llm.http_error_text(400, "API key not valid. Please pass a valid API key.").startswith("la clave no sirve")
+    assert aichar_llm.http_error_text(403).startswith("la clave no sirve")
+    assert aichar_llm.http_error_text(404, "models/gemini-9 is not found").startswith("ese modelo no existe")
+    assert "cuota" in aichar_llm.http_error_text(429, "Resource has been exhausted")
+    assert "problemas" in aichar_llm.http_error_text(503)
+    long = aichar_llm.http_error_text(400, "x" * 500)
+    assert "(400: " in long and long.endswith("…)") and len(long) < 200

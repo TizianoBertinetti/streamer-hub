@@ -230,6 +230,19 @@ function hideBubble(actor, delay = 0) {
 // ---------------------------------------------------------------------------
 // Voz
 // ---------------------------------------------------------------------------
+// Si la voz no se puede reproducir, se avisa en pantalla un rato (además de la consola)
+function showAudioError(actor) {
+    let tag = actor.body.querySelector('.error-tag.audio');
+    if (!tag) {
+        tag = document.createElement('div');
+        tag.className = 'error-tag audio';
+        tag.textContent = 'No se pudo reproducir la voz';
+        actor.body.appendChild(tag);
+    }
+    clearTimeout(actor.audioErrorTimer);
+    actor.audioErrorTimer = setTimeout(() => tag.remove(), 8000);
+}
+
 async function say(data) {
     const actor = actors[data.char];
     if (!actor) return;  // este overlay no muestra a ese personaje
@@ -250,6 +263,7 @@ async function say(data) {
             audioCtx = audioCtx || new AudioContext();
             if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
             const res = await fetch(data.audio);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const buf = await audioCtx.decodeAudioData(await res.arrayBuffer());
             if (speech !== s) return;  // lo cortaron mientras cargaba
             const source = audioCtx.createBufferSource();
@@ -275,6 +289,7 @@ async function say(data) {
             return;
         } catch (e) {
             console.error('[Personajes IA] audio:', e);
+            showAudioError(actor);
         }
     }
     // Sin audio: solo el texto, con la boca moviéndose sola

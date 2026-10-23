@@ -1056,6 +1056,10 @@ class StreamerHub(QMainWindow):
         for key, text in [("server", "Servidor"), ("kick", "Kick"), ("tiktok", "TikTok"),
                           ("twitch", "Twitch"), ("youtube", "YouTube"), ("obs", "OBS")]:
             hl.addWidget(self.status_badge(key, plain=True, label=text))
+        # El micrófono de Personajes IA se ve desde cualquier pantalla mientras está abierto
+        self.mic_badge = self.status_badge("aichar_mic", plain=True, label="Micrófono IA")
+        self.mic_badge.hide()
+        hl.addWidget(self.mic_badge)
         bar.addWidget(holder)
         self.lbl_ports_summary = QLabel(self.ports_summary())
         self.lbl_ports_summary.setContentsMargins(0, 0, 14, 0)
