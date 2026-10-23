@@ -1,0 +1,5 @@
+[tool.pyright]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
+include = ["app", "streamer_hub.pyw"]
+extraPaths = ["app"]

@@ -15,12 +15,8 @@ const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 
-// Detectar si estamos corriendo como un ejecutable compilado (pkg) o con node normal
-const isCompiled = process.pkg;
-const baseDir = isCompiled ? path.dirname(process.execPath) : __dirname;
-
 // Leer configuracin
-const configPath = path.join(baseDir, 'config.json');
+const configPath = path.join(__dirname, 'config.json');
 let config;
 try {
   config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -28,9 +24,7 @@ try {
   config = { kickUsername: '', tiktokUsername: '', twitchUsername: '', youtubeId: '', mentionKeyword: '' };
 }
 // Las menciones se configuran en la app (vacío = los nombres de las cuentas).
-// sevenTvSetId quedó sin uso: los emotes de 7TV los carga la app (sección Emotes).
 if (!config.mentionKeyword) config.mentionKeyword = '';
-delete config.sevenTvSetId;
 
 // Herramientas con fuente de navegador: cada una tiene su propio puerto (ver tools.json).
 // Los puertos elegidos por el usuario van en config.ports; si falta uno se usa defaultPort.
@@ -195,7 +189,7 @@ function scheduleRetry(platform, reason) {
 }
 
 // Cargar ajustes de alertas desde hub_settings.json (app desktop)
-const hubSettingsPath = path.join(baseDir, '..', 'hub_settings.json');
+const hubSettingsPath = path.join(__dirname, '..', 'hub_settings.json');
 function getAlertsConfig() {
     try {
         if (fs.existsSync(hubSettingsPath)) {
@@ -237,7 +231,7 @@ function getAlertsConfig() {
 }
 
 // Emotes de 7TV: los carga la app de escritorio (emotes.py) en emotes_cache.json
-const emotesCachePath = path.join(baseDir, '..', 'emotes_cache.json');
+const emotesCachePath = path.join(__dirname, '..', 'emotes_cache.json');
 let emotesCache = { mtime: 0, map: {} };
 function getEmoteMap() {
     try {

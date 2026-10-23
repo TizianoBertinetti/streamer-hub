@@ -124,7 +124,7 @@ flowchart LR
 | `backend/server.js` | Servidor Node: chats, API y fuentes de OBS. |
 | `backend/kick_events.js` · `backend/origin.js` · `backend/config_schema.js` | Eventos de Kick → alertas, control de origen y validación de la config. |
 | `backend/public_*/` | Páginas de cada fuente de navegador. |
-| `tools/empaquetar.py` · `tools/armar_instalador.py` · `installer/` | Paquete .zip por lista blanca (sin ajustes ni cuentas) e instalador de Windows con Inno Setup. |
+| `tools/empaquetar.py` · `tools/armar_instalador.py` · `tools/backend/` · `installer/` | Paquete .zip por lista blanca (sin ajustes ni cuentas), instalador de Windows con Inno Setup y utilidades de desarrollo. |
 
 </details>
 
