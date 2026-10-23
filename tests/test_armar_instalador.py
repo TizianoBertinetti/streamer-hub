@@ -33,5 +33,6 @@ def test_iss_does_not_bundle_python_or_node_and_uses_the_venv():
     assert "runtime" not in iss
     assert '{app}\\.venv\\Scripts\\pythonw.exe' in iss
     assert "requirements-lock.txt" in iss
+    assert "--require-hashes" in iss
     assert "InfoBeforeFile=antes_de_instalar.txt" in iss
     assert os.path.exists(os.path.join(ROOT, "installer", "antes_de_instalar.txt"))
