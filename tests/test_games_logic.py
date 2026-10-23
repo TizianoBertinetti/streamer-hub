@@ -467,8 +467,9 @@ def test_kickplays_last_by_user_pruning():
     assert "kick:user200" in engine._last_by_user
     assert "kick:user1199" in engine._last_by_user
 
-    # 3. Al ejecutar comandos en vivo, se poda automáticamente
-    engine._last_by_user["kick:viejo"] = 0.0
+    # 3. Al ejecutar comandos en vivo, se poda automáticamente. Sin los 1200 de antes: tienen horas
+    # inventadas y en una máquina recién prendida (CI) el reloj real queda por debajo de ellas
+    engine._last_by_user = {"kick:viejo": -1e9}
     engine.handle_chat(chat("kick", "nuevo", "saltar"))
     assert "kick:viejo" not in engine._last_by_user
     assert "kick:nuevo" in engine._last_by_user
