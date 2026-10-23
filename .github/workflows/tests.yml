@@ -85,3 +85,24 @@ jobs:
 
       - name: Tests
         run: pytest
+
+  pyright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Dependencias de Python
+        run: pip install -r requirements.txt -r requirements-dev.txt pyright
+
+      - name: Chequeo de tipos con pyright
+        continue-on-error: true
+        run: pyright
