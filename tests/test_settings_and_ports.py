@@ -133,3 +133,21 @@ def test_requirements_check_modules_message(tmp_path):
     assert "backend/0_Instalar.bat" in modules_item["fix"]
     assert "Node.js" in modules_item["fix"]
     assert "1_Instalar.bat" not in modules_item["fix"]
+
+
+def test_requirements_check_notices_a_new_node_dependency(tmp_path):
+    import json
+
+    import requirements_check
+
+    backend = tmp_path / "backend"
+    (backend / "node_modules" / "express").mkdir(parents=True)
+    (backend / "node_modules" / "express" / "package.json").write_text("{}")
+    (backend / "package.json").write_text(json.dumps({"dependencies": {"express": "^4", "ws": "8.21.3"}}))
+    assert requirements_check.missing_node_modules(str(tmp_path)) == ["ws"]
+    item = next(i for i in requirements_check.check(str(tmp_path), which=lambda c: None, has_module=lambda n: False)
+                if i["key"] == "modules")
+    assert item["state"] == "error" and "ws" in item["text"]
+    (backend / "node_modules" / "ws").mkdir()
+    (backend / "node_modules" / "ws" / "package.json").write_text("{}")
+    assert requirements_check.missing_node_modules(str(tmp_path)) == []
