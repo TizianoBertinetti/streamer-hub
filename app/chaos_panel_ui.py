@@ -40,8 +40,17 @@ class ChaosPanelMixin:
     def create_chaos_page(self):
         cfg = self.chaos.settings
         body, lay = ui.page_body()
+        rnd = self._chaos_round_panel()
+        hist = self._chaos_history_panel()
+        conn = self._chaos_connection_panel()
+        conf = self._chaos_config_panel(cfg)
 
-        # Ronda actual
+        lay.addLayout(ui.columns([rnd, hist], [conn, conf], stretches=[3, 2]))
+        self._check_mod_config()
+        self.refresh_chaos()
+        return body
+
+    def _chaos_round_panel(self):
         rnd = ui.Panel("Ronda actual")
         top = QHBoxLayout()
         top.setSpacing(12)
@@ -92,15 +101,17 @@ class ChaosPanelMixin:
         rnd.add(self.lbl_round_rules)
         rnd.add(ui.note("El chat vota escribiendo 1, 2 o 3 (un voto por persona y ronda). Gravedad, "
                         "metaefectos y eventos del stream se configuran en la pestaña Reglas."))
+        return rnd
 
-        # Historial
+    def _chaos_history_panel(self):
         self.list_chaos_log = ui.log_list()
         self.list_chaos_log.setMinimumHeight(160)
         hist = ui.Panel("Historial", grow=True, actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_chaos_log.clear)])
         hist.add(self.list_chaos_log, 1)
+        return hist
 
-        # Conexión con el juego
+    def _chaos_connection_panel(self):
         conn = ui.Panel("Conexión con el juego")
         self.seg_game = ui.Segmented([(g.key, g.name) for g in GAMES.values()], self.chaos.game)
         self.seg_game.changed.connect(self._choose_game)
@@ -111,8 +122,9 @@ class ChaosPanelMixin:
         row.addStretch(1)
         conn.add(row)
         self.lbl_conn_note = conn.add(ui.note(CONNECTION_NOTES[self.chaos.game]))
+        return conn
 
-        # Configuración
+    def _chaos_config_panel(self, cfg):
         conf = ui.Panel("Configuración")
         form = ui.FormGrid()
         self.sp_port = QSpinBox()
@@ -146,11 +158,7 @@ class ChaosPanelMixin:
         conf.add(form)
         conf.add(ui.note("Los cambios de tiempos se aplican desde la próxima ronda. El overlay de OBS, la "
                          "votación en el juego y el archivo del mod están en la pestaña Pantalla."))
-
-        lay.addLayout(ui.columns([rnd, hist], [conn, conf], stretches=[3, 2]))
-        self._check_mod_config()
-        self.refresh_chaos()
-        return body
+        return conf
 
     def _choose_game(self, game: str):
         if self.chaos.running:
