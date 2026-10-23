@@ -46,8 +46,19 @@ class CasinoUI:
     def create_page(self):
         cfg = self.cfg
         body, lay = ui.page_body()
+        table = self._casino_table_panel()
+        games = self._casino_games_panel(cfg)
+        rules = self._casino_rules_panel(cfg)
+        look = self._casino_overlay_panel(cfg)
+        winners = self._casino_winners_panel()
+        log = self._casino_log_panel()
 
-        # Mesa
+        lay.addLayout(ui.columns([table, games, rules], [look, winners, log], stretches=[1, 1]))
+        self._refresh_table()
+        self._refresh_winners()
+        return body
+
+    def _casino_table_panel(self):
         table = ui.Panel("Mesa")
         self.now = ui.NowPlaying("Mesa libre", "En juego", "Nadie está jugando")
         table.add(self.now)
@@ -67,8 +78,9 @@ class CasinoUI:
             ui.button("Blackjack", size="small", on_click=lambda: self._test("blackjack")),
         ))
         table.add(self.lbl_test)
+        return table
 
-        # Juegos y comandos
+    def _casino_games_panel(self, cfg):
         games = ui.Panel("Juegos y comandos")
         form = ui.FormGrid()
         self.cb_enabled = QCheckBox("Casino abierto (el chat puede jugar)")
@@ -94,8 +106,9 @@ class CasinoUI:
         games.add(form)
         games.add(ui.note("Ruleta: «!ruleta rojo», negro, par, impar, verde o un número del 0 al 36. "
                           "Mientras la ronda está abierta se suman todos los que apuesten."))
+        return games
 
-        # Reglas
+    def _casino_rules_panel(self, cfg):
         rules = ui.Panel("Reglas")
         form = ui.FormGrid()
         plats = cfg.setdefault("platforms", {})
@@ -116,8 +129,9 @@ class CasinoUI:
         rules.add(form)
         rules.add(ui.note("Es solo para divertirse: no se apuestan puntos de ninguna plataforma. "
                           "Los mods no tienen cooldown."))
+        return rules
 
-        # Overlay
+    def _casino_overlay_panel(self, cfg):
         look = ui.Panel("Overlay")
         look.add(self.hub.obs_link("casino"))
         form = ui.FormGrid()
@@ -138,8 +152,9 @@ class CasinoUI:
         self.view.setMinimumHeight(250)
         self.hub.register_preview(self.view, "casino")
         look.add(self.hub.preview_frame(self.view))
+        return look
 
-        # Ganadores y actividad
+    def _casino_winners_panel(self):
         self.list_winners = QListWidget()
         self.list_winners.setMinimumHeight(110)
         self.list_winners.setSelectionMode(QAbstractItemView.NoSelection)
@@ -147,17 +162,15 @@ class CasinoUI:
             ui.button("Reiniciar", "ghost", "small", on_click=self.casino.reset_winners),
         ])
         winners.add(self.list_winners)
+        return winners
 
+    def _casino_log_panel(self):
         self.list_log = ui.log_list(130)
         log = ui.Panel("Actividad", actions=[
             ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
         ])
         log.add(self.list_log)
-
-        lay.addLayout(ui.columns([table, games, rules], [look, winners, log], stretches=[1, 1]))
-        self._refresh_table()
-        self._refresh_winners()
-        return body
+        return log
 
     def _set_enabled(self, value):
         self.casino.set_enabled(value)
