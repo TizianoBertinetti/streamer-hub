@@ -60,11 +60,26 @@ def voice_name(key) -> str:
     return PREFIX + BY_KEY[key][0]
 
 
+def streamlabs_allowed(settings) -> bool:
+    """Las de Streamlabs usan un servicio que Streamlabs no ofrece al público (se pide como si fuera su
+    página): vienen apagadas. Quien ya las tenía agregadas las sigue usando sin hacer nada."""
+    value = settings.get("streamlabs_voices")
+    if value is None:
+        return any(str(k).startswith("sl-") for k in settings.get("online_voices") or [])
+    return bool(value)
+
+
+def catalog(settings):
+    """Las voces que se ofrecen: las de Streamlabs solo si están permitidas."""
+    allowed = streamlabs_allowed(settings)
+    return [row for row in CATALOG if row[2] != "streamlabs" or allowed]
+
+
 def enabled_keys(settings) -> list[str]:
     """Las voces elegidas que se pueden usar ahora, en el orden del catálogo."""
     chosen = set(settings.get("online_voices") or [])
     edge_ok = edge_available()
-    return [key for key, _n, provider, _v in CATALOG if key in chosen and (provider != "edge" or edge_ok)]
+    return [key for key, _n, provider, _v in catalog(settings) if key in chosen and (provider != "edge" or edge_ok)]
 
 
 def rate_percent(rate) -> int:

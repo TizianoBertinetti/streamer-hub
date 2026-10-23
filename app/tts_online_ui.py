@@ -5,7 +5,7 @@ Las voces y los pedidos están en tts_online.py. Acá solo la interfaz (ui_kit, 
 import sys
 
 from PySide6.QtCore import QObject, QProcess
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QCheckBox, QComboBox
 
 import tts_online as online
 from hub_paths import PIP_USER
@@ -43,9 +43,24 @@ class OnlineVoicesUI(QObject):
         panel.add(self.lbl)
         panel.add(ui.note("Necesitan internet. Las agregadas aparecen arriba, en «Voces disponibles», como "
                           "una voz más."))
+        self.cb_streamlabs = QCheckBox("Mostrar también las voces de Streamlabs (uso no oficial)")
+        self.cb_streamlabs.setChecked(online.streamlabs_allowed(self.hub.settings["tts"]))
+        self.cb_streamlabs.toggled.connect(self._set_streamlabs)
+        panel.add(self.cb_streamlabs)
+        panel.add(ui.note("Streamlabs no ofrece estas voces al público: la app las pide como si fuera su página. "
+                          "Pueden dejar de andar sin aviso y van en contra de sus términos de uso."))
         self.cb_voice.currentIndexChanged.connect(lambda *_: self._sync())
         self._fill()
         return panel
+
+    def _set_streamlabs(self, on):
+        tts = self.hub.settings["tts"]
+        tts["streamlabs_voices"] = bool(on)
+        if not on:
+            tts["online_voices"] = [k for k in self._chosen() if not str(k).startswith("sl-")]
+        self.hub.schedule_settings_save()
+        self._refresh_engine()
+        self._fill()
 
     def _chosen(self):
         return self.hub.settings["tts"].setdefault("online_voices", [])
@@ -55,7 +70,7 @@ class OnlineVoicesUI(QObject):
         current = self.cb_voice.currentData()
         self.cb_voice.blockSignals(True)
         self.cb_voice.clear()
-        for key, name, provider, _voice in online.CATALOG:
+        for key, name, provider, _voice in online.catalog(self.hub.settings["tts"]):
             mark = " — agregada" if key in chosen else ""
             self.cb_voice.addItem(f"{name} · {online.PROVIDERS[provider]}{mark}", key)
         self.cb_voice.setCurrentIndex(max(0, self.cb_voice.findData(current)))
