@@ -67,8 +67,21 @@ class NowPlayingUI:
     def create_page(self):
         cfg = self.cfg
         body, lay = ui.page_body()
+        now = self._np_now_panel()
+        sessions = self._np_sessions_panel()
+        log = self._np_log_panel()
+        when = self._np_when_panel(cfg)
+        src = self._np_sources_panel(cfg)
+        look = self._np_look_panel(cfg)
+        obs = self._np_obs_panel()
 
-        # Sonando ahora
+        lay.addLayout(ui.columns([now, sessions, log], [when, src, look, obs], stretches=[1, 1]))
+        self._show_track(self.np.track)
+        self._fill_sessions(self.watcher.sessions)
+        self._on_visible(self.np.visible)
+        return body
+
+    def _np_now_panel(self):
         now = ui.Panel("Sonando ahora")
         row = QHBoxLayout()
         row.setSpacing(14)
@@ -94,8 +107,9 @@ class NowPlayingUI:
         ))
         self.lbl_show = ui.status_text()
         now.add(self.lbl_show)
+        return now
 
-        # Sesiones detectadas
+    def _np_sessions_panel(self):
         sessions = ui.Panel("Detectado en Windows")
         self.list_sessions = QListWidget()
         self.list_sessions.setMinimumHeight(120)
@@ -103,8 +117,17 @@ class NowPlayingUI:
         sessions.add(self.list_sessions)
         sessions.add(ui.note("Es lo mismo que muestra el control de volumen de Windows. "
                              "Spotify, YouTube en el navegador, YouTube Music y otros reproductores."))
+        return sessions
 
-        # Cuándo aparece
+    def _np_log_panel(self):
+        self.list_log = ui.log_list(110)
+        log = ui.Panel("Actividad", actions=[
+            ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
+        ])
+        log.add(self.list_log)
+        return log
+
+    def _np_when_panel(self, cfg):
         when = ui.Panel("Cuándo aparece")
         form = ui.FormGrid()
         self.cb_enabled = QCheckBox("Detectar lo que suena y mostrarlo en OBS")
@@ -146,8 +169,9 @@ class NowPlayingUI:
         form.add_row("Cooldown", sp_cd)
         when.add(form)
         when.add(ui.note("Los comandos muestran el overlay en cualquier modo; los mods no tienen cooldown."))
+        return when
 
-        # Fuentes
+    def _np_sources_panel(self, cfg):
         src = ui.Panel("Qué se muestra")
         form = ui.FormGrid()
         sources = cfg.setdefault("sources", {})
@@ -157,8 +181,9 @@ class NowPlayingUI:
         form.add_full(self._check("Ignorar lo que no tiene artista (directos de Kick o Twitch)", "skip_no_artist"))
         form.add_full(self._check("Mostrar el video de VideoShare mientras se reproduce", "videoshare"))
         src.add(form)
+        return src
 
-        # Diseño
+    def _np_look_panel(self, cfg):
         look = ui.Panel("Diseño")
         form = ui.FormGrid()
         seg_style = ui.Segmented([("paper", "Papel"), ("lacquer", "Laca")], cfg.get("style", "paper"))
@@ -174,22 +199,13 @@ class NowPlayingUI:
         form.add_full(self._check("Mostrar la portada", "show_cover"))
         form.add_full(self._check("Mostrar la barra de progreso", "show_progress"))
         look.add(form)
+        return look
 
+    def _np_obs_panel(self):
         obs = ui.Panel("Link para OBS")
         obs.add(self.hub.obs_link("nowplaying"))
         obs.add(ui.note("Fuente de navegador de pantalla completa (1920×1080)."))
-
-        self.list_log = ui.log_list(110)
-        log = ui.Panel("Actividad", actions=[
-            ui.button("Limpiar", "ghost", "small", on_click=self.list_log.clear),
-        ])
-        log.add(self.list_log)
-
-        lay.addLayout(ui.columns([now, sessions, log], [when, src, look, obs], stretches=[1, 1]))
-        self._show_track(self.np.track)
-        self._fill_sessions(self.watcher.sessions)
-        self._on_visible(self.np.visible)
-        return body
+        return obs
 
     def _set_enabled(self, value):
         self.np.set_enabled(value)
