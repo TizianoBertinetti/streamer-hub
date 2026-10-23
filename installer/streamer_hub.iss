@@ -131,7 +131,7 @@ begin
         mbError, MB_OK, IDOK);
       Exit;
     end;
-  if not RunHidden('""' + App + '\.venv\Scripts\python.exe" -m pip install --disable-pip-version-check ' +
+  if not RunHidden('""' + App + '\.venv\Scripts\python.exe" -m pip install --require-hashes --disable-pip-version-check ' +
     '--no-warn-script-location -r "' + App + '\requirements-lock.txt" >> ' + Log + ' 2>&1"') then
     SuppressibleMsgBox('No se pudieron instalar las dependencias de Python (hace falta internet). ' +
       'Volvé a correr el instalador; el detalle quedó en ' + Log + '.', mbError, MB_OK, IDOK);

@@ -50,3 +50,8 @@ def test_every_local_require_of_the_server_is_packed():
                 path += ".js"
             pending.append(path)
     assert {"backend/origin.js", "backend/config_schema.js"} <= seen
+
+
+def test_instalar_script_uses_python_314_winget_id():
+    assert "Python.Python.3.14" in empaquetar.INSTALAR
+    assert "Python.Python.3.12" not in empaquetar.INSTALAR
