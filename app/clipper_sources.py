@@ -31,6 +31,7 @@ from urllib.parse import quote, urljoin
 from PySide6.QtCore import QObject, Signal
 
 import clip_render as render
+import hub_log
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/130.0 Safari/537.36")
@@ -251,7 +252,7 @@ class KickChat(threading.Thread):
         try:
             if self._ws:
                 self._ws.close()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 - al cerrar: si ya estaba cerrado no importa
             pass
 
     def run(self):
@@ -261,8 +262,8 @@ class KickChat(threading.Thread):
                                               on_close=lambda *_: self.on_state(False))
             try:
                 self._ws.run_forever(ping_interval=0)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as e:  # noqa: BLE001 - cualquier corte del socket: se anota y se reconecta
+                hub_log.write(f"[Clipper] Se cortó el chat de Kick ({type(e).__name__}: {e}); reconectando")
             self.on_state(False)
             self._stop.wait(5)
 

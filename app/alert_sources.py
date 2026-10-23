@@ -99,7 +99,7 @@ class _Worker(threading.Thread):
         if ws is not None:
             try:
                 ws.close()
-            except Exception:  # noqa: BLE001 - ya estaba cerrado
+            except Exception:  # noqa: BLE001, S110 - ya estaba cerrado
                 pass
 
     def run(self):
@@ -119,7 +119,7 @@ class _Worker(threading.Thread):
                 if ws is not None:
                     try:
                         ws.close()
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001, S110 - al cerrar: si ya estaba cerrado no importa
                         pass
             if self.stop_flag.is_set():
                 break

@@ -16,7 +16,6 @@ from hub_server import (
     BASE_DIR,
     PORTS,
     read_config,
-    write_config,
     port_is_free,
     obs_url,
     KickFetchThread,
@@ -232,7 +231,6 @@ class SettingsUI(QObject):
 
         data = read_config()
         data["ports"] = new_ports
-        write_config(data)
         PORTS.update(new_ports)
 
         for tool_id, fields in self.hub.obs_link_fields.items():
@@ -241,7 +239,8 @@ class SettingsUI(QObject):
         self.hub.lbl_ports_summary.setText(self.hub.ports_summary())
 
         ui.set_status_text(self.lbl_ports_status, "ok", "Puertos guardados. Reiniciando el servidor…")
-        self.hub.server.restart()
+        # Los puertos se escriben con Node parado: si no, al guardar cualquier otra cosa los pisaría (A-3)
+        self.hub.server.restart_with_config(data)
 
     def _set_text_scale(self, _index):
         scale = self.cmb_text.currentData()

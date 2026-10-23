@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import hub_log
+
 # Silenciar logger de obsws_python para que no ensucie la consola ni imprima credenciales
 logging.getLogger("obsws_python").setLevel(logging.CRITICAL)
 logging.getLogger("obsws_python.baseclient").setLevel(logging.CRITICAL)
@@ -411,7 +413,7 @@ class OBSController:
                         self._client.disconnect()
                     elif hasattr(self._client, "base_client") and hasattr(self._client.base_client, "ws"):
                         self._client.base_client.ws.close()
-                except Exception:
+                except Exception:  # noqa: BLE001, S110 - al desconectar: si OBS ya se fue no importa
                     pass
             self._client = None
             self.is_connected = False
@@ -916,8 +918,8 @@ class DeckController:
         for listener in self._sync_listeners:
             try:
                 listener(toggle_id, new_state)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - un error de la interfaz no puede cortar la acción
+                hub_log.write(f"[Deck] Falló al mostrar el cambio de '{toggle_id}': {type(e).__name__}: {e}")
         self.toggle_feedback(toggle_id, new_state)
 
     # --- Acciones internas ---
@@ -1222,8 +1224,8 @@ class DeckController:
         if self.sio and getattr(self.sio, "connected", False):
             try:
                 self.sio.emit("update_alerts_config", self.settings.get("alerts", {}))
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - socket caído: se anota, el overlay la recibe al reconectar
+                self.log_callback(f"No se pudo mandar la configuración de alertas al overlay: {e}", False)
 
     def _action_alerts_test(self, **kwargs) -> ActionResult:
         if self.sio and getattr(self.sio, "connected", False):
