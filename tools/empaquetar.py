@@ -208,7 +208,7 @@ backend/config.json). En Ajustes > Copia de seguridad podes exportarlos.
 Version {version}.
 """
 
-CONFIG = {"kickUsername": "", "tiktokUsername": "", "theme": "twd", "twitchUsername": "", "youtubeId": "",
+CONFIG = {"kickUsername": "", "tiktokUsername": "", "twitchUsername": "", "youtubeId": "",
           "mentionKeyword": ""}
 
 
