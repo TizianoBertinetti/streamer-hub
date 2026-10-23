@@ -83,7 +83,7 @@ class WinHotKeyFilter(QAbstractNativeEventFilter):
                     hotkey_id = int(msg.wParam)
                     self.hotkey_manager.handle_native_hotkey(hotkey_id)
                     return True, 0
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - un mensaje de Windows que no es nuestro: se deja pasar
                 pass
         return False, 0
 
@@ -992,7 +992,7 @@ class DeckUI(QObject):
                 import winsound
                 freq = 900 if state else 450
                 winsound.Beep(freq, 75)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - el pitido es opcional: sin placa de sonido, nada
                 pass
 
     def on_deck_toggle_synced(self, toggle_id, state):
