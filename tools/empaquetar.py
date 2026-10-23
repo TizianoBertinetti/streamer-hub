@@ -18,7 +18,7 @@ ROOT = "Streamer Hub"
 # Lista blanca: solo esto entra al .zip. Cualquier archivo nuevo (ajustes, cuentas, estado de una
 # herramienta) queda afuera hasta que se sume acá a propósito.
 INCLUDE = (
-    "streamer_hub.pyw", "requirements.txt",
+    "streamer_hub.pyw", "requirements.txt", "POLITICA_DE_DATOS.md",
     "app/", "assets/",
     "backend/package.json", "backend/package-lock.json",
     "backend/tools.json", "backend/public",   # backend/public y backend/public_<herramienta>/
