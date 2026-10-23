@@ -486,12 +486,41 @@ DEFAULTS = {
 }
 
 
-def _merge_defaults(data, defaults):
+# Ajustes que aceptan más de un tipo (el esquema de DEFAULTS no alcanza para describirlos)
+FLEXIBLE = {
+    "clipper.vod_count": (str, int),   # "fuertes", "muy_fuertes" o cuántos clips sacar
+}
+
+
+def _same_kind(value, default) -> bool:
+    """Si un valor guardado tiene el tipo que espera DEFAULTS (los números enteros y con coma valen igual)."""
+    if default is None:
+        return True                       # sin tipo fijo (por ejemplo, "elegir solo")
+    if isinstance(default, bool) or isinstance(value, bool):
+        return isinstance(value, bool) and isinstance(default, bool)
+    if isinstance(default, (int, float)):
+        return isinstance(value, (int, float))
+    return isinstance(value, type(default))
+
+
+def _merge_defaults(data, defaults, fixes=None, prefix=""):
+    """Completa con DEFAULTS lo que falta y, usando DEFAULTS como esquema, reemplaza lo que tiene otro tipo
+    (un hub_settings.json editado a mano o de una versión vieja no rompe una herramienta). `fixes` junta qué
+    claves se corrigieron, para el registro."""
     for key, value in defaults.items():
         if key not in data:
             data[key] = copy.deepcopy(value)
-        elif isinstance(value, dict) and isinstance(data[key], dict) and value:
-            _merge_defaults(data[key], value)
+        elif prefix + key in FLEXIBLE:
+            if not isinstance(data[key], FLEXIBLE[prefix + key]) or isinstance(data[key], bool):
+                if fixes is not None:
+                    fixes.append(prefix + key)
+                data[key] = copy.deepcopy(value)
+        elif not _same_kind(data[key], value):
+            if fixes is not None:
+                fixes.append(prefix + key)
+            data[key] = copy.deepcopy(value)
+        elif isinstance(value, dict) and value:
+            _merge_defaults(data[key], value, fixes, f"{prefix}{key}.")
     return data
 
 
@@ -534,7 +563,12 @@ def load_settings():
         value = get_path(data, key)
         if value is not None:
             set_path(data, key, secret_store.decrypt_value(value))
-    return _merge_defaults(data, DEFAULTS)
+    fixes = []
+    _merge_defaults(data, DEFAULTS, fixes)
+    if fixes:
+        import hub_log
+        hub_log.write(f"[Hub] Ajustes con un tipo que no corresponde, vueltos al valor por defecto: {', '.join(fixes)}")
+    return data
 
 
 def save_settings(data):

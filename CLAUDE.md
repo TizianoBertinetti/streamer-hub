@@ -36,8 +36,12 @@ configurable en *Ajustes → Puertos y fuentes para OBS*. Al sumar una herramien
 7. Actualizar "Fuentes para OBS" en `backend/project_status.md`.
 8. **Interfaz:** sus pestañas van en `app/<herramienta>_ui.py`, en una clase `XxxUI(QObject)` que recibe
    la ventana como `hub` (`super().__init__(hub)`); nada de métodos de pantalla en `streamer_hub.pyw`.
-   Que sea `QObject` importa: si una señal que llega desde otro hilo (OBS, Socket.IO, red) se conecta
-   a un método de una clase común, Qt lo corre en ese hilo y tocar widgets ahí cuelga la app.
+   Que sea `QObject` importa. Una señal emitida desde otro hilo (OBS, Socket.IO, red) corre en el hilo
+   del receptor si el receptor es un método de un `QObject`; si es una función, una lambda o un método de
+   una clase común, corre en el hilo del objeto que *emite* la señal. Por eso: las señales que cruzan hilos
+   van en un `QObject` creado en el hilo de la interfaz (como `sio_signals` o `_on_main_thread` del Deck), y
+   lo que toca widgets se conecta a métodos de un `QObject` de la interfaz. Desde un hilo de Python nunca
+   se toca un widget directo (ni con `QTimer.singleShot`, que fuera del hilo de Qt no se dispara).
    Sumarla a la lista `tools` de `StreamerHub.build_ui` (clave, número, título, descripción, pestañas,
    ayuda y vista previa) dentro de la sección del índice que le toque (*En vivo*, *En pantalla*, *El chat
    juega*, *Después del directo*: se usa durante el directo, se ve en OBS, el chat la juega o se usa al
