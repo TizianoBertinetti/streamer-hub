@@ -1,7 +1,7 @@
 # Streamer Hub
 
 [![Tests](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/tests.yml/badge.svg)](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/tests.yml)
-![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/Qt-PySide6-41CD52?logo=qt&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=nodedotjs&logoColor=white)
 ![Windows](https://img.shields.io/badge/plataforma-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)
@@ -130,7 +130,7 @@ flowchart LR
 
 ## Instalación
 
-**Requisitos:** Windows 10/11, [Python 3.12+](https://www.python.org/), [Node.js 18+](https://nodejs.org/)
+**Requisitos:** Windows 10/11, [Python 3.14+](https://www.python.org/), [Node.js 18+](https://nodejs.org/)
 y, para el Clipper, [ffmpeg](https://ffmpeg.org/) en el `PATH`.
 
 **Con el instalador:** el workflow [`instalador.yml`](.github/workflows/instalador.yml) arma un

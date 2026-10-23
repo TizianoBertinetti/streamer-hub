@@ -74,7 +74,7 @@ if not defined PY where python >nul 2>nul && set PY=python
 if not defined PY (
   if defined WINGET (
     echo [ ] Falta Python: se instala ahora...
-    winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
+    winget install -e --id Python.Python.3.14 --accept-source-agreements --accept-package-agreements
     set REABRIR=1
   ) else (
     echo [X] Falta Python. Bajalo de https://www.python.org/downloads/
