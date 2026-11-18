@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/hub", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+hub = { path = "crates/hub" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Interfaz: CreamUI fijado al commit probado en Windows (ver rust_spike/RESULTADOS.md)
+creamui-core = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+creamui-fonts = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+creamui-image = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+creamui-reactive = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+creamui-render = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+creamui-theme = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+creamui-widgets = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true

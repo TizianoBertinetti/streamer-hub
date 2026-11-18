@@ -1,0 +1,213 @@
+//! Lo que circula por el bus. Los nombres de campo son los mismos que usan los overlays
+//! (`backend/public*/`), así que se serializan tal cual hacia Socket.IO.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Kick,
+    Tiktok,
+    Twitch,
+    Youtube,
+}
+
+impl Platform {
+    pub const ALL: [Platform; 4] = [Platform::Kick, Platform::Tiktok, Platform::Twitch, Platform::Youtube];
+
+    /// El nombre en minúsculas que usan los ajustes y los overlays.
+    pub fn key(self) -> &'static str {
+        match self {
+            Platform::Kick => "kick",
+            Platform::Tiktok => "tiktok",
+            Platform::Twitch => "twitch",
+            Platform::Youtube => "youtube",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Platform::Kick => "Kick",
+            Platform::Tiktok => "TikTok",
+            Platform::Twitch => "Twitch",
+            Platform::Youtube => "YouTube",
+        }
+    }
+}
+
+/// `chat_message`: un mensaje del chat ya normalizado.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub platform: Platform,
+    pub username: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<Value>,
+    pub color: String,
+    pub message: String,
+    /// Las insignias se pasan como llegan (Kick manda objetos con `type`, `text`, `count`).
+    #[serde(default)]
+    pub badges: Vec<Value>,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reward_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_input: Option<String>,
+    /// Emotes propios de la plataforma: nombre -> url (Twitch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_emotes: Option<std::collections::BTreeMap<String, String>>,
+}
+
+impl ChatMessage {
+    /// Mensaje común, sin canje ni emotes propios.
+    pub fn plain(platform: Platform, username: String, color: String, message: String, badges: Vec<Value>) -> Self {
+        ChatMessage {
+            platform,
+            username,
+            user_id: None,
+            color,
+            message,
+            badges,
+            kind: None,
+            reward_title: None,
+            user_input: None,
+            native_emotes: None,
+        }
+    }
+}
+
+/// Errores por plataforma ("" = sin problema): la app los muestra al lado del estado.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct PlatformErrors {
+    pub kick: String,
+    pub tiktok: String,
+    pub twitch: String,
+    pub youtube: String,
+}
+
+/// `platform_status`: qué plataformas están conectadas.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformStatus {
+    pub kick: bool,
+    pub tiktok: bool,
+    pub twitch: bool,
+    pub youtube: bool,
+    pub errors: PlatformErrors,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kick_user_id: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kick_chatroom_id: Option<Value>,
+}
+
+impl PlatformStatus {
+    pub fn set(&mut self, platform: Platform, connected: bool, error: impl Into<String>) {
+        let mut error: String = error.into();
+        error.truncate(error.char_indices().nth(160).map(|(i, _)| i).unwrap_or(error.len()));
+        let (flag, slot) = match platform {
+            Platform::Kick => (&mut self.kick, &mut self.errors.kick),
+            Platform::Tiktok => (&mut self.tiktok, &mut self.errors.tiktok),
+            Platform::Twitch => (&mut self.twitch, &mut self.errors.twitch),
+            Platform::Youtube => (&mut self.youtube, &mut self.errors.youtube),
+        };
+        *flag = connected;
+        *slot = error;
+    }
+
+    pub fn is_connected(&self, platform: Platform) -> bool {
+        match platform {
+            Platform::Kick => self.kick,
+            Platform::Tiktok => self.tiktok,
+            Platform::Twitch => self.twitch,
+            Platform::Youtube => self.youtube,
+        }
+    }
+
+    pub fn error(&self, platform: Platform) -> &str {
+        match platform {
+            Platform::Kick => &self.errors.kick,
+            Platform::Tiktok => &self.errors.tiktok,
+            Platform::Twitch => &self.errors.twitch,
+            Platform::Youtube => &self.errors.youtube,
+        }
+    }
+}
+
+/// Lo que recibe la app de escritorio (en el mismo proceso, sin Socket.IO).
+#[derive(Debug, Clone)]
+pub enum HubEvent {
+    Chat(ChatMessage),
+    /// Alerta ya normalizada y si también se avisa en el chat.
+    Alert(crate::alerts::Alert, bool),
+    Status(PlatformStatus),
+    Log(String),
+    /// Si el servidor local pudo arrancar.
+    Server(bool),
+    /// Resultado de una copia de seguridad: (salió bien, texto).
+    BackupNotice(bool, String),
+    /// Cómo está la cola del Texto a voz.
+    #[cfg(windows)]
+    Tts(crate::tts_service::TtsState),
+    /// Una línea del registro del Texto a voz.
+    TtsLog(String),
+}
+
+/// Color estable por nombre, igual a `stringToColor` de server.js (para quien no eligió color).
+pub fn string_to_color(s: &str) -> String {
+    if s.is_empty() {
+        return "#ffffff".into();
+    }
+    // JS opera con enteros de 32 bits con signo y unidades UTF-16.
+    let mut hash: i32 = 0;
+    for unit in s.encode_utf16() {
+        hash = (unit as i32).wrapping_add(hash.wrapping_shl(5).wrapping_sub(hash));
+    }
+    let mut color = String::from("#");
+    for i in 0..3 {
+        let value = (hash >> (i * 8)) & 0xFF;
+        color.push_str(&format!("{value:02x}"));
+    }
+    color
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_igual_al_de_node() {
+        // Valores calculados con stringToColor de backend/server.js
+        assert_eq!(string_to_color(""), "#ffffff");
+        assert_eq!(string_to_color("tizi"), "#645436");
+        assert_eq!(string_to_color("ñandú_gamer"), "#35d148");
+        assert_eq!(string_to_color("Kaori"), "#b0a94e");
+        assert_eq!(string_to_color("a_very_long_username_123456789"), "#c4d990");
+    }
+
+    #[test]
+    fn chat_message_con_los_nombres_de_los_overlays() {
+        let msg = ChatMessage {
+            user_id: Some(42.into()),
+            kind: Some("reward".into()),
+            reward_title: Some("Hidratarse".into()),
+            ..ChatMessage::plain(Platform::Kick, "tizi".into(), "#fff".into(), "hola".into(), vec![])
+        };
+        let v = serde_json::to_value(&msg).unwrap();
+        assert_eq!(v["platform"], "kick");
+        assert_eq!(v["userId"], 42);
+        assert_eq!(v["type"], "reward");
+        assert_eq!(v["rewardTitle"], "Hidratarse");
+        assert!(v.get("userInput").is_none());
+        assert!(v.get("nativeEmotes").is_none());
+    }
+
+    #[test]
+    fn el_error_se_corta_en_160_caracteres() {
+        let mut st = PlatformStatus::default();
+        st.set(Platform::Kick, false, "ñ".repeat(300));
+        assert_eq!(st.errors.kick.chars().count(), 160);
+        assert!(!st.kick);
+    }
+}
