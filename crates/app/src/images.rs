@@ -1,0 +1,93 @@
+//! Imágenes de la ventana: emotes, insignias, portadas, miniaturas y la foto de perfil.
+//!
+//! Las de internet se piden al hilo de red y se decodifican una sola vez; mientras tanto se dibuja lo
+//! que haya en su lugar (un nombre, un sello).
+
+use crate::settings_page::NetCommand;
+use base64::Engine as _;
+use creamui_core::layout::Style;
+use creamui_core::{BoxedWidget, Styled as _};
+use creamui_image::{Image, ImageData, ImageFit};
+use creamui_reactive::Signal;
+use creamui_widgets::layout::fixed;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::rc::Rc;
+use tokio::sync::mpsc::UnboundedSender;
+
+/// Al llegar a esta cantidad se vacía el caché: lo que siga en pantalla se vuelve a pedir.
+const MAX_CACHED: usize = 800;
+
+#[derive(Clone)]
+pub struct Images {
+    cache: Rc<RefCell<HashMap<String, Option<ImageData>>>>,
+    asked: Rc<RefCell<HashSet<String>>>,
+    net: UnboundedSender<NetCommand>,
+    version: Signal<u64>,
+}
+
+impl Images {
+    pub fn new(net: UnboundedSender<NetCommand>) -> Self {
+        Images { cache: Rc::default(), asked: Rc::default(), net, version: Signal::new(0) }
+    }
+
+    fn store(&self, key: String, data: Option<ImageData>) -> Option<ImageData> {
+        let mut cache = self.cache.borrow_mut();
+        if cache.len() >= MAX_CACHED {
+            cache.clear();
+            self.asked.borrow_mut().clear();
+        }
+        cache.insert(key, data.clone());
+        data
+    }
+
+    fn cached(&self, key: &str) -> Option<Option<ImageData>> {
+        self.cache.borrow().get(key).cloned()
+    }
+
+    /// Una imagen de internet: la primera vez la pide y devuelve `None` hasta que llega.
+    pub fn url(&self, url: &str) -> Option<ImageData> {
+        let _ = self.version.get();
+        if let Some(found) = self.cached(url) {
+            return found;
+        }
+        if url.starts_with("https://") && self.asked.borrow_mut().insert(url.to_string()) {
+            let _ = self.net.send(NetCommand::FetchImage(url.to_string()));
+        }
+        None
+    }
+
+    /// Llegó una imagen pedida (`None`: no se pudo bajar).
+    pub fn loaded(&self, url: String, bytes: Option<&[u8]>) {
+        self.asked.borrow_mut().remove(&url);
+        self.store(url, bytes.and_then(|b| ImageData::from_bytes(b).ok()));
+        self.version.update(|v| *v += 1);
+    }
+
+    /// Un archivo de la compu. Si el archivo cambia, se vuelve a leer.
+    pub fn file(&self, path: &Path) -> Option<ImageData> {
+        let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+        let key = format!("{}|{stamp:?}", path.display());
+        if let Some(found) = self.cached(&key) {
+            return found;
+        }
+        self.store(key, ImageData::from_path(path).ok())
+    }
+
+    /// Una imagen que ya viene adentro del texto (`data:image/png;base64,...`).
+    pub fn inline(&self, key: &str, data_url: &str) -> Option<ImageData> {
+        if let Some(found) = self.cached(key) {
+            return found;
+        }
+        let encoded = data_url.split_once("base64,")?.1;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+        self.store(key.to_string(), ImageData::from_bytes(&bytes).ok())
+    }
+}
+
+/// Dibuja una imagen en un recuadro fijo.
+pub fn picture(data: ImageData, width: f32, height: f32, fit: ImageFit) -> BoxedWidget {
+    let style = Style { size: fixed(width, height), flex_shrink: 0.0, ..Default::default() };
+    Box::new(Image::new(data).fit(fit).layout(style))
+}

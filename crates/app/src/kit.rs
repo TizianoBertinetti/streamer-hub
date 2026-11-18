@@ -9,7 +9,17 @@ use creamui_core::{BoxedWidget, StateStyle, Styled as _, TextAlign};
 use creamui_theme::Color;
 use creamui_widgets::layout::{column, fixed, row};
 use creamui_widgets::{RawButton, RawCheckbox, RawSlider, RawText, RawView, Select, SelectController, TextArea, TextController, TextInput};
+use std::cell::Cell;
 use std::rc::Rc;
+
+thread_local! {
+    /// Con la vista previa abierta no entran dos columnas: van una abajo de la otra.
+    static STACKED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn set_stacked(stacked: bool) {
+    STACKED.with(|cell| cell.set(stacked));
+}
 
 pub const GAP: f32 = 16.0;
 pub const PAGE_MARGIN: f32 = 28.0;
@@ -87,6 +97,20 @@ pub fn bar(color: Color, height: f32) -> BoxedWidget {
     Box::new(RawView::new(style).background(color))
 }
 
+/// Barra de avance: `share` va de 0 a 1.
+pub fn progress_bar(share: f32) -> BoxedWidget {
+    let outer = Style {
+        size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(6.0) },
+        flex_shrink: 0.0,
+        ..row(0.0)
+    };
+    let fill = Style {
+        size: LayoutSize { width: Dimension::Percent(share.clamp(0.0, 1.0)), height: Dimension::Percent(1.0) },
+        ..Default::default()
+    };
+    Box::new(RawView::new(outer).background(pal().line).child(Box::new(RawView::new(fill).background(pal().shu))))
+}
+
 /// Filete fino horizontal.
 pub fn hairline(color: Color) -> BoxedWidget {
     bar(color, 1.0)
@@ -127,7 +151,11 @@ pub fn field_line(gap: f32, children: Vec<BoxedWidget>) -> BoxedWidget {
 }
 
 /// Dos columnas parejas que arrancan arriba.
-pub fn columns(left: Vec<BoxedWidget>, right: Vec<BoxedWidget>) -> BoxedWidget {
+pub fn columns(mut left: Vec<BoxedWidget>, right: Vec<BoxedWidget>) -> BoxedWidget {
+    if STACKED.with(Cell::get) {
+        left.extend(right);
+        return rows(GAP, left);
+    }
     let side = || Style {
         flex_grow: 1.0,
         flex_shrink: 1.0,
@@ -414,8 +442,27 @@ fn field(controller: &TextController, placeholder: &str, width: Dimension) -> Te
 }
 
 /// Campo de texto con el fondo y el borde de la app.
+pub fn password_commit(controller: &TextController, placeholder: &str, width: Dimension, on_commit: impl Fn() + 'static) -> BoxedWidget {
+    let on_commit = Rc::new(on_commit);
+    let on_blur = on_commit.clone();
+    Box::new(field(controller, placeholder, width).password().on_submit(move || on_commit()).on_focus_change(move |focused| {
+        if !focused {
+            on_blur();
+        }
+    }))
+}
+
+pub fn password_field(controller: &TextController, placeholder: &str, width: Dimension) -> BoxedWidget {
+    Box::new(field(controller, placeholder, width).password())
+}
+
 pub fn text_field(controller: &TextController, placeholder: &str, width: Dimension) -> BoxedWidget {
     Box::new(field(controller, placeholder, width))
+}
+
+/// Campo que avisa solo al apretar Enter.
+pub fn submit_field(controller: &TextController, placeholder: &str, width: Dimension, on_submit: impl Fn() + 'static) -> BoxedWidget {
+    Box::new(field(controller, placeholder, width).on_submit(on_submit))
 }
 
 /// Campo que avisa al apretar Enter o al salir de él.

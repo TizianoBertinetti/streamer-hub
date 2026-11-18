@@ -17,13 +17,25 @@ La interfaz usa [CreamUI](https://github.com/sammwyy/creamui) (fijado al commit 
 | TikTok por Euler Stream: chat, insignias, regalos (con combos), follows, suscripciones | hecho (protobuf con `prost`; ver abajo) |
 | Texto a voz con las voces de Windows (SAPI): comandos, `!voz`, permisos, cooldown, filtros, cola, canjes y alertas | hecho (`tts.py` portado con sus tests; ver abajo) |
 | Interfaz con el diseño de la app en Python: índice, barra de estado, Inicio, Chat, Texto a voz y Ajustes | hecho, en tema claro y oscuro |
-| Texto a voz editable: voces, comando, volumen y velocidad, diccionario, reglas y plantillas de alertas | hecho; agregar voces en línea y neuronales desde la ventana, pendiente |
-| Filtros del chat (comandos, usuarios, palabras, minutos de historial), en la app y en el overlay | hecho; insignias y menciones, pendientes |
+| Texto a voz editable: voces, comando, volumen y velocidad, diccionario, reglas y plantillas de alertas | hecho |
+| Filtros del chat (comandos, usuarios, palabras, minutos de historial), insignias y menciones | hecho |
 | Cuentas de cada plataforma en Chat → Panel (reconecta sin reiniciar), puertos y links para OBS en Ajustes | hecho |
-| Ajustes: tema, tamaño del texto, inicio con Windows, bandeja y copia de seguridad (mismo formato que la app en Python) | hecho; foto del perfil de Kick, pendiente |
+| Ajustes: tema, tamaño del texto, inicio con Windows, bandeja, copia de seguridad (mismo formato que la app en Python) y foto del perfil de Kick | hecho |
 | Guardado propio en `%APPDATA%\Streamer Hub\rust` | hecho (ver abajo) |
-| Relay oficial de Kick, fuentes externas (Streamlabs/StreamElements) | pendiente |
-| El resto de las herramientas (03–15) | pendiente: siguen en la app en Python |
+| Alertas: ajustes del overlay, alertas de prueba, actividad, personalización por tipo de evento, sonidos e imágenes propios | hecho |
+| Streamlabs y StreamElements | hecho |
+| Relay oficial de Kick | hecho del lado de la app; el relay todavía no está publicado, igual que en la app en Python |
+| Resumen, Extensible, Ahora suena, Votaciones y metas, Puntos, Casino, Sorteos, Emotes, VideoShare, Canciones y Kick Plays, con portadas y emotes en la ventana | hecho |
+| Chaos Mod (GTA San Andreas y RDR2) | hecho |
+| Control Deck: botonera, hotkeys globales, OBS y reglas por evento | hecho |
+| Personajes IA: Gemini, OpenAI, voces, PNG, Live2D, micrófono y salida de audio propia | hecho; el micrófono necesita `faster-whisper` |
+| Clipper: canales de Kick, Mi stream, biblioteca, exportar, picos de voz, VODs, editor con reproductor, recorte y zonas arrastrando, atajos, gráficos, subtítulos y subida a YouTube | hecho |
+| Voces en línea y neuronales desde la ventana | hecho; las de Streamlabs no se portaron |
+| Chat: insignias, menciones, escribir y moderar, ventana flotante | hecho |
+| Registro en archivo (`logs/streamer_hub.log`), asistente de primeros pasos y ayuda de las 13 herramientas | hecho |
+| Vista previa de overlays y Reproductor de VideoShare, con WebView2 | hecho; WebView2 viene con Windows 11 |
+
+Todo esto pasa los tests, pero falta probarlo en uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de Kick, YouTube, Streamlabs y StreamElements, y el micrófono.
 
 Los overlays (`streamer_hub/backend/public_*`) se sirven **sin cambios**: el MultiChat original
 muestra el chat que manda este servidor.
@@ -63,6 +75,9 @@ La voz que cada usuario elige con `!voz` queda guardada.
 | Windows (SAPI) | directo desde Rust | nada; las de 32 bits (Loquendo) no cargan en un proceso de 64 bits |
 | Neuronales (Piper) | directo desde Rust, con `espeak-ng` y ONNX Runtime | la voz bajada en `%APPDATA%\Streamer Hub\voces` y los archivos de `motor-voz` |
 | En línea (Microsoft) | el comando de `edge-tts` | `edge-tts` e internet; el texto de cada mensaje viaja a Microsoft |
+
+El reconocimiento de voz (micrófono de los Personajes IA y subtítulos del Clipper) usa el paquete opcional
+`faster-whisper` de Python: se instala desde Personajes IA → IA y chat.
 
 Las neuronales y en línea son opcionales: sin lo que necesitan la app anda con las voces de Windows y
 lo avisa en el registro. `edge-tts` se usa como paquete aparte a propósito: Microsoft cambia seguido

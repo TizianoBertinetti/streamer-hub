@@ -26,6 +26,8 @@ struct Inner {
     app: broadcast::Sender<HubEvent>,
     status: Mutex<PlatformStatus>,
     history: Mutex<VecDeque<(u64, ChatMessage)>>,
+    /// Último estado de cada herramienta: se le manda a cada overlay que se conecta.
+    overlay_states: Mutex<std::collections::HashMap<&'static str, serde_json::Value>>,
 }
 
 fn now_ms() -> u64 {
@@ -51,6 +53,7 @@ impl Bus {
                 app,
                 status: Mutex::new(PlatformStatus::default()),
                 history: Mutex::new(VecDeque::new()),
+                overlay_states: Mutex::new(std::collections::HashMap::new()),
             }),
         }
     }
@@ -100,6 +103,16 @@ impl Bus {
             }
         }
         let _ = self.inner.app.send(HubEvent::Chat(msg));
+    }
+
+    /// Manda el estado de una herramienta a los overlays y lo recuerda para los que se conecten después.
+    pub fn set_overlay_state(&self, event: &'static str, state: serde_json::Value) {
+        self.emit_overlays(event, &state);
+        self.inner.overlay_states.lock().unwrap().insert(event, state);
+    }
+
+    pub fn overlay_states(&self) -> Vec<(&'static str, serde_json::Value)> {
+        self.inner.overlay_states.lock().unwrap().iter().map(|(event, state)| (*event, state.clone())).collect()
     }
 
     /// Alerta al overlay de Alertas (`stream_event`) y, si `chat`, como aviso en el chat

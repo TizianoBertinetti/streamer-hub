@@ -5,7 +5,7 @@
 //! 3. WebSocket a Pusher, suscripción a `chatrooms.<id>.v2` (mensajes) y `chatroom_<id>` (canjes).
 //!
 //! Las alertas (subs, regalos, raids, follows, KICKs) salen de kick_events.rs.
-//! Pendiente: el relay oficial (kick_relay.js).
+//! Con sesión en el relay oficial, el chat llega por `kick_account::spawn_relay_chat`.
 
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
@@ -95,6 +95,24 @@ async fn channel_info(http: &reqwest::Client, username: &str) -> Result<Channel,
         return Err(KickError::Other("El canal no trae chatroom".into()));
     }
     Ok(Channel { channel_id: data["id"].clone(), chatroom_id, user_id: data["user_id"].clone() })
+}
+
+/// La foto de perfil de un canal, para la barra lateral.
+pub async fn profile_pic(username: &str) -> Option<String> {
+    let http = reqwest::Client::builder().user_agent(UA).timeout(Duration::from_secs(15)).build().ok()?;
+    let data: Value = http.get(format!("https://kick.com/api/v1/channels/{username}")).header("Accept", "application/json").send().await.ok()?.json().await.ok()?;
+    data["user"]["profile_pic"].as_str().filter(|url| url.starts_with("https://")).map(str::to_string)
+}
+
+/// Si existe ese canal de Kick. `None`: Kick no contestó algo claro.
+pub async fn channel_exists(username: &str) -> Option<bool> {
+    let http = reqwest::Client::builder().user_agent(UA).timeout(Duration::from_secs(15)).build().ok()?;
+    let response = http.get(format!("https://kick.com/api/v1/channels/{username}")).header("Accept", "application/json").send().await.ok()?;
+    match response.status().as_u16() {
+        200..=299 => Some(true),
+        404 => Some(false),
+        _ => None,
+    }
 }
 
 /// La clave vigente del chat, como la pide la web de Kick; si falla, la última conocida.

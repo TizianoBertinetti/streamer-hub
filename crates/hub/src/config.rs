@@ -229,6 +229,32 @@ impl Config {
         Ok((clean, minutes))
     }
 
+    /// Insignias del chat (`chatStyle` de config.json).
+    pub fn chat_style(&self) -> crate::chat_style::ChatStyle {
+        crate::chat_style::ChatStyle::from_value(&self.raw()["chatStyle"])
+    }
+
+    pub fn save_chat_style(&self, style: &crate::chat_style::ChatStyle) -> Result<(), String> {
+        self.store.update_config(|config| config["chatStyle"] = style.to_value())
+    }
+
+    /// Lo que se escribió en «Resaltar menciones de».
+    pub fn mention_keyword(&self) -> String {
+        self.raw().get("mentionKeyword").and_then(Value::as_str).unwrap_or("").trim().to_string()
+    }
+
+    pub fn save_mention_keyword(&self, keyword: &str) -> Result<String, String> {
+        let clean = clean_account("Menciones", keyword)?;
+        self.store.update_config(|config| config["mentionKeyword"] = clean.clone().into())?;
+        Ok(clean)
+    }
+
+    /// Las palabras que resaltan un mensaje en el chat de la app.
+    pub fn mention_words(&self) -> Vec<String> {
+        let accounts = self.accounts();
+        crate::chat_style::mention_words(&self.mention_keyword(), &[&accounts.kick, &accounts.twitch, &accounts.tiktok])
+    }
+
     pub fn chat_history_minutes(&self) -> f64 {
         self.raw().get("chatHistoryMinutes").and_then(Value::as_f64).unwrap_or(30.0)
     }
@@ -243,6 +269,59 @@ impl Config {
 
     pub fn twitch_username(&self) -> String {
         self.raw().get("twitchUsername").and_then(Value::as_str).unwrap_or("").trim().to_string()
+    }
+
+    /// Una sección de los ajustes sobre sus valores de fábrica.
+    pub fn section(&self, name: &str, defaults: &Value) -> Value {
+        let mut merged = defaults.clone();
+        let settings = self.store.settings();
+        // «games.casino»: una sección dentro de otra
+        let saved = name.split('.').fold(&settings, |group, key| &group[key]);
+        if let (Some(base), Some(saved)) = (merged.as_object_mut(), saved.as_object()) {
+            for (key, value) in saved {
+                base.insert(key.clone(), value.clone());
+            }
+        }
+        merged
+    }
+
+    pub fn set_section_value(&self, name: &str, key: &str, value: Value) -> Result<(), String> {
+        let Some((parent, child)) = name.split_once('.') else {
+            return self.store.set_in_section(name, key, value);
+        };
+        let mut group = self.store.settings()[parent].clone();
+        if !group.is_object() {
+            group = serde_json::json!({});
+        }
+        if !group[child].is_object() {
+            group[child] = serde_json::json!({});
+        }
+        group[child][key] = value;
+        self.store.set_value(parent, group)
+    }
+
+    /// La primera vez que se edita, los valores de fábrica pasan a estar guardados.
+    fn ensure_alerts(&self) -> Result<(), String> {
+        if self.store.settings().get("alerts").is_some_and(Value::is_object) {
+            return Ok(());
+        }
+        self.store.set_value("alerts", self.alerts_config())
+    }
+
+    /// Guarda un ajuste general del overlay de Alertas.
+    pub fn set_alert(&self, key: &str, value: Value) -> Result<(), String> {
+        let clean = crate::alerts::clean_alert_setting(key, &value).ok_or_else(|| format!("Ajuste no válido: {key}"))?;
+        self.ensure_alerts()?;
+        self.store.set_in_section("alerts", key, clean)
+    }
+
+    /// Guarda lo de un tipo de evento (`seals`, `colors`, `texts`...).
+    pub fn set_alert_type(&self, group: &str, kind: &str, value: Value) -> Result<(), String> {
+        let clean = crate::alerts::clean_alert_type(group, &value).ok_or_else(|| format!("Ajuste no válido: {group}"))?;
+        self.ensure_alerts()?;
+        let mut items = self.alerts_config().get(group).filter(|g| g.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
+        items[kind] = clean;
+        self.store.set_in_section("alerts", group, items)
     }
 
     /// Sección `alerts` de los ajustes, como `getAlertsConfig`.

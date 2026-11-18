@@ -28,6 +28,8 @@ pub struct Look {
     pub dark: Signal<bool>,
     pub scale: Signal<f32>,
     pub window: Rc<RefCell<Option<WindowHandle>>>,
+    /// La ventana flotante del chat, si está abierta.
+    pub floating: Rc<RefCell<Option<WindowHandle>>>,
     config: Option<Arc<Config>>,
 }
 
@@ -38,7 +40,7 @@ impl Look {
         let dark = settings["dark_mode"].as_bool().unwrap_or(false);
         set_dark(dark);
         set_text_scale(settings["text_scale"].as_f64().unwrap_or(1.0) as f32);
-        Look { dark: Signal::new(dark), scale: Signal::new(text_scale()), window: Rc::new(RefCell::new(None)), config }
+        Look { dark: Signal::new(dark), scale: Signal::new(text_scale()), window: Rc::new(RefCell::new(None)), floating: Rc::new(RefCell::new(None)), config }
     }
 
     fn save(&self, key: &str, value: serde_json::Value) {
@@ -50,8 +52,10 @@ impl Look {
     }
 
     fn apply(&self) {
-        if let Some(window) = self.window.borrow().as_ref() {
-            window.set_theme(uplifto());
+        for slot in [&self.window, &self.floating] {
+            if let Some(window) = slot.borrow().as_ref() {
+                window.set_theme(uplifto());
+            }
         }
     }
 
@@ -82,6 +86,50 @@ pub enum NetCommand {
     Reconnect(Accounts),
     /// Cambió algo que el overlay del chat tiene que volver a leer.
     ConfigChanged,
+    /// Pedirle una respuesta a la IA de los Personajes.
+    AiLlm { id: u64, cfg: serde_json::Value, system: String, messages: Vec<hub::aichar_llm::Turn> },
+    /// Probar la conexión con la IA.
+    AiTest(serde_json::Value),
+    /// Bajar el motor de Live2D a esa carpeta.
+    AiCore(std::path::PathBuf),
+    /// Una orden para las fuentes de video del Clipper.
+    Clipper(hub::clipper::Order),
+    /// Bajar una voz neuronal.
+    NeuralDownload(&'static str),
+    /// Una orden para la cuenta de Kick.
+    KickAccount(hub::kick_account::AccountOrder),
+    /// Una orden para Streamlabs y StreamElements.
+    AlertSource(hub::alert_sources::SourceOrder),
+    /// Bajar una imagen para la ventana.
+    FetchImage(String),
+    /// Buscar la foto de perfil de ese canal de Kick.
+    FetchProfile(String),
+    /// Una orden para el micrófono de los Personajes IA.
+    Mic(hub::mic::MicOrder),
+    /// Terminó de sonar la voz de un personaje.
+    AiPlayed(u64, Result<(), String>),
+    /// Una orden para OBS.
+    Obs(hub::obs::ObsCommand),
+    /// Las hotkeys globales del Control Deck.
+    Hotkeys(Vec<(u64, hub::hotkeys::Hotkey)>),
+    /// Preguntarle a Kick si existe ese canal.
+    ProbeKick(String),
+    /// Abrir o cerrar la conexión con el juego del Chaos Mod.
+    ChaosLink(hub::chaos::LinkOrder),
+    /// Un mensaje para el juego del Chaos Mod.
+    ChaosSend(String),
+    /// Buscar en internet los datos de un pedido de VideoShare.
+    VideoJob(hub::videoshare::Job),
+    /// Un efecto puntual para los overlays.
+    OverlayEvent(&'static str, serde_json::Value),
+    /// Pedirle a 7TV las fuentes de emotes.
+    LoadEmotes(u64, Vec<hub::emotes::Source>),
+    /// El estado de una herramienta para su overlay.
+    OverlayState(&'static str, serde_json::Value),
+    /// Cambiaron los ajustes del overlay de Alertas.
+    AlertsChanged,
+    /// Manda una alerta de ejemplo a OBS.
+    TestAlert(hub::alerts::AlertInput),
     /// Cómo terminó una copia de seguridad.
     BackupNotice(bool, String),
 }
@@ -181,6 +229,59 @@ impl SettingsForm {
         self.config.tools.iter().map(|t| t.port.to_string()).collect::<Vec<_>>().join(" · ")
     }
 
+    /// El link del overlay de una herramienta.
+    pub fn overlay_url(&self, id: &str) -> String {
+        self.ports.iter().find(|p| p.id == id).map(|p| p.url.clone()).unwrap_or_default()
+    }
+
+    /// El asistente se abre una sola vez, y solo si todavía no hay ningún usuario cargado.
+    pub fn should_welcome(&self) -> bool {
+        if self.config.store.settings()["welcomed"].as_bool().unwrap_or(false) {
+            return false;
+        }
+        if let Err(e) = self.config.store.set_value("welcomed", true.into()) {
+            tracing::warn!("{e}");
+        }
+        let accounts = self.config.accounts();
+        [accounts.kick, accounts.tiktok, accounts.twitch, accounts.youtube].iter().all(String::is_empty)
+    }
+
+    pub fn probe_kick(&self, user: String) {
+        let _ = self.net.send(NetCommand::ProbeKick(user));
+    }
+
+    pub fn test_alert(&self, user: &str) {
+        let _ = self.net.send(NetCommand::TestAlert(hub::alerts::sample_event("sub", "kick", user, 1, "")));
+    }
+
+    /// Guarda el usuario de Kick y conecta el chat.
+    pub fn save_kick(&self, user: &str) -> Result<(), String> {
+        if self.config.accounts().kick == user {
+            return Ok(());
+        }
+        self.kick.set_value(user);
+        self.save_accounts();
+        match self.accounts_status.peek() {
+            Some((false, e)) => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// Los links de esas herramientas, con su botón Copiar: (herramienta, nombre).
+    pub fn welcome_links(&self, tools: &[(&str, &str)]) -> Vec<BoxedWidget> {
+        let mut rows: Vec<BoxedWidget> = tools
+            .iter()
+            .map(|(id, name)| {
+                let url = self.overlay_url(id);
+                let mut cells = vec![name_cell(Box::new(label(*name, pal().ink_2, 13.0)), 110.0)];
+                cells.extend(copy_parts(&url, copy_link(url.clone(), self.link_status.clone())));
+                line(8.0, cells)
+            })
+            .collect();
+        rows.extend(status_line(&self.link_status));
+        rows
+    }
+
     fn save_accounts(&self) {
         let accounts = Accounts {
             kick: self.kick.value(),
@@ -195,6 +296,7 @@ impl SettingsForm {
                 self.tiktok.set_value(saved.tiktok.clone());
                 self.twitch.set_value(saved.twitch.clone());
                 self.youtube.set_value(saved.youtube.clone());
+                let _ = self.net.send(NetCommand::FetchProfile(saved.kick.clone()));
                 let _ = self.net.send(NetCommand::Reconnect(saved));
                 (true, "○ Guardado. Reconectando las plataformas que cambiaron.".to_string())
             }
@@ -204,6 +306,11 @@ impl SettingsForm {
 
     pub fn backup_notice(&self, ok: bool, content: String) {
         self.backup_status.set(Some((ok, content)));
+    }
+
+    /// Dónde está una insignia propia.
+    pub fn badge_file(&self, name: &str) -> std::path::PathBuf {
+        hub::chat_style::badge_dir(self.config.store.dir()).join(name)
     }
 
     /// Los filtros guardados, para el chat de la app.
@@ -315,6 +422,20 @@ pub fn obs_link_panel(form: &SettingsForm, id: &str) -> BoxedWidget {
     body.extend(status_line(&form.link_status));
     body.push(note("Agregalo en OBS como Fuente de navegador."));
     panel("Link para OBS", body)
+}
+
+/// Varios links de una misma herramienta: (ruta, nombre).
+pub fn obs_links_panel(form: &SettingsForm, id: &str, pages: &[(&str, &str)], hint: &str) -> BoxedWidget {
+    let url = form.ports.iter().find(|p| p.id == id).map(|p| p.url.clone()).unwrap_or_default();
+    let base = url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    let mut body = vec![note(hint)];
+    for (path, name) in pages {
+        let link = format!("{base}{path}");
+        body.push(paragraph(*name, pal().ink_2, 13.0));
+        body.push(copy_field(&link, copy_link(link.clone(), form.link_status.clone())));
+    }
+    body.extend(status_line(&form.link_status));
+    panel("Fuentes para OBS", body)
 }
 
 fn profile_panel(form: &SettingsForm) -> BoxedWidget {
@@ -443,6 +564,10 @@ fn backup_panel(form: &SettingsForm) -> BoxedWidget {
     body.extend(status_line(&form.backup_status));
     body.push(note("La copia no lleva tus claves (OBS, IA): al importar se conservan las de esta PC. Lo que había antes queda en _archive."));
     body.push(note(format!("Tus datos se guardan en {}", form.config.store.dir().display())));
+    let logs = form.config.store.dir().join("logs");
+    body.push(line(8.0, vec![small_button("Abrir el registro de la app", Kind::Ghost, move || {
+        let _ = std::process::Command::new("explorer").arg(&logs).spawn();
+    })]));
     let policy = form.config.backend_dir.join("..").join("POLITICA_DE_DATOS.md");
     if policy.is_file() {
         body.push(line(8.0, vec![small_button("Qué datos guarda la app", Kind::Ghost, move || {

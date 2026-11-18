@@ -1,0 +1,961 @@
+//! Video del Clipper: graba canales de Kick en pedazos, lee su chat y corta y exporta con ffmpeg
+//! (`app/clipper_sources.py`, `app/clip_render.py` y `app/clip_export.py`).
+
+use crate::clip_subs::{self, AssPlan};
+use crate::clipper::{ClipEvent, ExportJob, Order, SourceState, UploadPlan, YtOrder, OWN};
+use crate::whisper::{Whisper, Word};
+use crate::youtube_upload::YouTube;
+use crate::obs::ObsCommand;
+use futures_util::{SinkExt as _, StreamExt as _};
+use regex::Regex;
+use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead as _, BufReader};
+use std::os::windows::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use tokio::task::JoinHandle;
+use tokio_tungstenite::tungstenite::Message;
+
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+const PUSHER: &str = "wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.4.0&flash=false";
+const NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const VERTICAL: (i64, i64) = (1080, 1920);
+pub const QUALITIES: [(&str, &str); 3] = [("best", "La mejor (fuente)"), ("720", "720p"), ("480", "480p")];
+pub const LAYOUTS: [(&str, &str); 4] = [("original", "Original (horizontal)"), ("cam_top", "Vertical: cámara arriba y juego abajo"), ("blur", "Vertical: video al medio con fondo desenfocado"), ("crop", "Vertical: recorte del centro")];
+
+/// «https://kick.com/Spreen» o «spreen» -> «spreen» (vacío si no parece un canal).
+pub fn clean_slug(text: &str) -> String {
+    static SLUG: OnceLock<Regex> = OnceLock::new();
+    let re = SLUG.get_or_init(|| Regex::new(r"^(?:https?://)?(?:www\.)?(?:kick\.com/)?([A-Za-z0-9_\-]+)/?$").expect("expresión fija"));
+    re.captures(text.trim()).map_or_else(String::new, |c| c[1].to_lowercase())
+}
+
+pub(crate) fn parse_time(text: &str) -> Option<f64> {
+    chrono::DateTime::parse_from_rfc3339(text.trim()).ok().map(|t| t.timestamp_millis() as f64 / 1000.0)
+}
+
+fn join_url(base: &str, uri: &str) -> String {
+    if uri.starts_with("http") {
+        return uri.to_string();
+    }
+    let path = base.split('?').next().unwrap_or(base);
+    format!("{}/{uri}", path.rsplit_once('/').map_or(path, |(head, _)| head))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Variant {
+    pub url: String,
+    pub height: i64,
+    pub bandwidth: i64,
+}
+
+/// Lista maestra HLS -> variantes de mayor a menor.
+pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
+    static ATTR: OnceLock<Regex> = OnceLock::new();
+    let re = ATTR.get_or_init(|| Regex::new(r#"([A-Z\-]+)=("[^"]*"|[^,]*)"#).expect("expresión fija"));
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let mut found: Vec<Variant> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.starts_with("#EXT-X-STREAM-INF"))
+        .filter_map(|(index, line)| {
+            let uri = lines[index + 1..].iter().find(|l| !l.is_empty() && !l.starts_with('#'))?;
+            let attrs: HashMap<&str, &str> = re.captures_iter(line).filter_map(|c| Some((c.get(1)?.as_str(), c.get(2)?.as_str()))).collect();
+            let height = attrs.get("RESOLUTION").and_then(|r| r.trim_matches('"').split('x').nth(1)?.parse().ok()).unwrap_or(0);
+            Some(Variant { url: join_url(base, uri), height, bandwidth: attrs.get("BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0) })
+        })
+        .collect();
+    found.sort_by_key(|v| std::cmp::Reverse((v.height, v.bandwidth)));
+    found
+}
+
+pub fn pick_variant<'a>(variants: &'a [Variant], quality: &str) -> Option<&'a Variant> {
+    match quality.parse::<i64>() {
+        Ok(limit) => variants.iter().find(|v| v.height <= limit).or(variants.last()),
+        Err(_) => variants.first(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Segment {
+    pub seq: i64,
+    pub uri: String,
+    pub duration: f64,
+    pub at: Option<f64>,
+}
+
+/// Lista de un stream HLS -> (pedazos, duración objetivo, terminó).
+pub fn parse_media(text: &str, base: &str) -> (Vec<Segment>, f64, bool) {
+    let (mut seq, mut target, mut ended) = (0, 2.0, false);
+    let (mut duration, mut at) = (None, None);
+    let mut segments: Vec<Segment> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
+            seq = value.parse().unwrap_or(0);
+        } else if let Some(value) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
+            target = value.parse().unwrap_or(2.0);
+        } else if let Some(value) = line.strip_prefix("#EXT-X-PROGRAM-DATE-TIME:") {
+            at = parse_time(value);
+        } else if let Some(value) = line.strip_prefix("#EXTINF:") {
+            duration = value.split(',').next().and_then(|d| d.parse::<f64>().ok());
+        } else if line.starts_with("#EXT-X-ENDLIST") {
+            ended = true;
+        } else if !line.is_empty() && !line.starts_with('#') {
+            // Los que no traen hora la heredan del anterior
+            let inherited = segments.last().and_then(|p| Some(p.at? + p.duration));
+            segments.push(Segment { seq, uri: join_url(base, line), duration: duration.take().unwrap_or(target), at: at.take().or(inherited) });
+            seq += 1;
+        }
+    }
+    (segments, target, ended)
+}
+
+pub(crate) fn tool(name: &str) -> Command {
+    let mut command = Command::new(name);
+    command.creation_flags(NO_WINDOW);
+    command
+}
+
+pub fn has_ffmpeg() -> bool {
+    tool("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Probe {
+    pub duration: f64,
+    pub width: i64,
+    pub height: i64,
+    pub audio: bool,
+}
+
+pub fn probe(path: &Path) -> Probe {
+    let output = tool("ffprobe").args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]).arg(path).output();
+    let data: Value = output.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or(Value::Null);
+    let streams = data["streams"].as_array().cloned().unwrap_or_default();
+    let video = streams.iter().find(|s| s["codec_type"] == "video");
+    Probe {
+        duration: data["format"]["duration"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0.0),
+        width: video.and_then(|v| v["width"].as_i64()).unwrap_or(0),
+        height: video.and_then(|v| v["height"].as_i64()).unwrap_or(0),
+        audio: streams.iter().any(|s| s["codec_type"] == "audio"),
+    }
+}
+
+/// Corta sin recodificar: rápido, arranca en el keyframe más cercano.
+pub fn cut_copy(src: &Path, dest: &Path, start: f64, duration: f64) -> Result<(), String> {
+    let output = tool("ffmpeg")
+        .args(["-y", "-v", "error", "-ss", &format!("{:.3}", start.max(0.0)), "-i"])
+        .arg(src)
+        .args(["-t", &format!("{duration:.3}"), "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart"])
+        .arg(dest)
+        .output()
+        .map_err(|_| "falta ffmpeg (winget install Gyan.FFmpeg)".to_string())?;
+    if output.status.success() && dest.is_file() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    Err(error.lines().last().unwrap_or("ffmpeg no generó el archivo").to_string())
+}
+
+pub fn make_thumb(src: &Path, at: f64) {
+    let _ = tool("ffmpeg").args(["-y", "-v", "error", "-ss", &format!("{at:.2}"), "-i"]).arg(src).args(["-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4"]).arg(src.with_extension("jpg")).output();
+}
+
+fn even(value: f64) -> i64 {
+    let rounded = value.round() as i64;
+    rounded - rounded % 2
+}
+
+pub(crate) fn rect_px(rect: [f64; 4], w: i64, h: i64) -> (i64, i64, i64, i64) {
+    let [x, y, rw, rh] = rect.map(|v| v.clamp(0.0, 1.0));
+    let (rw, rh) = (rw.max(0.02), rh.max(0.02));
+    let (fw, fh) = (w as f64, h as f64);
+    (even(x * fw), even(y * fh), even(rw.min(1.0 - x) * fw).max(2), even(rh.min(1.0 - y) * fh).max(2))
+}
+
+/// Recorte con esa proporción. Sin zona, el más grande que entra, al centro.
+pub(crate) fn fit_crop(zone: Option<[f64; 4]>, w: i64, h: i64, aspect: f64) -> (i64, i64, i64, i64) {
+    let (fw, fh) = (w as f64, h as f64);
+    let (mut cw, mut ch) = if fw / fh < aspect { (fw, fw / aspect) } else { (fh * aspect, fh) };
+    let (mut cx, mut cy) = (fw / 2.0, fh / 2.0);
+    if let Some(zone) = zone {
+        let (zx, zy, zw, zh) = rect_px(zone, w, h);
+        (cx, cy) = ((zx + zw / 2) as f64, (zy + zh / 2) as f64);
+        cw = cw.min((zw as f64).max(zh as f64 * aspect));
+        ch = cw / aspect;
+    }
+    let (cw, ch) = (even(cw).max(2), even(ch).max(2));
+    (even((cx - cw as f64 / 2.0).max(0.0).min((w - cw) as f64)), even((cy - ch as f64 / 2.0).max(0.0).min((h - ch) as f64)), cw, ch)
+}
+
+pub(crate) fn cam_height(cam: [f64; 4], w: i64, h: i64) -> i64 {
+    let (_, _, cw, ch) = rect_px(cam, w, h);
+    let (vw, vh) = (VERTICAL.0 as f64, VERTICAL.1 as f64);
+    even((vw * ch as f64 / cw.max(1) as f64).max(vh * 0.25).min(vh * 0.5))
+}
+
+/// El filtro de video que deja la salida en `[v]`, con los textos si los hay.
+pub fn video_filter(job: &ExportJob, w: i64, h: i64, ass: Option<&str>) -> String {
+    let filter = base_filter(job, w, h);
+    match ass {
+        Some(name) => format!("{},ass={name}[v]", filter.trim_end_matches("[v]")),
+        None => filter,
+    }
+}
+
+fn base_filter(job: &ExportJob, w: i64, h: i64) -> String {
+    let (vw, vh) = VERTICAL;
+    let aspect = vw as f64 / vh as f64;
+    match (job.layout.as_str(), job.cam) {
+        ("cam_top", Some(cam)) => {
+            let top = cam_height(cam, w, h);
+            let (cx, cy, cw, ch) = rect_px(cam, w, h);
+            let (gx, gy, gw, gh) = fit_crop(job.game, w, h, vw as f64 / (vh - top) as f64);
+            format!("[0:v]split=2[c][g];[c]crop={cw}:{ch}:{cx}:{cy},scale={vw}:{top}:force_original_aspect_ratio=increase,crop={vw}:{top},setsar=1[top];[g]crop={gw}:{gh}:{gx}:{gy},scale={vw}:{},setsar=1[bottom];[top][bottom]vstack=inputs=2,format=yuv420p[v]", vh - top)
+        }
+        ("blur", _) => format!("[0:v]split=2[b][f];[b]scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},boxblur=10:2,scale={vw}:{vh},setsar=1[bg];[f]scale={vw}:-2,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]", vw / 4, vh / 4, vw / 4, vh / 4),
+        ("crop" | "cam_top", _) => {
+            let (gx, gy, gw, gh) = fit_crop(job.crop.or(job.game), w, h, aspect);
+            format!("[0:v]crop={gw}:{gh}:{gx}:{gy},scale={vw}:{vh},setsar=1,format=yuv420p[v]")
+        }
+        _ => "[0:v]format=yuv420p[v]".to_string(),
+    }
+}
+
+fn encoder_args(name: &str, quality: &str) -> Vec<String> {
+    let (rate, peak, crf) = if quality == "media" { ("6M", "9M", 25) } else { ("10M", "14M", 21) };
+    let list: Vec<String> = match name {
+        "h264_nvenc" => vec!["-c:v", name, "-preset", "p5", "-rc", "vbr", "-cq", &(crf + 2).to_string(), "-b:v", rate, "-maxrate", peak].into_iter().map(str::to_string).collect(),
+        "h264_amf" => ["-c:v", name, "-quality", "quality", "-rc", "vbr_peak", "-b:v", rate, "-maxrate", peak].map(str::to_string).to_vec(),
+        "h264_qsv" => ["-c:v", name, "-b:v", rate, "-maxrate", peak].map(str::to_string).to_vec(),
+        _ => vec!["-c:v", "libx264", "-preset", "veryfast", "-crf", &crf.to_string(), "-maxrate", peak, "-bufsize", peak].into_iter().map(str::to_string).collect(),
+    };
+    list
+}
+
+/// Codificadores H.264 que andan en esta compu, del más rápido al más compatible.
+fn encoders() -> Vec<String> {
+    static FOUND: OnceLock<Vec<String>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let listed = tool("ffmpeg").args(["-hide_banner", "-encoders"]).output().map_or_else(|_| String::new(), |o| String::from_utf8_lossy(&o.stdout).to_string());
+            let works = |name: &str| tool("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.2", "-frames:v", "2", "-c:v", name, "-f", "null", "-"]).output().is_ok_and(|o| o.status.success());
+            let mut list: Vec<String> = ["h264_nvenc", "h264_amf", "h264_qsv"].iter().filter(|name| listed.contains(&format!(" {name} ")) && works(name)).map(ToString::to_string).collect();
+            list.push("libx264".to_string());
+            list
+        })
+        .clone()
+}
+
+/// Archivo de la exportación, sin pisar una anterior.
+pub fn export_path(name: &str, layout: &str, folder: &Path) -> PathBuf {
+    let clean: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { ' ' } else { c }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean: String = clean.trim_matches([' ', '.']).chars().take(80).collect();
+    let clean = if clean.is_empty() { "clip".to_string() } else { clean };
+    let base = format!("{clean} - {}", if layout == "original" { "horizontal" } else { "vertical" });
+    let mut path = folder.join(format!("{base}.mp4"));
+    let mut number = 2;
+    while path.exists() {
+        path = folder.join(format!("{base} ({number}).mp4"));
+        number += 1;
+    }
+    path
+}
+
+/// El tamaño del video exportado.
+fn output_size(layout: &str, w: i64, h: i64) -> (i64, i64) {
+    if layout == "original" {
+        (w, h)
+    } else {
+        VERTICAL
+    }
+}
+
+fn export_args(job: &ExportJob, info: Probe, dest: &Path, encoder: &str, ass: Option<&str>) -> Vec<String> {
+    let duration = (job.end - job.start).max(0.1);
+    let kept = duration - job.cuts.iter().map(|(a, b)| b - a).sum::<f64>();
+    let mut filter = video_filter(job, info.width, info.height, ass);
+    let mut audio = Vec::new();
+    if !job.cuts.is_empty() {
+        // Con -ss antes de -i los tiempos arrancan en 0: los tramos van relativos al inicio
+        let gone = job.cuts.iter().map(|(a, b)| format!("between(t,{:.3},{:.3})", a - job.start, b - job.start)).collect::<Vec<_>>().join("+");
+        filter = filter.replacen("[0:v]", &format!("[0:v]select='not({gone})',setpts=N/FRAME_RATE/TB[v0];[v0]"), 1);
+        audio.push(format!("aselect='not({gone})',asetpts=N/SR/TB"));
+    }
+    if job.norm {
+        audio.push("loudnorm=I=-14:TP=-1.5:LRA=11".to_string());
+    }
+    if job.fade {
+        audio.push(format!("afade=t=in:d=0.15,afade=t=out:st={:.3}:d=0.35", (kept - 0.35).max(0.0)));
+    }
+    let mut args: Vec<String> = ["-y", "-hide_banner", "-v", "error", "-progress", "pipe:1", "-nostats", "-ss"].map(str::to_string).to_vec();
+    args.extend([format!("{:.3}", job.start.max(0.0)), "-t".to_string(), format!("{duration:.3}"), "-i".to_string(), job.src.display().to_string()]);
+    if info.audio && !audio.is_empty() {
+        args.extend(["-filter_complex".to_string(), format!("{filter};[0:a:0]{}[a]", audio.join(",")), "-map".to_string(), "[v]".to_string(), "-map".to_string(), "[a]".to_string()]);
+    } else {
+        args.extend(["-filter_complex".to_string(), filter, "-map".to_string(), "[v]".to_string(), "-map".to_string(), "0:a:0?".to_string()]);
+    }
+    args.extend(encoder_args(encoder, &job.quality));
+    args.extend(["-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart"].map(str::to_string));
+    args.push(dest.display().to_string());
+    args
+}
+
+fn work_folder() -> PathBuf {
+    std::env::temp_dir().join("streamer_hub_clipper_rs").join("trabajo")
+}
+
+/// Escribe el .ass del clip. Devuelve su nombre, o `None` si no lleva textos.
+fn write_ass(job: &ExportJob, info: Probe, folder: &Path) -> Result<Option<String>, String> {
+    let mut groups = if job.subs { clip_subs::group_words(&job.words) } else { Vec::new() };
+    if let Some(text) = job.subs_text.as_deref().filter(|_| !groups.is_empty()) {
+        groups = clip_subs::apply_text(&groups, text);
+    }
+    if groups.is_empty() && job.title.is_empty() {
+        return Ok(None);
+    }
+    let (width, height) = output_size(&job.layout, info.width, info.height);
+    let plan = AssPlan { width, height, start: job.start, end: job.end, style: &job.style, title: &job.title, upper: job.upper, cuts: &job.cuts };
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let name = format!("subs_{}.ass", job.clip.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
+    std::fs::write(folder.join(&name), clip_subs::build_ass(&groups, &plan, &job.texts)).map_err(|e| e.to_string())?;
+    Ok(Some(name))
+}
+
+/// Exporta un clip probando los codificadores. Corre en un hilo.
+fn encode(job: &ExportJob, cancel: &AtomicBool, progress: &dyn Fn(f64, String)) -> Result<PathBuf, String> {
+    let info = probe(&job.src);
+    if info.width == 0 {
+        return Err("no se pudo leer el video".to_string());
+    }
+    std::fs::create_dir_all(&job.folder).map_err(|e| e.to_string())?;
+    let dest = export_path(&job.name, &job.layout, &job.folder);
+    let total = (job.end - job.start - job.cuts.iter().map(|(a, b)| b - a).sum::<f64>()).max(0.1);
+    let folder = work_folder();
+    let ass = write_ass(job, info, &folder)?;
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let mut last = "ffmpeg no generó el archivo".to_string();
+    for encoder in encoders() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Cancelado.".to_string());
+        }
+        let mut child = tool("ffmpeg").current_dir(&folder).args(export_args(job, info, &dest, &encoder, ass.as_deref())).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| "falta ffmpeg (winget install Gyan.FFmpeg)".to_string())?;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let errors = std::thread::spawn(move || stderr.map(|s| BufReader::new(s).lines().map_while(Result::ok).last().unwrap_or_default()).unwrap_or_default());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stdout.into_iter().flat_map(|s| BufReader::new(s).lines().map_while(Result::ok)) {
+                let _ = sender.send(line);
+            }
+        });
+        let status = loop {
+            while let Ok(line) = receiver.try_recv() {
+                if let Some(value) = line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<f64>().ok()) {
+                    progress((value / 1e6 / total).clamp(0.0, 1.0), format!("Exportando con {encoder}…"));
+                }
+            }
+            if cancel.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&dest);
+                return Err("Cancelado.".to_string());
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+                Err(e) => return Err(e.to_string()),
+            }
+        };
+        if status.success() && dest.is_file() {
+            return Ok(dest);
+        }
+        last = errors.join().unwrap_or_default();
+        let _ = std::fs::remove_file(&dest);
+    }
+    Err(last)
+}
+
+/// Un cuadro de cómo va a salir la exportación, con sus textos.
+fn preview_png(job: &ExportJob, at: f64) -> Option<PathBuf> {
+    let info = probe(&job.src);
+    if info.width == 0 {
+        return None;
+    }
+    let folder = work_folder();
+    std::fs::create_dir_all(&folder).ok()?;
+    // Los textos se arman para los segundos que siguen a este cuadro
+    let part = ExportJob { start: at, end: at + 5.0, cuts: Vec::new(), ..job.clone() };
+    let ass = write_ass(&part, info, &folder).ok()?;
+    let (width, height) = output_size(&job.layout, info.width, info.height);
+    let shown = if height > width { 200 } else { 330 };
+    let filter = video_filter(&part, info.width, info.height, ass.as_deref());
+    let filter = format!("{},scale={shown}:-2[v]", filter.trim_end_matches("[v]"));
+    let name: String = job.clip.chars().filter(char::is_ascii_alphanumeric).collect();
+    let dest = folder.join(format!("vista_{name}.png"));
+    let done = tool("ffmpeg").current_dir(&folder).args(["-y", "-v", "error", "-ss", &format!("{:.3}", at.max(0.0)), "-i"]).arg(&job.src).args(["-filter_complex", &filter, "-map", "[v]", "-frames:v", "1"]).arg(&dest).output().ok()?;
+    (done.status.success() && dest.is_file()).then_some(dest)
+}
+
+/// Pasa a texto el audio de un clip.
+async fn transcribe(whisper: &Whisper, src: &Path, model: &str, language: &str) -> Result<Vec<Word>, String> {
+    let folder = work_folder();
+    tokio::fs::create_dir_all(&folder).await.map_err(|e| e.to_string())?;
+    let audio = folder.join(format!("audio_{}.f32", std::process::id()));
+    let (input, output) = (src.to_path_buf(), audio.clone());
+    let done = tokio::task::spawn_blocking(move || tool("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(input).args(["-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le"]).arg(output).output()).await.map_err(|e| e.to_string())?.map_err(|_| "falta ffmpeg".to_string())?;
+    if !done.status.success() {
+        return Err("El clip no tiene audio.".to_string());
+    }
+    let result = whisper.transcribe(&audio, model, language, true).await.map(|t| t.words);
+    let _ = tokio::fs::remove_file(&audio).await;
+    result
+}
+
+/// Los últimos minutos del stream en disco.
+pub struct SegmentBuffer {
+    folder: PathBuf,
+    pub keep: f64,
+    items: VecDeque<(i64, f64, f64, PathBuf)>,
+}
+
+impl SegmentBuffer {
+    fn new(folder: PathBuf, keep: f64) -> Self {
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::create_dir_all(&folder);
+        SegmentBuffer { folder, keep, items: VecDeque::new() }
+    }
+
+    fn add(&mut self, seq: i64, at: f64, duration: f64, data: &[u8]) {
+        let path = self.folder.join(format!("{seq}.ts"));
+        if std::fs::write(&path, data).is_err() {
+            return;
+        }
+        // Otra transmisión o un salto: lo viejo ya no sirve para cortar junto con lo nuevo
+        if self.items.back().is_some_and(|last| at < last.1 - 1.0 || seq <= last.0) {
+            self.items.drain(..).for_each(|item| {
+                let _ = std::fs::remove_file(item.3);
+            });
+        }
+        self.items.push_back((seq, at, duration, path));
+        while let (Some(first), Some(last)) = (self.items.front(), self.items.back()) {
+            if last.1 + last.2 - first.1 <= self.keep {
+                break;
+            }
+            if let Some(item) = self.items.pop_front() {
+                let _ = std::fs::remove_file(item.3);
+            }
+        }
+    }
+
+    pub fn span(&self) -> Option<(f64, f64)> {
+        Some((self.items.front()?.1, self.items.back().map(|l| l.1 + l.2)?))
+    }
+
+    fn covering(&self, start: f64, end: f64) -> Vec<(f64, PathBuf)> {
+        self.items.iter().filter(|i| i.1 + i.2 > start && i.1 < end).map(|i| (i.1, i.3.clone())).collect()
+    }
+}
+
+pub(crate) fn cut_segments(segments: &[(f64, PathBuf)], start: f64, end: f64, dest: &Path) -> Result<(), String> {
+    let temp = dest.with_extension("ts");
+    let mut joined = Vec::new();
+    segments.iter().filter_map(|(_, path)| std::fs::read(path).ok()).for_each(|data| joined.extend(data));
+    std::fs::write(&temp, joined).map_err(|e| e.to_string())?;
+    let first = segments.first().map_or(start, |s| s.0);
+    let result = cut_copy(&temp, dest, start - first, end - start.max(first));
+    let _ = std::fs::remove_file(temp);
+    result
+}
+
+type Emit = Arc<dyn Fn(ClipEvent) + Send + Sync>;
+
+async fn fetch(client: &reqwest::Client, url: &str) -> Result<String, Option<u16>> {
+    let response = client.get(url).header("Accept", "*/*").send().await.map_err(|_| None)?;
+    if !response.status().is_success() {
+        return Err(Some(response.status().as_u16()));
+    }
+    response.text().await.map_err(|_| None)
+}
+
+/// Chat público del canal, por el websocket de Kick.
+async fn run_chat(id: String, room: i64, channel: i64, state: Arc<Mutex<SourceState>>, emit: Emit) {
+    static EMOTE: OnceLock<Regex> = OnceLock::new();
+    let emote = EMOTE.get_or_init(|| Regex::new(r"\[emote:\d+:([^\]]+)\]").expect("expresión fija"));
+    let set_ok = |ok: bool| {
+        let mut current = state.lock().unwrap();
+        if current.chat_ok != ok {
+            current.chat_ok = ok;
+            emit(ClipEvent::Source(current.clone()));
+        }
+    };
+    loop {
+        if let Ok((mut socket, _)) = tokio_tungstenite::connect_async(PUSHER).await {
+            while let Some(Ok(frame)) = socket.next().await {
+                let Message::Text(text) = frame else { continue };
+                let Ok(message) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+                let now = crate::summary::now_secs();
+                let data: Value = message["data"].as_str().and_then(|d| serde_json::from_str(d).ok()).unwrap_or(Value::Null);
+                match message["event"].as_str().unwrap_or("") {
+                    "pusher:connection_established" => {
+                        for name in [format!("chatrooms.{room}.v2"), format!("channel.{channel}")] {
+                            let _ = socket.send(Message::text(json!({ "event": "pusher:subscribe", "data": { "auth": "", "channel": name } }).to_string())).await;
+                        }
+                    }
+                    "pusher:ping" => {
+                        let _ = socket.send(Message::text(json!({ "event": "pusher:pong", "data": {} }).to_string())).await;
+                    }
+                    "pusher_internal:subscription_succeeded" => set_ok(true),
+                    "App\\Events\\ChatMessageEvent" => {
+                        let text = emote.replace_all(data["content"].as_str().unwrap_or(""), "$1").to_string();
+                        emit(ClipEvent::Chat { source: id.clone(), user: data["sender"]["username"].as_str().unwrap_or("").to_string(), text, at: now });
+                    }
+                    "App\\Events\\GiftedSubscriptionsEvent" => {
+                        let count = data["gifted_usernames"].as_array().map_or(0, Vec::len);
+                        let amount = if count > 0 { count as f64 } else { data["quantity"].as_f64().unwrap_or(1.0) };
+                        let user = data["gifter_username"].as_str().or(data["username"].as_str()).unwrap_or("").to_string();
+                        emit(ClipEvent::Alert { source: id.clone(), kind: "gift".to_string(), user, amount, at: now });
+                    }
+                    "App\\Events\\StreamHostEvent" => {
+                        emit(ClipEvent::Alert { source: id.clone(), kind: "raid".to_string(), user: data["host_username"].as_str().unwrap_or("").to_string(), amount: data["number_viewers"].as_f64().unwrap_or(0.0), at: now });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        set_ok(false);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+struct Kick {
+    id: String,
+    voice: Arc<AtomicBool>,
+    slug: String,
+    quality: String,
+    buffer: Arc<Mutex<SegmentBuffer>>,
+    state: Arc<Mutex<SourceState>>,
+    emit: Emit,
+    client: reqwest::Client,
+}
+
+impl Kick {
+    fn set(&self, status: &'static str, text: &str, live: bool) {
+        let mut state = self.state.lock().unwrap();
+        (state.status, state.live) = (status, live);
+        state.text = text.to_string();
+        state.span = self.buffer.lock().unwrap().span();
+        (self.emit)(ClipEvent::Source(state.clone()));
+    }
+
+    async fn record(&self, url: &str) {
+        let (mut last_seq, mut fails) = (-1, 0);
+        let refresh_at = crate::summary::now_secs() + 120.0;
+        loop {
+            let Ok(text) = fetch(&self.client, url).await else {
+                fails += 1;
+                if fails >= 3 {
+                    self.set("error", "Se cortó el stream, reintentando…", false);
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                continue;
+            };
+            fails = 0;
+            let (segments, target, ended) = parse_media(&text, url);
+            if ended {
+                self.set("idle", "Terminó la transmisión", false);
+                return;
+            }
+            for segment in segments {
+                let span = self.buffer.lock().unwrap().span();
+                let known = match (segment.at, span) {
+                    (Some(at), Some((_, until))) => at < until - 0.5,
+                    (None, _) => segment.seq <= last_seq,
+                    _ => false,
+                };
+                if known {
+                    continue;
+                }
+                let Ok(response) = self.client.get(&segment.uri).send().await else { continue };
+                let Ok(data) = response.bytes().await else { continue };
+                let now = crate::summary::now_secs();
+                let delay = self.state.lock().unwrap().delay;
+                let at = segment.at.unwrap_or(now - delay - segment.duration);
+                self.buffer.lock().unwrap().add(segment.seq, at, segment.duration, &data);
+                if self.voice.load(Ordering::Relaxed) {
+                    let (emit, source, audio) = (self.emit.clone(), self.id.clone(), data.to_vec());
+                    tokio::task::spawn_blocking(move || {
+                        let points = crate::clip_audio::loudness(audio).into_iter().map(|(offset, db)| (at + offset, db)).collect();
+                        emit(ClipEvent::Loudness { source, points });
+                    });
+                }
+                last_seq = segment.seq;
+                let lag = now - (at + segment.duration);
+                if (0.0..60.0).contains(&lag) {
+                    // Lo que tarda en llegar el video es parecido a lo que ve el chat
+                    self.state.lock().unwrap().delay += (lag + 1.5 - delay) * 0.2;
+                }
+            }
+            self.set("live", "En vivo", true);
+            if crate::summary::now_secs() > refresh_at {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs_f64((target / 2.0).max(0.7))).await;
+        }
+    }
+
+    async fn run(self) {
+        let id = format!("kick:{}", self.slug);
+        let mut chat: Option<JoinHandle<()>> = None;
+        loop {
+            let info: Value = match fetch(&self.client, &format!("https://kick.com/api/v2/channels/{}", self.slug)).await {
+                Ok(text) => serde_json::from_str(&text).unwrap_or(Value::Null),
+                Err(Some(404)) => {
+                    self.set("error", "No existe ese canal", false);
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    continue;
+                }
+                Err(Some(code)) => {
+                    self.set("error", &format!("Kick respondió {code}"), false);
+                    tokio::time::sleep(Duration::from_secs(20)).await;
+                    continue;
+                }
+                Err(None) => {
+                    self.set("error", "Sin conexión con Kick", false);
+                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    continue;
+                }
+            };
+            if let Some(name) = info["user"]["username"].as_str() {
+                self.state.lock().unwrap().name = name.to_string();
+            }
+            if let (None, Some(room)) = (&chat, info["chatroom"]["id"].as_i64()) {
+                chat = Some(tokio::spawn(run_chat(id.clone(), room, info["id"].as_i64().unwrap_or(0), self.state.clone(), self.emit.clone())));
+            }
+            let stream = &info["livestream"];
+            let Some(master) = info["playback_url"].as_str().filter(|_| stream["is_live"] == true) else {
+                self.set("idle", "Fuera de línea", false);
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                continue;
+            };
+            self.state.lock().unwrap().viewers = stream["viewer_count"].as_i64().unwrap_or(0);
+            let variants = fetch(&self.client, master).await.map(|t| parse_master(&t, master)).unwrap_or_default();
+            let Some(variant) = pick_variant(&variants, &self.quality) else {
+                self.set("error", "No se pudo abrir el stream", false);
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                continue;
+            };
+            self.record(&variant.url).await;
+        }
+    }
+}
+
+struct Watched {
+    task: JoinHandle<()>,
+    buffer: Arc<Mutex<SegmentBuffer>>,
+    folder: PathBuf,
+}
+
+/// Las tareas de video del Clipper. Vive en el hilo de red.
+pub struct Links {
+    emit: Emit,
+    obs: UnboundedSender<ObsCommand>,
+    watched: HashMap<String, Watched>,
+    exports: UnboundedSender<ExportJob>,
+    cancel: Arc<AtomicBool>,
+    voice: Arc<AtomicBool>,
+    vod_cancel: Arc<AtomicBool>,
+    whisper: Whisper,
+    youtube: YouTube,
+}
+
+/// Sube un video y avisa cómo va.
+async fn upload_video(youtube: &YouTube, clip: &str, file: &Path, plan: &UploadPlan, cancel: &AtomicBool, emit: &Emit) -> Result<(), String> {
+    let video = youtube.upload(file, &plan.title, &plan.description, &plan.privacy, cancel, |fraction| emit(ClipEvent::Progress { clip: clip.to_string(), fraction, text: "Subiendo a YouTube…".to_string() })).await?;
+    emit(ClipEvent::Uploaded { clip: clip.to_string(), file: file.display().to_string(), video });
+    Ok(())
+}
+
+impl Links {
+    pub fn new(emit: impl Fn(ClipEvent) + Send + Sync + 'static, obs: UnboundedSender<ObsCommand>, whisper: Whisper, youtube: YouTube) -> Self {
+        let emit: Emit = Arc::new(emit);
+        {
+            let (emit, youtube) = (emit.clone(), youtube.clone());
+            tokio::spawn(async move { emit(ClipEvent::YouTube(youtube.state().await)) });
+        }
+        let (exports, mut jobs) = unbounded_channel::<ExportJob>();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (worker, flag, listener, account) = (emit.clone(), cancel.clone(), whisper.clone(), youtube.clone());
+        tokio::spawn(async move {
+            let (mut done, mut errors) = (0, 0);
+            while let Some(mut job) = jobs.recv().await {
+                let (emit, stop) = (worker.clone(), flag.clone());
+                let clip = job.clip.clone();
+                let layout = job.layout.clone();
+                let upload = job.upload.take();
+                if job.subs && job.words.is_empty() && crate::whisper::find_python().await.is_some() {
+                    worker(ClipEvent::Progress { clip: clip.clone(), fraction: 0.0, text: "Transcribiendo…".to_string() });
+                    let result = transcribe(&listener, &job.src, &job.model, &job.language).await;
+                    if let Ok(words) = &result {
+                        job.words = words.clone();
+                    }
+                    worker(ClipEvent::Transcribed { clip: clip.clone(), result });
+                }
+                let result = tokio::task::spawn_blocking(move || {
+                    let id = job.clip.clone();
+                    encode(&job, &stop, &|fraction, text| emit(ClipEvent::Progress { clip: id.clone(), fraction, text }))
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+                done += 1;
+                match result {
+                    Ok(dest) => {
+                        worker(ClipEvent::Exported { clip: clip.clone(), dest: dest.display().to_string(), layout });
+                        if let Some(plan) = upload {
+                            if let Err(why) = upload_video(&account, &clip, &dest, &plan, &flag, &worker).await {
+                                errors += 1;
+                                worker(ClipEvent::ExportFailed { clip, why });
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        errors += 1;
+                        worker(ClipEvent::ExportFailed { clip, why });
+                    }
+                }
+                if jobs.is_empty() {
+                    worker(ClipEvent::ExportsIdle { done, errors });
+                    (done, errors) = (0, 0);
+                    flag.store(false, Ordering::Relaxed);
+                }
+            }
+        });
+        Links { emit, obs, watched: HashMap::new(), exports, cancel, voice: Arc::new(AtomicBool::new(true)), vod_cancel: Arc::new(AtomicBool::new(false)), whisper, youtube }
+    }
+
+    pub fn handle(&mut self, order: Order) {
+        match order {
+            Order::Watch { slug, quality, keep } => self.watch(slug, quality, keep),
+            Order::Unwatch(id) => {
+                if let Some(item) = self.watched.remove(&id) {
+                    item.task.abort();
+                    let _ = std::fs::remove_dir_all(item.folder);
+                }
+            }
+            Order::SetKeep(keep) => self.watched.values().for_each(|item| item.buffer.lock().unwrap().keep = keep),
+            Order::Cut { moment, source, start, end, dest, thumb_at, delete_replay } => self.cut(moment, source, start, end, dest, thumb_at, delete_replay),
+            Order::Export(job) => {
+                self.cancel.store(false, Ordering::Relaxed);
+                let _ = self.exports.send(*job);
+            }
+            Order::CancelExports => self.cancel.store(true, Ordering::Relaxed),
+            Order::SetVoice(on) => self.voice.store(on, Ordering::Relaxed),
+            Order::Preview { job, at } => {
+                let emit = self.emit.clone();
+                tokio::task::spawn_blocking(move || {
+                    let path = preview_png(&job, at);
+                    emit(ClipEvent::Preview { clip: job.clip.clone(), path });
+                });
+            }
+            Order::Transcribe { clip, src, model, language } => {
+                let (emit, whisper) = (self.emit.clone(), self.whisper.clone());
+                tokio::spawn(async move {
+                    let result = transcribe(&whisper, &src, &model, &language).await;
+                    emit(ClipEvent::Transcribed { clip, result });
+                });
+            }
+            Order::FindVods(text) => {
+                let emit = self.emit.clone();
+                tokio::spawn(async move { emit(ClipEvent::VodList(crate::clip_vod::find_vods(&text).await)) });
+            }
+            Order::ScanVod(scan) => {
+                self.vod_cancel.store(false, Ordering::Relaxed);
+                tokio::spawn(crate::clip_vod::run(*scan, self.vod_cancel.clone(), self.emit.clone()));
+            }
+            Order::CancelVod => self.vod_cancel.store(true, Ordering::Relaxed),
+            Order::YouTube(order) => {
+                let (emit, youtube) = (self.emit.clone(), self.youtube.clone());
+                tokio::spawn(async move {
+                    let result = match order {
+                        YtOrder::SetClient(path) => youtube.set_client(&path).await.map(|()| "Credenciales guardadas: ya podés conectar.".to_string()),
+                        YtOrder::Connect => youtube.connect().await.map(|channel| format!("Conectado: {channel}")),
+                        YtOrder::Disconnect => {
+                            youtube.disconnect().await;
+                            Ok("Cuenta desconectada.".to_string())
+                        }
+                    };
+                    emit(ClipEvent::YouTubeDone(result));
+                    emit(ClipEvent::YouTube(youtube.state().await));
+                });
+            }
+            Order::Upload { clip, file, title, description, privacy } => {
+                let (emit, youtube, cancel) = (self.emit.clone(), self.youtube.clone(), self.cancel.clone());
+                tokio::spawn(async move {
+                    let plan = UploadPlan { title, description, privacy };
+                    if let Err(why) = upload_video(&youtube, &clip, &file, &plan, &cancel, &emit).await {
+                        emit(ClipEvent::ExportFailed { clip, why });
+                    }
+                });
+            }
+        }
+    }
+
+    fn watch(&mut self, slug: String, quality: String, keep: f64) {
+        let id = format!("kick:{slug}");
+        let folder = std::env::temp_dir().join("streamer_hub_clipper_rs").join(&slug);
+        let buffer = Arc::new(Mutex::new(SegmentBuffer::new(folder.clone(), keep)));
+        let state = Arc::new(Mutex::new(SourceState::starting(&id, &slug)));
+        let Ok(client) = reqwest::Client::builder().user_agent(UA).timeout(Duration::from_secs(10)).build() else { return };
+        let task = tokio::spawn(Kick { id: id.clone(), voice: self.voice.clone(), slug, quality, buffer: buffer.clone(), state, emit: self.emit.clone(), client }.run());
+        self.watched.insert(id, Watched { task, buffer, folder });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cut(&self, moment: String, source: String, start: f64, end: f64, dest: PathBuf, thumb_at: f64, delete_replay: bool) {
+        if source == OWN {
+            let _ = self.obs.send(ObsCommand::ReplayClip { moment, start, end, dest, thumb_at, delete_replay });
+            return;
+        }
+        let Some(buffer) = self.watched.get(&source).map(|w| w.buffer.clone()) else { return };
+        let emit = self.emit.clone();
+        tokio::task::spawn_blocking(move || {
+            let segments = buffer.lock().unwrap().covering(start, end);
+            let result = if segments.is_empty() { Err("esa parte ya no está en el buffer".to_string()) } else { cut_segments(&segments, start, end, &dest) };
+            emit(ClipEvent::CutDone { moment, result: result.map(|()| finish_clip(&dest, thumb_at)) });
+        });
+    }
+}
+
+/// Mide el clip y le saca la miniatura. Devuelve su ruta y duración.
+pub fn finish_clip(dest: &Path, thumb_at: f64) -> (PathBuf, f64) {
+    let duration = probe(dest).duration;
+    make_thumb(dest, thumb_at.min(duration * 0.6));
+    (dest.to_path_buf(), duration)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MASTER: &str = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900,RESOLUTION=852x480\n480/i.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6000,RESOLUTION=1920x1080,FRAME-RATE=60\nhttps://cdn.test/1080.m3u8\n";
+    const MEDIA: &str = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:10\n#EXT-X-PROGRAM-DATE-TIME:2026-10-09T02:26:07.500Z\n#EXTINF:2.000,\na.ts\n#EXTINF:1.5,\nb.ts\n";
+
+    fn job(layout: &str) -> ExportJob {
+        ExportJob { clip: "c".into(), name: "n".into(), layout: layout.into(), end: 10.0, quality: "alta".into(), norm: true, ..ExportJob::default() }
+    }
+
+    #[test]
+    fn limpia_el_canal() {
+        assert_eq!(clean_slug("https://kick.com/Spreen/"), "spreen");
+        assert_eq!(clean_slug("spreen"), "spreen");
+        assert_eq!(clean_slug("https://otra.com/a/b"), "");
+    }
+
+    #[test]
+    fn elige_la_calidad() {
+        let variants = parse_master(MASTER, "https://cdn.test/master.m3u8?t=1");
+        assert_eq!((variants[0].height, variants[1].url.as_str()), (1080, "https://cdn.test/480/i.m3u8"));
+        assert_eq!(pick_variant(&variants, "720").unwrap().height, 480);
+        assert_eq!(pick_variant(&variants, "best").unwrap().height, 1080);
+    }
+
+    #[test]
+    fn lee_los_pedazos_con_su_hora() {
+        let (segments, target, ended) = parse_media(MEDIA, "https://cdn.test/i.m3u8");
+        assert_eq!((segments.len(), target, ended), (2, 2.0, false));
+        assert_eq!(segments[1].seq, 11);
+        assert_eq!(segments[1].at.unwrap() - segments[0].at.unwrap(), 2.0);
+    }
+
+    #[test]
+    fn arma_los_filtros_de_cada_formato() {
+        assert_eq!(video_filter(&job("original"), 1920, 1080, None), "[0:v]format=yuv420p[v]");
+        assert_eq!(video_filter(&job("original"), 1920, 1080, Some("a.ass")), "[0:v]format=yuv420p,ass=a.ass[v]");
+        assert!(video_filter(&job("crop"), 1920, 1080, None).starts_with("[0:v]crop=608:1080:656:0,scale=1080:1920"));
+        assert!(video_filter(&job("blur"), 1920, 1080, None).contains("boxblur"));
+        let mut cam = job("cam_top");
+        cam.cam = Some([0.0, 0.0, 0.25, 0.25]);
+        assert!(video_filter(&cam, 1920, 1080, None).contains("vstack=inputs=2"));
+    }
+
+    #[test]
+    fn quita_los_tramos_del_video_y_del_sonido() {
+        let info = Probe { duration: 10.0, width: 1920, height: 1080, audio: true };
+        let mut cut = job("original");
+        cut.cuts = vec![(2.0, 4.0)];
+        let args = export_args(&cut, info, Path::new("salida.mp4"), "libx264", None).join(" ");
+        assert!(args.contains("[0:v]select='not(between(t,2.000,4.000))',setpts=N/FRAME_RATE/TB[v0];[v0]format=yuv420p[v]"));
+        assert!(args.contains("[0:a:0]aselect='not(between(t,2.000,4.000))',asetpts=N/SR/TB,loudnorm"));
+    }
+
+    /// Exporta de verdad con ffmpeg (si está instalado): recorte, tramo quitado, subtítulos y título.
+    #[test]
+    fn exporta_un_clip_de_verdad() {
+        if !has_ffmpeg() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("hub_export_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let src = folder.join("origen.mp4");
+        let made = tool("ffmpeg").args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=8", "-f", "lavfi", "-i", "sine=frequency=440:duration=8", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]).arg(&src).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        let export = ExportJob {
+            clip: "prueba1".into(),
+            name: "prueba".into(),
+            src: src.clone(),
+            folder: folder.join("salida"),
+            layout: "crop".into(),
+            start: 1.0,
+            end: 7.0,
+            quality: "media".into(),
+            norm: true,
+            fade: true,
+            cuts: vec![(3.0, 5.0)],
+            subs: true,
+            words: vec![Word { s: 1.5, e: 2.0, w: "hola".into() }, Word { s: 2.0, e: 2.5, w: "chat".into() }],
+            title: "Título: de prueba".into(),
+            style: "karaoke".into(),
+            texts: json!({}),
+            ..ExportJob::default()
+        };
+        let dest = encode(&export, &AtomicBool::new(false), &|_, _| {}).expect("exportar");
+        let info = probe(&dest);
+        assert_eq!((info.width, info.height, info.audio), (1080, 1920, true));
+        assert!((info.duration - 4.0).abs() < 0.4, "duró {}", info.duration);
+        let shot = preview_png(&export, 2.0).expect("la vista previa");
+        assert!(std::fs::metadata(&shot).unwrap().len() > 100);
+        let _ = std::fs::remove_file(shot);
+        // El volumen se mide sobre pedazos .ts en estéreo, como los que manda Kick
+        let piece = folder.join("pedazo.ts");
+        let made = tool("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(&src).args(["-c:v", "copy", "-c:a", "aac", "-ac", "2", "-f", "mpegts"]).arg(&piece).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        let points = crate::clip_audio::loudness(std::fs::read(&piece).unwrap());
+        assert!(points.len() >= 10 && points.iter().all(|(_, db)| *db > -60.0), "{points:?}");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn el_nombre_exportado_no_rompe_windows() {
+        let path = export_path("hola: mundo?", "crop", Path::new("no_existe"));
+        assert_eq!(path.file_name().unwrap().to_string_lossy(), "hola mundo - vertical.mp4");
+    }
+
+    #[test]
+    fn el_buffer_guarda_solo_los_ultimos_segundos() {
+        let folder = std::env::temp_dir().join("clip_buffer_test");
+        let mut buffer = SegmentBuffer::new(folder.clone(), 4.0);
+        (0..5).for_each(|i| buffer.add(i, f64::from(i as i32) * 2.0, 2.0, b"x"));
+        assert_eq!(buffer.span(), Some((6.0, 10.0)));
+        assert_eq!(buffer.covering(7.0, 9.0).len(), 2);
+        buffer.add(1, 0.0, 2.0, b"x");
+        assert_eq!(buffer.span(), Some((0.0, 2.0)));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}

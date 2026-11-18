@@ -128,7 +128,7 @@ pub fn export_backup(store: &Store, dest: &Path) -> Result<usize, String> {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
-    std::fs::rename(&temp, dest).map_err(|e| fail(&e))?;
+    crate::store::replace_file(&temp, dest).map_err(|e| fail(&e))?;
     Ok(2)
 }
 

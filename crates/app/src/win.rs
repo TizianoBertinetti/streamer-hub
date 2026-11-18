@@ -61,7 +61,7 @@ static TRAY_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static ICON: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicIsize = AtomicIsize::new(0);
 
-fn main_window() -> Option<HWND> {
+pub fn main_window() -> Option<HWND> {
     match MAIN_WINDOW.load(Ordering::Relaxed) {
         0 => None,
         handle => Some(HWND(handle as *mut _)),

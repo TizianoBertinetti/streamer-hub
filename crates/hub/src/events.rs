@@ -138,11 +138,49 @@ impl PlatformStatus {
 /// Lo que recibe la app de escritorio (en el mismo proceso, sin Socket.IO).
 #[derive(Debug, Clone)]
 pub enum HubEvent {
+    /// Si existe ese canal de Kick (`None`: no se pudo saber).
+    KickProbe(String, Option<bool>),
     Chat(ChatMessage),
     /// Alerta ya normalizada y si también se avisa en el chat.
     Alert(crate::alerts::Alert, bool),
     Status(PlatformStatus),
     Log(String),
+    /// Respondió 7TV: (número de carga, resultado por fuente).
+    Emotes(u64, Vec<crate::emotes::SourceResult>),
+    /// Volvió un trabajo de los Personajes IA.
+    AiChar(crate::aichar::AiEvent),
+    /// Novedades de las fuentes de video del Clipper.
+    Clip(crate::clipper::ClipEvent),
+    /// Cómo va la bajada de una voz neuronal.
+    Neural(crate::tts_external::NeuralEvent),
+    /// Novedades de la cuenta de Kick para escribir y moderar.
+    KickAccount(crate::kick_account::AccountEvent),
+    /// Novedades de Streamlabs y StreamElements.
+    AlertSource(crate::alert_sources::SourceEvent),
+    /// Llegó una imagen pedida por la ventana (`None`: no se pudo bajar).
+    Image(String, Option<std::sync::Arc<Vec<u8>>>),
+    /// La foto de perfil del canal de Kick.
+    ProfilePic(String),
+    /// Novedades del micrófono de los Personajes IA.
+    Mic(crate::mic::MicEvent),
+    /// Novedades de OBS.
+    Obs(crate::obs::ObsEvent),
+    /// Se apretó una hotkey global del Control Deck.
+    Hotkey(crate::hotkeys::HotkeyEvent),
+    /// Novedades de la conexión con el juego del Chaos Mod.
+    Chaos(crate::chaos::link::LinkEvent),
+    /// Terminó una búsqueda de VideoShare.
+    Video(crate::videoshare::JobResult),
+    /// Un overlay de OBS avisó algo (por ejemplo, que terminó un video).
+    Overlay(&'static str, Value),
+    /// Lo que se está reproduciendo en Windows.
+    Media(Vec<crate::nowplaying::Session>),
+    /// Pasó un cuarto de segundo: para los juegos con animaciones cortas.
+    FastTick,
+    /// El reproductor del Clipper tiene algo nuevo para dibujar.
+    VideoTick,
+    /// Pasó un segundo: para los contadores de las herramientas.
+    Tick,
     /// Si el servidor local pudo arrancar.
     Server(bool),
     /// Resultado de una copia de seguridad: (salió bien, texto).

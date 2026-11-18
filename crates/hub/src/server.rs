@@ -38,7 +38,16 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
     for tool in &config.tools {
         let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);
-        let router = tool_router(state, public, config.backend_dir.join("public_shared"));
+        // Los personajes guardan imágenes y voces en los datos de la app, no en la carpeta del programa
+        let store = config.store.dir();
+        let data: Vec<(&str, PathBuf)> = match tool.tool.public_dir.as_str() {
+            "public_aichar" => ["chars", "speech", "vendor"].map(|folder| (folder, crate::aichar::public_dir(store).join(folder))).into(),
+            // Los sonidos, imágenes e insignias propios también viven en los datos de la app
+            "public_alerts" => vec![("custom", store.join("backend").join("public_alerts").join("custom"))],
+            "public" => vec![("custom", crate::chat_style::badge_dir(store))],
+            _ => Vec::new(),
+        };
+        let router = tool_router(state, public, config.backend_dir.join("public_shared"), data);
         let addr = SocketAddr::from(([127, 0, 0, 1], tool.port));
         let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::AddrInUse {
@@ -60,7 +69,7 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
     Ok(())
 }
 
-fn tool_router(state: AppState, public: PathBuf, shared: PathBuf) -> Router {
+fn tool_router(state: AppState, public: PathBuf, shared: PathBuf, data: Vec<(&str, PathBuf)>) -> Router {
     let (sio_layer, io) = SocketIo::builder().max_payload(4_000_000).build_layer();
     state.bus.add_socket_server(io.clone());
     let on_connect_state = state.clone();
@@ -69,12 +78,16 @@ fn tool_router(state: AppState, public: PathBuf, shared: PathBuf) -> Router {
         async move { on_connection(socket, st) }
     });
 
-    Router::new()
+    let mut routes = Router::new()
         .route("/api/config", get(api_config))
         .route("/api/status", get(api_status))
         .route("/api/emotes", get(api_emotes))
         .route("/api/alerts-config", get(api_alerts_config))
-        .nest_service("/shared", ServeDir::new(shared))
+        .nest_service("/shared", ServeDir::new(shared));
+    for (folder, dir) in data {
+        routes = routes.nest_service(&format!("/{folder}"), ServeDir::new(dir).fallback(ServeDir::new(public.join(folder))));
+    }
+    routes
         .fallback_service(ServeDir::new(public))
         .layer(sio_layer)
         // Va por fuera de Socket.IO: revisa también cada pedido del polling (DNS rebinding)
@@ -118,11 +131,17 @@ fn on_connection(socket: SocketRef, st: AppState) {
     let _ = socket.emit("platform_status", &st.bus.status());
     let _ = socket.emit("chat_history", &st.bus.recent_chat(st.config.chat_history_minutes()));
     let _ = socket.emit("alerts_config", &st.config.alerts_config());
+    for (event, state) in st.bus.overlay_states() {
+        let _ = socket.emit(event, &state);
+    }
     for event in OVERLAY_EVENTS {
         let bus = st.bus.clone();
         socket.on(event, move |Data::<Value>(data)| {
             let bus = bus.clone();
-            async move { bus.emit_overlays(event, &data) }
+            async move {
+                bus.emit_overlays(event, &data);
+                bus.send_app(crate::events::HubEvent::Overlay(event, data));
+            }
         });
     }
 }
@@ -137,7 +156,9 @@ async fn api_status(State(st): State<AppState>) -> Json<Value> {
 
 /// nombre -> url de los emotes de 7TV guardados por la app (`emotes_cache.json`).
 async fn api_emotes(State(st): State<AppState>) -> Json<Value> {
-    let path = st.config.backend_dir.join("..").join("emotes_cache.json");
+    let own = st.config.store.dir().join(crate::emotes::CACHE_FILE);
+    // Hasta la primera carga de 7TV en Rust se usa lo que guardó la app en Python
+    let path = if own.is_file() { own } else { st.config.backend_dir.join("..").join(crate::emotes::CACHE_FILE) };
     let map = tokio::fs::read_to_string(&path)
         .await
         .ok()

@@ -429,7 +429,9 @@ pub fn page(ui: &Ui) -> BoxedWidget {
     let tabs = index_tabs(&["Panel", "Registro"], ui.tts_tab.get(), move |i| select_tab.set(i));
     let body = match ui.tts_tab.get() {
         0 => {
-            let left = vec![voices_panel(ui, &state), voice_panel(ui), dictionary_panel(ui)];
+            let mut left = vec![voices_panel(ui, &state), voice_panel(ui)];
+            left.extend(crate::voices_page::panels(ui, &state));
+            left.push(dictionary_panel(ui));
             let right = vec![queue_panel(ui, &state), rules_panel(ui, &state), alerts_panel(ui, &state)];
             let content = if ui.width.get() >= WIDE_WINDOW { vec![columns(left, right)] } else { left.into_iter().chain(right).collect() };
             scroll_page(&ui.scrolls[2], content)

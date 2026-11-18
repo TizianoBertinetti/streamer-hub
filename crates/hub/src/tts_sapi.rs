@@ -104,6 +104,32 @@ fn start(voice: &ISpVoice, voices: &Tokens, outputs: &Tokens, job: &Job) -> Resu
     }
 }
 
+/// SPDFID_WaveFormatEx de sapi.h: el crate `windows` no lo trae.
+const WAVE_FORMAT_ID: windows::core::GUID = windows::core::GUID::from_u128(0xC31ADBAE_527F_4FF5_A230_F62BB61FF70C);
+
+/// Graba un texto a un `.wav`. Tarda: va en un hilo aparte, con su propia voz.
+pub fn save_to_file(name: &str, text: &str, volume: u16, rate: i32, dest: &std::path::Path) -> std::result::Result<(), String> {
+    let write = || -> Result<()> {
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let voice: ISpVoice = CoCreateInstance(&SpVoice, None, CLSCTX_ALL)?;
+            let list = tokens(SPCAT_VOICES)?;
+            if let Some(token) = find(&list, name) {
+                voice.SetVoice(token)?;
+            }
+            let stream: ISpStream = CoCreateInstance(&SpStream, None, CLSCTX_ALL)?;
+            let format = windows::Win32::Media::Audio::WAVEFORMATEX { wFormatTag: 1, nChannels: 1, nSamplesPerSec: 22050, nAvgBytesPerSec: 44100, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+            stream.BindToFile(&HSTRING::from(dest.as_os_str()), SPFM_CREATE_ALWAYS, Some(&WAVE_FORMAT_ID), Some(&format), 0)?;
+            voice.SetOutput(&stream.cast::<IUnknown>()?, true)?;
+            voice.SetVolume(volume)?;
+            voice.SetRate(rate)?;
+            voice.Speak(&HSTRING::from(text), SPF_IS_NOT_XML.0 as u32, None)?;
+            stream.Close()
+        }
+    };
+    write().map_err(|e| e.message())
+}
+
 /// true si terminó de hablar. `WaitUntilDone` devuelve S_FALSE mientras sigue: el envoltorio de
 /// `windows` lo confunde con un éxito, por eso se llama directo.
 fn is_done(voice: &ISpVoice) -> bool {
