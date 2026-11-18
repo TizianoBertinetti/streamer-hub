@@ -1,0 +1,28 @@
+[package]
+name = "app"
+description = "Streamer Hub de Uplifto: la app de escritorio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "streamer_hub"
+path = "src/main.rs"
+
+[dependencies]
+hub = { workspace = true }
+arboard = "3"
+tokio = { workspace = true }
+serde_json = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+creamui-core = { workspace = true }
+creamui-fonts = { workspace = true }
+creamui-image = { workspace = true }
+creamui-reactive = { workspace = true }
+creamui-render = { workspace = true }
+creamui-theme = { workspace = true }
+creamui-widgets = { workspace = true }
+rfd = "0.18.0"
+winreg = "0.55"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

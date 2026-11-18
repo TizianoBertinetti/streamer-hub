@@ -1,0 +1,34 @@
+[package]
+name = "hub"
+description = "Núcleo del Streamer Hub: servidor local de overlays, bus de eventos y conexiones a plataformas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["process", "io-util"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["fs"] }
+socketioxide = { version = "0.18", features = ["state"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+futures-util = "0.3"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+rand = "0.9"
+prost = "0.14"
+flate2 = "1"
+regex = "1"
+unicode-normalization = "0.1"
+symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
+zip = { version = "9.7.0", default-features = false, features = ["deflate"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22"] }
+espeak-rs = "0.2"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Speech", "Win32_System_Com"] }
+
+[dev-dependencies]
+tracing-subscriber = { workspace = true }
