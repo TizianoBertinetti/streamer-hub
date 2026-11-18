@@ -13,6 +13,7 @@ path = "src/main.rs"
 hub = { workspace = true }
 arboard = "3"
 tokio = { workspace = true }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 serde_json = "1"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
@@ -24,5 +25,10 @@ creamui-render = { workspace = true }
 creamui-theme = { workspace = true }
 creamui-widgets = { workspace = true }
 rfd = "0.18.0"
+base64 = "0.22"
+# Los formatos que entiende creamui-image (los emotes y portadas llegan en todos estos)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 winreg = "0.55"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+wry = { version = "0.57", default-features = false, features = ["os-webview"] }
+raw-window-handle = "0.6"

@@ -3,11 +3,13 @@
 use crate::kit::*;
 use crate::theme::*;
 use crate::{chat_text, settings_page, tools, Row, Ui, MAX_CHAT};
-use creamui_core::layout::{AlignItems, Dimension, Size as LayoutSize, Style};
+use creamui_core::layout::{AlignItems, Dimension, FlexWrap, LengthPercentage, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Styled as _, TextAlign};
 use creamui_image::{Image, ImageData, ImageFit};
+use creamui_render::WindowOptions;
 use creamui_widgets::layout::{column, fixed, row};
 use creamui_widgets::{AutoScrollController, RawText, RawView, ScrollController, ScrollView};
+use hub::chat_style::{Badge, ChatStyle, Mentions};
 use hub::alerts::Alert;
 use hub::tts_service::TtsState;
 use hub::{ChatMessage, Platform, PlatformStatus};
@@ -45,6 +47,21 @@ pub fn tool_badge(ui: &Ui, key: &str) -> Option<BoxedWidget> {
     let (light, content) = match key {
         "multichat" => server_light(ui.server.get()),
         "tts" => tts_light(&ui.tts.get()),
+        "subathon" => ui.subathon.as_ref()?.badge(),
+        "videoshare" => ui.videoshare.as_ref()?.badge(),
+        "kickplays" => ui.kickplays.as_ref()?.badge(),
+        "chaos" => ui.chaos.as_ref()?.badge(),
+        "deck" => ui.deck.as_ref()?.badge(),
+        "clipper" => ui.clipper.as_ref()?.badge(),
+        "aichar" => ui.aichar.as_ref()?.badge(),
+        "emotes" => ui.emotes.as_ref()?.badge(),
+        "points" => ui.points.as_ref()?.badge(),
+        "community" => ui.community.as_ref()?.badge(),
+        "nowplaying" => ui.nowplaying.as_ref()?.badge(),
+        "alerts" => match &ui.alerts {
+            Some(form) if form.enabled() => (Light::Ok, "Activo"),
+            _ => (Light::Idle, "Apagado"),
+        },
         _ => return None,
     };
     Some(status_badge(light, content))
@@ -222,21 +239,117 @@ pub fn home(ui: &Ui) -> BoxedWidget {
     scroll_page(&ui.scrolls[0], page)
 }
 
-fn chat_row(m: &ChatMessage) -> BoxedWidget {
+/// Una insignia del chat: imagen si la hay; si no, su nombre en un recuadro.
+fn badge_view(ui: &Ui, badge: &Badge) -> Option<BoxedWidget> {
+    let side = 18.0;
+    match badge {
+        Badge::Text(text) => {
+            let style = pad(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(0.0) }, 1.0, 4.0, 1.0, 4.0);
+            Some(Box::new(RawView::new(style).background(pal().panel_head).border(pal().line_strong, 1.0).child(Box::new(label(*text, pal().ink_2, 10.0)))))
+        }
+        Badge::Image(url) => ui.images.url(url).map(|data| crate::images::picture(data, side, side, ImageFit::Contain)),
+        Badge::Custom(file) => {
+            let name = file.strip_prefix("custom/")?;
+            let settings = ui.settings.as_ref().ok()?;
+            ui.images.file(&settings.badge_file(name)).map(|data| crate::images::picture(data, side, side, ImageFit::Contain))
+        }
+    }
+}
+
+/// El texto del mensaje: con emotes, palabra por palabra para poder intercalar las imágenes.
+fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style) -> BoxedWidget {
+    let lookup = |word: &str| ui.emotes.as_ref().and_then(|page| page.url_of(word));
+    let pieces = chat_text::pieces(message, m.native_emotes.as_ref(), lookup);
+    let text = |content: String| RawText::new(content, pal().ink, fs(13.0)).text_align(TextAlign::Start).font_family(F_UI);
+    if !pieces.iter().any(|p| matches!(p, chat_text::Piece::Emote { .. })) {
+        return Box::new(text(chat_text::readable(message)).layout(body));
+    }
+    let mut parts: Vec<BoxedWidget> = Vec::new();
+    for piece in pieces {
+        match piece {
+            chat_text::Piece::Text(content) => parts.extend(content.split_whitespace().map(|word| Box::new(text(word.to_string())) as BoxedWidget)),
+            chat_text::Piece::Emote { name, url } => parts.push(match ui.images.url(&url) {
+                Some(data) => crate::images::picture(data, 24.0, 24.0, ImageFit::Contain),
+                None => Box::new(text(format!(":{name}:"))),
+            }),
+        }
+    }
+    let wrap = Style { flex_wrap: FlexWrap::Wrap, align_items: Some(AlignItems::Center), ..body };
+    Box::new(RawView::new(Style { gap: LayoutSize { width: LengthPercentage::Length(4.0), height: LengthPercentage::Length(2.0) }, ..wrap }).with_children(parts))
+}
+
+fn chat_row(ui: &Ui, m: &ChatMessage, style_of: &ChatStyle, mentions: &Mentions) -> BoxedWidget {
     let style = Style { align_items: Some(AlignItems::Start), flex_shrink: 0.0, ..row(8.0) };
     let user = Style { size: LayoutSize { width: Dimension::Length(140.0), height: Dimension::Length(18.0) }, flex_shrink: 0.0, ..Default::default() };
     let body = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Auto }, ..Default::default() };
-    let message = chat_text::readable(&m.message);
     let message = match &m.reward_title {
-        Some(title) if m.kind.as_deref() == Some("reward") => format!("[{title}] {message}"),
-        _ => message,
+        Some(title) if m.kind.as_deref() == Some("reward") => format!("[{title}] {}", m.message),
+        _ => m.message.clone(),
     };
-    Box::new(
-        RawView::new(style)
-            .child(platform_icon(m.platform, 16.0))
-            .child(Box::new(RawText::new(m.username.clone(), parse_hex(&m.color), fs(13.0)).text_align(TextAlign::Start).font_family(F_UI).bold(true).layout(user)))
-            .child(Box::new(RawText::new(message, pal().ink, fs(13.0)).text_align(TextAlign::Start).font_family(F_UI).layout(body))),
-    )
+    let badges: Vec<BoxedWidget> = style_of.badges(&m.badges).iter().filter_map(|b| badge_view(ui, b)).collect();
+    let mut view = RawView::new(style).child(platform_icon(m.platform, 16.0));
+    if !badges.is_empty() {
+        view = view.child(Box::new(RawView::new(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(3.0) }).with_children(badges)));
+    }
+    let view = view
+        .child(Box::new(RawText::new(m.username.clone(), parse_hex(&m.color), fs(13.0)).text_align(TextAlign::Start).font_family(F_UI).bold(true).layout(user)))
+        .child(message_view(ui, m, &message, body));
+    if mentions.hits(m) {
+        Box::new(view.background(pal().hover).border(pal().shu, 1.0))
+    } else {
+        Box::new(view)
+    }
+}
+
+/// Los mensajes que se ven, con los filtros aplicados.
+fn chat_rows(ui: &Ui) -> Vec<BoxedWidget> {
+    let filters = ui.settings.as_ref().ok().map(settings_page::SettingsForm::filters);
+    let style = ui.chatmod.as_ref().map(|page| page.style.get()).unwrap_or_default();
+    let mentions = ui.chatmod.as_ref().map_or_else(|| Mentions::new(&[]), |page| page.mentions());
+    ui.chat
+        .get()
+        .iter()
+        .filter(|r| !matches!((r, &filters), (Row::Chat(m), Some(f)) if f.hides(m)))
+        .map(|r| match r {
+            Row::Chat(m) => chat_row(ui, m, &style, &mentions),
+            Row::Alert(a) => alert_row(a),
+        })
+        .collect()
+}
+
+/// Recuadro con el chat en vivo.
+fn chat_view(ui: &Ui, scroll: &AutoScrollController) -> BoxedWidget {
+    let style = pad(
+        Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..column(0.0) },
+        8.0,
+        6.0,
+        8.0,
+        10.0,
+    );
+    Box::new(RawView::new(style).background(pal().preview_bg).border(pal().line_strong, 1.0).child(follow_list(chat_rows(ui), scroll, 5.0)))
+}
+
+/// Ventana siempre visible con el chat.
+fn open_floating(ui: &Ui) {
+    if ui.look.floating.borrow().as_ref().is_some_and(creamui_render::WindowHandle::is_open) {
+        return;
+    }
+    let Some(app) = ui.app.borrow().clone() else { return };
+    let options = WindowOptions { title: "Chat flotante".into(), width: 350, height: 600, theme: uplifto(), ..Default::default() };
+    let (slot, view) = (ui.look.floating.clone(), ui.clone());
+    app.append_window(
+        options,
+        pal().paper,
+        move |handle| {
+            handle.set_always_on_top(true);
+            *slot.borrow_mut() = Some(handle);
+        },
+        move |size: creamui_core::Size| -> BoxedWidget {
+            let _ = view.look.dark.get();
+            let root = Style { size: LayoutSize { width: Dimension::Length(size.width), height: Dimension::Length(size.height) }, ..column(0.0) };
+            Box::new(RawView::new(root).background(pal().paper).child(chat_view(&view, &view.float_scroll)))
+        },
+    );
 }
 
 /// Aviso de alerta en el chat, con la marca bermellón.
@@ -267,7 +380,7 @@ fn alert_row(a: &Alert) -> BoxedWidget {
 
 pub fn chat(ui: &Ui) -> BoxedWidget {
     let select = ui.chat_tab.clone();
-    let tabs = index_tabs(&["Panel", "Chat en vivo"], ui.chat_tab.get(), move |i| select.set(i));
+    let tabs = index_tabs(&["Panel", "Chat en vivo", "Escribir y moderar"], ui.chat_tab.get(), move |i| select.set(i));
     let body = match ui.chat_tab.get() {
         0 => {
             let mut left = Vec::new();
@@ -277,33 +390,21 @@ pub fn chat(ui: &Ui) -> BoxedWidget {
                 left.push(settings_page::filters_panel(form));
                 right.push(settings_page::obs_link_panel(form, "multichat"));
             }
+            if let Some(page) = &ui.chatmod {
+                left.push(crate::chatmod_page::mentions_panel(page));
+                right.push(crate::chatmod_page::badges_panel(ui, page));
+            }
             let log: Vec<BoxedWidget> = ui.log.get().iter().map(|l| log_line(l)).collect();
             let server = panel_with("Consola del servidor", Vec::new(), false, vec![console(log, &ui.log_scroll, Some(190.0))]);
             scroll_page(&ui.scrolls[1], vec![columns(left, right), server])
         }
+        2 => crate::chatmod_page::page(ui),
         _ => {
-            let filters = ui.settings.as_ref().ok().map(settings_page::SettingsForm::filters);
-            let rows: Vec<BoxedWidget> = ui
-                .chat
-                .get()
-                .iter()
-                .filter(|r| !matches!((r, &filters), (Row::Chat(m), Some(f)) if f.hides(m)))
-                .map(|r| match r {
-                    Row::Chat(m) => chat_row(m),
-                    Row::Alert(a) => alert_row(a),
-                })
-                .collect();
             let count = format!("{} mensajes en esta sesión · se muestran los últimos {MAX_CHAT}", ui.received.get());
-            let intro = line(8.0, vec![Box::new(label("El chat de todas las plataformas, en vivo.", pal().ink_2, 13.0)), spacer(), Box::new(label(count, pal().ink_3, 12.0))]);
-            let style = pad(
-                Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..column(0.0) },
-                8.0,
-                6.0,
-                8.0,
-                10.0,
-            );
-            let view = RawView::new(style).background(pal().preview_bg).border(pal().line_strong, 1.0).child(follow_list(rows, &ui.scroll, 5.0));
-            fixed_page(vec![intro, Box::new(view)])
+            let owner = ui.clone();
+            let float = small_button("Abrir ventana flotante", Kind::Normal, move || open_floating(&owner));
+            let intro = line(8.0, vec![Box::new(label("El chat de todas las plataformas, en vivo.", pal().ink_2, 13.0)), spacer(), Box::new(label(count, pal().ink_3, 12.0)), float]);
+            fixed_page(vec![intro, chat_view(ui, &ui.scroll)])
         }
     };
     stack(vec![tabs, body])

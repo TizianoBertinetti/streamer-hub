@@ -61,6 +61,12 @@ pub enum TtsCommand {
     /// Cambia un ajuste de la sección `tts` y lo guarda.
     Set(String, Value),
     SetVoice(String, VoiceEdit),
+    /// Las voces en línea elegidas.
+    SetOnlineVoices(Vec<String>),
+    /// Se bajó o se borró una voz: hay que volver a listarlas.
+    RefreshVoices,
+    /// Graba la voz de un personaje a un archivo.
+    ToFile { id: u64, voice: String, text: String, volume: u16, rate: i32, dest: PathBuf },
 }
 
 /// Para mandarle órdenes al TTS desde la ventana.
@@ -133,6 +139,7 @@ struct Service {
     config: Arc<Config>,
     saved_user_voices: Value,
     outputs: Vec<String>,
+    windows_voices: Vec<String>,
     /// Hay cambios en las voces sin guardar: los deslizadores mandan muchos seguidos.
     voices_dirty: bool,
 }
@@ -172,6 +179,24 @@ impl Service {
                 }
                 None => self.log(format!("× Ajuste no válido: {key}")),
             },
+            TtsCommand::SetOnlineVoices(list) => {
+                let value = Value::from(list);
+                self.engine.settings["online_voices"] = value.clone();
+                self.save_setting("online_voices", value);
+                self.refresh_voices();
+            }
+            TtsCommand::RefreshVoices => self.refresh_voices(),
+            TtsCommand::ToFile { id, voice, text, volume, rate, dest } => {
+                let (engines, bus) = (self.engines.clone(), self.bus.clone());
+                tokio::spawn(async move {
+                    let result = if is_external(&voice) {
+                        engines.synthesize(&voice, &text, rate, &dest).await
+                    } else {
+                        tokio::task::spawn_blocking(move || tts_sapi::save_to_file(&voice, &text, volume, rate, &dest)).await.unwrap_or_else(|e| Err(e.to_string()))
+                    };
+                    bus.send_app(HubEvent::AiChar(crate::aichar::AiEvent::Voice(id, result)));
+                });
+            }
             TtsCommand::SetVoice(name, edit) => {
                 edit_voice(&mut self.engine.settings, &name, edit);
                 self.voices_dirty = true;
@@ -179,8 +204,15 @@ impl Service {
         }
     }
 
+    fn refresh_voices(&mut self) {
+        if self.ready {
+            self.voices_ready(self.windows_voices.clone(), self.outputs.clone());
+        }
+    }
+
     /// Windows ya listó sus voces: se les suman las neuronales y las en línea.
     fn voices_ready(&mut self, mut voices: Vec<String>, outputs: Vec<String>) {
+        self.windows_voices = voices.clone();
         let output = self.engine.settings.get("output").and_then(Value::as_str).unwrap_or("").to_string();
         if !output.is_empty() && !outputs.contains(&output) {
             self.log(format!("△ La salida «{output}» no está: se usa la predeterminada"));
@@ -312,6 +344,7 @@ pub fn spawn(bus: Bus, config: Arc<Config>, mut commands: UnboundedReceiver<TtsC
             config,
             saved_user_voices,
             outputs: Vec::new(),
+            windows_voices: Vec::new(),
             voices_dirty: false,
         };
         let mut watchdog = tokio::time::interval(Duration::from_secs(2));

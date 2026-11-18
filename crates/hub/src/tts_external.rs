@@ -35,6 +35,48 @@ pub const NEURAL: [(&str, &str); 8] = [
     ("pt_BR-faber-medium", "Faber (portugués)"),
 ];
 
+/// Carpeta de cada voz en el repositorio de Piper.
+const NEURAL_REPO: [&str; 8] = ["es/es_AR/daniela/high/", "es/es_MX/claude/high/", "es/es_MX/ald/medium/", "es/es_ES/davefx/medium/", "es/es_ES/sharvard/medium/", "en/en_US/ryan/high/", "en/en_US/amy/medium/", "pt/pt_BR/faber/medium/"];
+const REPO: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/";
+
+/// Cómo va la bajada de una voz neuronal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NeuralEvent {
+    Progress(f64),
+    Done(Result<String, String>),
+}
+
+async fn download_file(url: &str, dest: &Path, progress: &impl Fn(f64)) -> Result<(), String> {
+    let response = reqwest::get(url).await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
+    let total = response.content_length().unwrap_or(0) as f64;
+    let part = dest.with_extension("part");
+    let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+    let mut response = response;
+    let mut received = 0.0;
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await.map_err(|e| e.to_string())?;
+        received += chunk.len() as f64;
+        if total > 0.0 {
+            progress(received / total);
+        }
+    }
+    tokio::io::AsyncWriteExt::flush(&mut file).await.map_err(|e| e.to_string())?;
+    drop(file);
+    let (part, dest) = (part.to_path_buf(), dest.to_path_buf());
+    tokio::task::spawn_blocking(move || crate::store::replace_file(&part, &dest)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// Baja el modelo de una voz y su configuración. Devuelve el nombre de la voz.
+pub async fn download_neural(key: &str, progress: impl Fn(f64)) -> Result<String, String> {
+    let index = NEURAL.iter().position(|(k, _)| *k == key).ok_or("voz desconocida")?;
+    let folder = voices_dir();
+    tokio::fs::create_dir_all(&folder).await.map_err(|e| e.to_string())?;
+    let base = format!("{REPO}{}{key}", NEURAL_REPO[index]);
+    download_file(&format!("{base}.onnx.json"), &folder.join(format!("{key}.onnx.json")), &|_| {}).await?;
+    download_file(&format!("{base}.onnx"), &folder.join(format!("{key}.onnx")), &progress).await?;
+    Ok(NEURAL[index].1.to_string())
+}
+
 /// Clave en los ajustes, nombre en la app y voz de Microsoft (`CATALOG` de tts_online.py).
 pub const ONLINE: [(&str, &str, &str); 11] = [
     ("edge-es-AR-Tomas", "Tomás (Argentina)", "es-AR-TomasNeural"),

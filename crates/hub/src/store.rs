@@ -26,6 +26,31 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("json.bak")
 }
 
+/// La carpeta de los datos de la app: `HUB_DATA_DIR` o, si no, la de siempre en `%APPDATA%`.
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("HUB_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| {
+        let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        base.join("Streamer Hub").join("rust")
+    })
+}
+
+/// Reemplaza `dest` por `temp`. Windows puede tener la carpeta de datos redirigida a otra ubicación
+/// (pasa si la app se abre desde un programa empaquetado): ahí renombrar falla y hay que copiar.
+pub fn replace_file(temp: &Path, dest: &Path) -> std::io::Result<()> {
+    finish_replace(std::fs::rename(temp, dest), temp, dest)
+}
+
+fn finish_replace(moved: std::io::Result<()>, temp: &Path, dest: &Path) -> std::io::Result<()> {
+    match moved {
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            std::fs::copy(temp, dest)?;
+            let _ = std::fs::remove_file(temp);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
 /// Escribe en un archivo aparte y recién al final reemplaza: un corte de luz no deja el ajuste a medias.
 fn write_object(path: &Path, value: &Value) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("No se pudo guardar {}: {e}", path.display());
@@ -35,7 +60,7 @@ fn write_object(path: &Path, value: &Value) -> Result<(), String> {
     if path.is_file() {
         std::fs::copy(path, backup_path(path)).map_err(fail)?;
     }
-    std::fs::rename(&temp, path).map_err(fail)
+    replace_file(&temp, path).map_err(fail)
 }
 
 /// El archivo propio; si está dañado, su copia anterior; si no hay ninguno, el de la app en Python.
@@ -45,7 +70,7 @@ fn load_or_import(path: &Path, source: &Path) -> Result<Value, String> {
     }
     if path.is_file() {
         // Se conserva el dañado para poder revisarlo
-        let _ = std::fs::rename(path, path.with_extension("json.danado"));
+        let _ = replace_file(path, &path.with_extension("json.danado"));
     }
     let value = read_object(&backup_path(path)).or_else(|| read_object(source)).unwrap_or_else(|| json!({}));
     write_object(path, &value)?;
@@ -55,11 +80,7 @@ fn load_or_import(path: &Path, source: &Path) -> Result<Value, String> {
 impl Store {
     /// `HUB_DATA_DIR` cambia la carpeta (para pruebas).
     pub fn open(backend_dir: &Path) -> Result<Self, String> {
-        let dir = std::env::var_os("HUB_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| {
-            let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-            base.join("Streamer Hub").join("rust")
-        });
-        Self::open_at(dir, backend_dir)
+        Self::open_at(data_dir(), backend_dir)
     }
 
     pub fn open_at(dir: PathBuf, backend_dir: &Path) -> Result<Self, String> {
@@ -193,6 +214,28 @@ mod tests {
         let store = Store::open_at(data.clone(), &backend).unwrap();
         assert_eq!(store.config()["kickUsername"], "beto");
         assert_eq!(std::fs::read_to_string(data.join("config.json.danado")).unwrap(), "{ roto");
+    }
+
+    #[test]
+    fn si_no_se_puede_renombrar_copia_y_limpia() {
+        let (root, _, _) = folders();
+        let (temp, dest) = (root.join("nuevo.tmp"), root.join("nuevo.json"));
+        std::fs::write(&temp, "nuevo").unwrap();
+        std::fs::write(&dest, "viejo").unwrap();
+        let moved = Err(std::io::Error::from(std::io::ErrorKind::CrossesDevices));
+        finish_replace(moved, &temp, &dest).unwrap();
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "nuevo");
+        assert!(!temp.exists());
+    }
+
+    #[test]
+    fn otro_error_al_renombrar_no_se_disimula() {
+        let (root, _, _) = folders();
+        let (temp, dest) = (root.join("nuevo.tmp"), root.join("nuevo.json"));
+        std::fs::write(&temp, "nuevo").unwrap();
+        let moved = Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert!(finish_replace(moved, &temp, &dest).is_err());
+        assert!(temp.exists() && !dest.exists());
     }
 
     #[test]
