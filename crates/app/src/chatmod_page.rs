@@ -99,6 +99,11 @@ impl ChatModPage {
         self.order(AccountOrder::Say(text));
     }
 
+    /// La cuenta con la que se escribe en el chat.
+    pub fn account(&self) -> hub::kick_account::AccountState {
+        self.state.get()
+    }
+
     pub fn mentions(&self) -> Mentions {
         self.mentions.get()
     }

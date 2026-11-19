@@ -4,6 +4,17 @@ use crate::help_page::Doc::{self, *};
 
 pub fn sheet(key: &str) -> Option<&'static [Doc]> {
     match key {
+        "commands" => Some(&[
+            Heading("Qué hace"),
+            Text("Contesta en el chat de Kick cuando alguien escribe un comando tuyo, como `!redes` o `!discord`, y manda mensajes automáticos cada tanto."),
+            Heading("Antes de empezar"),
+            Steps(&["Conectá una cuenta de Kick en **Chat → Escribir y moderar**. Es la que escribe las respuestas.", "Si querés que contesten con otro nombre, creá una cuenta aparte (por ejemplo «TuCanalBot»). Al conectar, iniciá sesión en Kick con esa cuenta, no con la tuya.", "Hacé moderadora a esa cuenta en tu canal, así Kick no le frena los mensajes seguidos."]),
+            Heading("Comandos"),
+            Bullets(&["**Comando**: la palabra que se escribe, con o sin `!`. En **También con** van otras que hacen lo mismo.", "**Respuesta**: puede usar `{usuario}`, `{texto}` (lo que puso después del comando), `{canal}`, `{plataforma}`, `{contador}`, `{puntos}`, `{cancion}` y `{hora}`.", "`{contador}` suma uno cada vez que se usa el comando: sirve para `!muertes` o `!abrazos`.", "**Espera general** y **por persona** evitan que se llene el chat. Los mods y el streamer no esperan.", "**Probar** muestra cómo sale la respuesta sin mandarla.", "`!comandos` contesta con la lista de los que puede usar todo el mundo."]),
+            Heading("Mensajes automáticos"),
+            Text("Salen cada tantos minutos, pero solo si hubo chat desde el anterior: con el directo quieto, la cuenta no habla sola."),
+            Note("Twitch, TikTok y YouTube solo se leen: la app no puede escribir ahí. Si activás «Contestar también» la respuesta sale en el chat de Kick."),
+        ]),
         "themes" => Some(&[
             Heading("Qué hace"),
             Text("Cambia cómo se ven los overlays en OBS. Los cambios llegan al instante: no hace falta recargar las fuentes de navegador."),
