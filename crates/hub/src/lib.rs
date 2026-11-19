@@ -11,6 +11,7 @@ pub mod clip_subs;
 pub mod clip_vod;
 pub mod clip_sources;
 pub mod clipper;
+pub mod commands;
 pub mod community;
 pub mod deck;
 pub mod config;

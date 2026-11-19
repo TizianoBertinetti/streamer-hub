@@ -35,6 +35,7 @@ La interfaz usa [CreamUI](https://github.com/sammwyy/creamui) (fijado al commit 
 | Registro en archivo (`logs/streamer_hub.log`), asistente de primeros pasos y ayuda de las 13 herramientas | hecho |
 | Vista previa de overlays y Reproductor de VideoShare, con WebView2 | hecho; WebView2 viene con Windows 11 |
 | Temas de overlays: galería, color, letra, CSS propio, tema por overlay, exportar e importar, con cambios en vivo | hecho |
+| Comandos propios del chat (respuestas con variables, permisos, esperas, contador) y mensajes automáticos, por la cuenta de Kick | hecho |
 
 Todo esto pasa los tests, pero falta probarlo en uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de Kick, YouTube, Streamlabs y StreamElements, y el micrófono.
 
@@ -147,7 +148,7 @@ Tests: `cargo test --workspace`.
   (los mismos nombres de campo que los overlays), `bus` (overlays + app), `server` (axum +
   socketioxide), `alerts`, `kick` + `kick_events`, `twitch`, `youtube`, `tiktok` + `tiktok_proto`, `tts` (reglas) + `tts_sapi` (voces de Windows) + `tts_piper` (neuronales) + `tts_external` (catálogo y voces en línea) + `tts_service`.
 - `crates/app`: la ventana. `theme` (paleta de uplifto_ui), `kit` (panel, encabezado, sello,
-  estado), `tools` (índice 00–17), `main`.
+  estado), `tools` (índice 00–18), `main`.
 
 ## Reglas que salieron de la prueba de CreamUI
 

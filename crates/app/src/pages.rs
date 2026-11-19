@@ -56,6 +56,7 @@ pub fn tool_badge(ui: &Ui, key: &str) -> Option<BoxedWidget> {
         "aichar" => ui.aichar.as_ref()?.badge(),
         "emotes" => ui.emotes.as_ref()?.badge(),
         "points" => ui.points.as_ref()?.badge(),
+        "commands" => ui.commands.as_ref()?.badge(ui.chatmod.as_ref().is_some_and(|p| p.account().connected())),
         "community" => ui.community.as_ref()?.badge(),
         "nowplaying" => ui.nowplaying.as_ref()?.badge(),
         "themes" => ui.themes.as_ref()?.badge(),

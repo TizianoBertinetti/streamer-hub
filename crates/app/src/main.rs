@@ -20,6 +20,7 @@ mod chat_text;
 mod chatmod_page;
 mod chaos_page;
 mod clipper_page;
+mod commands_page;
 mod community_page;
 mod deck_page;
 mod emotes_page;
@@ -121,6 +122,7 @@ pub struct Ui {
     pub clipper: Option<clipper_page::ClipperPage>,
     pub nowplaying: Option<nowplaying_page::NowPlayingPage>,
     pub themes: Option<themes_page::ThemesPage>,
+    pub commands: Option<commands_page::CommandsPage>,
     pub summary: summary_page::SummaryPage,
     /// Sube una vez por segundo: lo leen las pantallas con contadores.
     pub clock: Signal<u64>,
@@ -179,6 +181,7 @@ impl Ui {
             clipper,
             nowplaying,
             themes: None,
+            commands: None,
             summary: summary_page::SummaryPage::new(),
             clock: Signal::new(0),
             alert_log: Signal::new(Vec::new()),
@@ -214,6 +217,7 @@ impl Ui {
         if let Some(page) = &self.points {
             page.feed_chat(message);
         }
+        commands_page::feed_chat(self, message);
         if let Some(page) = &self.emotes {
             page.feed_chat(message);
         }
@@ -312,6 +316,9 @@ impl Ui {
                         page.tick();
                     }
                     if let Some(page) = &self.points {
+                        page.tick();
+                    }
+                    if let Some(page) = &self.commands {
                         page.tick();
                     }
                     if let Some(page) = &self.kickplays {
@@ -452,6 +459,9 @@ impl Ui {
             }
         }
         if let Some(page) = &self.points {
+            page.sync();
+        }
+        if let Some(page) = &self.commands {
             page.sync();
         }
         if let Some(page) = &self.emotes {
@@ -993,6 +1003,7 @@ fn tool_body(ui: &Ui, tool: &tools::Tool) -> BoxedWidget {
         "points" => points_page::page(ui),
         "nowplaying" => nowplaying_page::page(ui),
         "themes" => themes_page::page(ui),
+        "commands" => commands_page::page(ui),
         "summary" => summary_page::page(ui),
         "settings" => match &ui.settings {
             Ok(form) => settings_page::page(form),
@@ -1018,7 +1029,7 @@ fn content(ui: &Ui, tool: &tools::Tool) -> BoxedWidget {
     };
     let header = tool_header(tool.number, tool.title, tool.description, header_actions(ui, tool, help_open, preview_open));
     let mut page = vec![header];
-    if help_open || !matches!(tool.key, "multichat" | "tts" | "alerts" | "subathon" | "community" | "points" | "emotes" | "videoshare" | "chaos" | "deck" | "aichar" | "clipper") {
+    if help_open || !matches!(tool.key, "multichat" | "commands" | "tts" | "alerts" | "subathon" | "community" | "points" | "emotes" | "videoshare" | "chaos" | "deck" | "aichar" | "clipper") {
         page.push(hairline(pal().line_strong));
     }
     page.push(body);
@@ -1067,11 +1078,13 @@ fn main() {
     let nowplaying = config.as_ref().ok().map(|c| nowplaying_page::NowPlayingPage::new(c.clone(), net_tx.clone()));
     let media = nowplaying.as_ref().map(|page| page.watching.clone());
     let themes = config.as_ref().ok().map(|c| themes_page::ThemesPage::new(c.clone(), net_tx.clone()));
+    let commands = config.as_ref().ok().map(|c| commands_page::CommandsPage::new(c.clone(), net_tx.clone()));
     let form = config.clone().map(|c| settings_page::SettingsForm::new(c, net_tx, look.clone()));
     let welcome = form.as_ref().is_ok_and(|form| form.should_welcome());
     let mut ui = Ui::new(tts_control, tts_page::TtsForm::new(&tts_settings), voices_add, images, chatmod, alerts, subathon, community, points, emotes, videoshare, kickplays, chaos, deck, aichar, clipper, nowplaying, look, form);
     ui.welcome = Some(welcome_page::Welcome::new(welcome));
     ui.themes = themes;
+    ui.commands = commands;
     let theme = uplifto();
 
     AppBuilder::new()
