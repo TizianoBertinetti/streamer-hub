@@ -126,6 +126,8 @@ pub enum NetCommand {
     LoadEmotes(u64, Vec<hub::emotes::Source>),
     /// El estado de una herramienta para su overlay.
     OverlayState(&'static str, serde_json::Value),
+    /// Cambiaron los temas de los overlays.
+    OverlayTheme(serde_json::Value),
     /// Cambiaron los ajustes del overlay de Alertas.
     AlertsChanged,
     /// Manda una alerta de ejemplo a OBS.

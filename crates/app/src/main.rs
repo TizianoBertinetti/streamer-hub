@@ -5,7 +5,8 @@
 //! como mucho 10 veces por segundo por más rápido que venga el chat.
 //!
 //! Variables de entorno (de prueba; lo normal es cargar los canales en Chat → Panel):
-//! - `HUB_BACKEND`: carpeta `backend` del Streamer Hub en Python (overlays, tools.json, config.json).
+//! - `HUB_BACKEND`: carpeta `backend` del Streamer Hub en Python (overlays, tools.json, config.json). Si no
+//!   está, la app usa los overlays que trae adentro.
 //! - `HUB_KICK`, `HUB_TWITCH`, `HUB_YOUTUBE`, `HUB_TIKTOK`: canal de cada plataforma al abrir la app.
 //! - `HUB_DATA_DIR`: carpeta de los ajustes (si no, `%APPDATA%\\Streamer Hub\\rust`).
 //! - `HUB_PORT_OFFSET`: corre los puertos (por ej. 100) para convivir con la app en Python.
@@ -28,6 +29,7 @@ mod images;
 mod kickplays_page;
 mod kit;
 mod nowplaying_page;
+mod overlays;
 mod pages;
 mod points_page;
 mod preview_page;
@@ -36,6 +38,7 @@ mod settings_page;
 mod subathon_page;
 mod summary_page;
 mod theme;
+mod themes_page;
 mod tools;
 mod tts_page;
 mod videoshare_page;
@@ -117,6 +120,7 @@ pub struct Ui {
     pub aichar: Option<aichar_page::AiCharPage>,
     pub clipper: Option<clipper_page::ClipperPage>,
     pub nowplaying: Option<nowplaying_page::NowPlayingPage>,
+    pub themes: Option<themes_page::ThemesPage>,
     pub summary: summary_page::SummaryPage,
     /// Sube una vez por segundo: lo leen las pantallas con contadores.
     pub clock: Signal<u64>,
@@ -174,6 +178,7 @@ impl Ui {
             aichar,
             clipper,
             nowplaying,
+            themes: None,
             summary: summary_page::SummaryPage::new(),
             clock: Signal::new(0),
             alert_log: Signal::new(Vec::new()),
@@ -424,6 +429,9 @@ impl Ui {
         if let Some(page) = &self.nowplaying {
             page.sync();
         }
+        if let Some(page) = &self.themes {
+            page.sync();
+        }
         deck_page::sync(self);
         if let Some(page) = &self.chatmod {
             page.sync();
@@ -526,7 +534,10 @@ fn find_backend() -> Option<PathBuf> {
 
 /// Lee la carpeta del proyecto y los ajustes guardados.
 fn load_config() -> Result<Arc<Config>, String> {
-    let backend = find_backend().ok_or("No encontré la carpeta backend (definí HUB_BACKEND)")?;
+    let backend = match find_backend() {
+        Some(dir) => dir,
+        None => overlays::extract(&hub::store::data_dir().join("backend"))?,
+    };
     let offset = std::env::var("HUB_PORT_OFFSET").ok().and_then(|o| o.parse().ok()).unwrap_or(0);
     Config::load(&backend, offset).map(Arc::new)
 }
@@ -706,6 +717,7 @@ fn network(
                     }
                     NetCommand::ConfigChanged => bus.emit_overlays("config_changed", &()),
                     NetCommand::OverlayState(event, state) => bus.set_overlay_state(event, state),
+                    NetCommand::OverlayTheme(settings) => bus.set_overlay_theme(settings),
                     NetCommand::OverlayEvent(event, data) => bus.emit_overlays(event, &data),
                     NetCommand::AiLlm { id, cfg, system, messages } => {
                         let bus = bus.clone();
@@ -839,7 +851,7 @@ fn nav_item(number: &str, name: &str, selected: bool, on_click: impl Fn() + 'sta
 fn sidebar(ui: &Ui) -> BoxedWidget {
     let brand_style = pad(Style { size: full_width(71.0), align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(11.0) }, 20.0, 14.0, 13.0, 18.0);
     let names = Style { flex_shrink: 0.0, ..column(1.0) };
-    let brand = RawView::new(brand_style).child(seal("U", 38.0)).child(Box::new(
+    let brand = RawView::new(brand_style).child(pages::brand_logo(38.0)).child(Box::new(
         RawView::new(names)
             .child(Box::new(label("Streamer Hub", pal().ink, 16.0).font_family(F_DISPLAY)))
             .child(Box::new(label("de Uplifto", pal().ink_3, 11.0))),
@@ -980,6 +992,7 @@ fn tool_body(ui: &Ui, tool: &tools::Tool) -> BoxedWidget {
         "emotes" => emotes_page::page(ui),
         "points" => points_page::page(ui),
         "nowplaying" => nowplaying_page::page(ui),
+        "themes" => themes_page::page(ui),
         "summary" => summary_page::page(ui),
         "settings" => match &ui.settings {
             Ok(form) => settings_page::page(form),
@@ -1053,10 +1066,12 @@ fn main() {
     let clipper = config.as_ref().ok().map(|c| clipper_page::ClipperPage::new(c.clone(), net_tx.clone()));
     let nowplaying = config.as_ref().ok().map(|c| nowplaying_page::NowPlayingPage::new(c.clone(), net_tx.clone()));
     let media = nowplaying.as_ref().map(|page| page.watching.clone());
+    let themes = config.as_ref().ok().map(|c| themes_page::ThemesPage::new(c.clone(), net_tx.clone()));
     let form = config.clone().map(|c| settings_page::SettingsForm::new(c, net_tx, look.clone()));
     let welcome = form.as_ref().is_ok_and(|form| form.should_welcome());
     let mut ui = Ui::new(tts_control, tts_page::TtsForm::new(&tts_settings), voices_add, images, chatmod, alerts, subathon, community, points, emotes, videoshare, kickplays, chaos, deck, aichar, clipper, nowplaying, look, form);
     ui.welcome = Some(welcome_page::Welcome::new(welcome));
+    ui.themes = themes;
     let theme = uplifto();
 
     AppBuilder::new()

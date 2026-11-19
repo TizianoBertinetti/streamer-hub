@@ -4,6 +4,16 @@ use crate::help_page::Doc::{self, *};
 
 pub fn sheet(key: &str) -> Option<&'static [Doc]> {
     match key {
+        "themes" => Some(&[
+            Heading("Qué hace"),
+            Text("Cambia cómo se ven los overlays en OBS. Los cambios llegan al instante: no hace falta recargar las fuentes de navegador."),
+            Heading("Cómo se usa"),
+            Steps(&["Elegí un tema de la **Galería**. Se aplica a todos los overlays.", "Si querés, cambiá el color principal, la letra y el tamaño del chat.", "Para que un overlay se vea distinto, elegilo en **Qué overlay cambiar** y dale su propio tema.", "Tocá **Vista previa** para ver el resultado al costado."]),
+            Heading("CSS propio"),
+            Bullets(&["Se aplica después del tema, así que puede cambiar cualquier detalle.", "Por seguridad se quitan los links externos, `@import`, las barras invertidas y los comentarios.", "Se pueden usar imágenes incluidas en el CSS como `data:image`."]),
+            Heading("Compartir"),
+            Bullets(&["**Exportar tema** guarda un archivo con los colores, la letra y el CSS.", "**Importar tema** reemplaza los temas actuales por los del archivo.", "**Volver al original** deja los overlays como venían."]),
+        ]),
         "multichat" => Some(&[
             Heading("Qué hace"),
             Text("Junta en un solo chat los mensajes de **Kick**, **TikTok**, **Twitch** y **YouTube**, con badges y emotes de Kick y 7TV. El servidor local lo publica como fuente de navegador para OBS."),

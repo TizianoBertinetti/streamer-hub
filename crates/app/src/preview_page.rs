@@ -18,6 +18,7 @@ fn hint(key: &str) -> Option<&'static str> {
         "emotes" => Some("Vista previa del overlay. Usá «Probar combo» y «Probar lluvia» en el Panel."),
         "nowplaying" => Some("Vista previa del overlay. Usá «Mostrar ahora» en el Panel."),
         "subathon" => Some("Vista previa del overlay. Sumá tiempo a mano en el Panel para ver la animación."),
+        "themes" => Some("Los cambios también llegan a OBS. La alerta de prueba sale en todas las fuentes."),
         _ => None,
     }
 }
@@ -36,15 +37,25 @@ fn page_url(base: &str, key: &str, sound: bool) -> String {
 }
 
 pub fn side(ui: &Ui, key: &str) -> BoxedWidget {
-    let base = ui.settings.as_ref().map(|form| form.overlay_url(key)).unwrap_or_default();
+    // En Temas se elige qué overlay mirar
+    let shown = if key == "themes" { ui.themes.as_ref().map_or_else(String::new, |page| page.preview_id()) } else { key.to_string() };
+    let base = ui.settings.as_ref().map(|form| form.overlay_url(&shown)).unwrap_or_default();
     let sound = ui.preview_sound.get();
     let mut body = Vec::new();
+    if let (true, Some(page)) = (key == "themes", &ui.themes) {
+        let mut controls = vec![page.preview_picker()];
+        if let (true, Ok(form)) = (shown == "alerts", &ui.settings) {
+            let form = form.clone();
+            controls.push(small_button("Probar alerta", Kind::Normal, move || form.test_alert("Uplifto")));
+        }
+        body.push(line(8.0, controls));
+    }
     if key == "aichar" {
         let toggle = ui.preview_sound.clone();
         body.push(check("Con sonido", sound, move || toggle.set(!sound)));
     }
     body.extend(hint(key).map(note));
-    body.push(ui.web.slot(page_url(&base, key, sound)));
+    body.push(ui.web.slot(page_url(&base, &shown, sound)));
     let style = pad(
         Style {
             size: LayoutSize { width: Dimension::Length(WIDTH), height: Dimension::Percent(1.0) },

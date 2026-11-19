@@ -21,7 +21,8 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+/// Kick bloquea un User-Agent de Chrome si el pedido no viene de un Chrome de verdad: este corto pasa.
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
 const PUSHER: &str = "wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.4.0&flash=false";
 const NO_WINDOW: u32 = 0x0800_0000;
 pub(crate) const VERTICAL: (i64, i64) = (1080, 1920);

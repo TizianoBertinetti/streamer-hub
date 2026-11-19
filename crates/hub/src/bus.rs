@@ -7,7 +7,7 @@ use socketioxide::SocketIo;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 const CHAT_HISTORY_MAX: usize = 200;
 
@@ -28,6 +28,8 @@ struct Inner {
     history: Mutex<VecDeque<(u64, ChatMessage)>>,
     /// Último estado de cada herramienta: se le manda a cada overlay que se conecta.
     overlay_states: Mutex<std::collections::HashMap<&'static str, serde_json::Value>>,
+    /// Los ajustes de los temas: cada overlay abierto se entera cuando cambian.
+    theme: watch::Sender<serde_json::Value>,
 }
 
 fn now_ms() -> u64 {
@@ -54,6 +56,7 @@ impl Bus {
                 status: Mutex::new(PlatformStatus::default()),
                 history: Mutex::new(VecDeque::new()),
                 overlay_states: Mutex::new(std::collections::HashMap::new()),
+                theme: watch::Sender::new(serde_json::Value::Null),
             }),
         }
     }
@@ -113,6 +116,18 @@ impl Bus {
 
     pub fn overlay_states(&self) -> Vec<(&'static str, serde_json::Value)> {
         self.inner.overlay_states.lock().unwrap().iter().map(|(event, state)| (*event, state.clone())).collect()
+    }
+
+    pub fn set_overlay_theme(&self, settings: serde_json::Value) {
+        self.inner.theme.send_replace(settings);
+    }
+
+    pub fn overlay_theme(&self) -> serde_json::Value {
+        self.inner.theme.borrow().clone()
+    }
+
+    pub(crate) fn watch_overlay_theme(&self) -> watch::Receiver<serde_json::Value> {
+        self.inner.theme.subscribe()
     }
 
     /// Alerta al overlay de Alertas (`stream_event`) y, si `chat`, como aviso en el chat

@@ -4,12 +4,15 @@
 use crate::bus::Bus;
 use crate::config::Config;
 use crate::origin::{is_allowed_host, is_allowed_origin};
+use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use futures_util::{stream, Stream};
 use serde_json::{Map, Value};
 use socketioxide::extract::{Data, SocketRef};
 use socketioxide::SocketIo;
@@ -24,19 +27,25 @@ const SOCKET_IO_JS: &str = include_str!("../assets/socket.io.min.js");
 /// Lo único que pueden mandar los overlays de OBS (como OVERLAY_EVENTS en server.js).
 const OVERLAY_EVENTS: [&str; 3] = ["videoshare_ended", "aichar_done", "aichar_claim"];
 
+/// Ninguna página de los overlays llega a este tamaño.
+const MAX_PAGE: usize = 8 * 1024 * 1024;
+
 #[derive(Clone)]
 struct AppState {
     config: Arc<Config>,
     ports: Arc<Vec<u16>>,
     bus: Bus,
+    /// La herramienta de este puerto.
+    tool: String,
 }
 
 /// Levanta todos los puertos. Devuelve cuando están escuchando; los servidores siguen en tareas.
 pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
     let ports = Arc::new(config.ports());
     bus.start_forwarder();
+    bus.set_overlay_theme(config.section(crate::overlay_theme::SECTION, &crate::overlay_theme::default_settings()));
     for tool in &config.tools {
-        let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone() };
+        let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone(), tool: tool.id.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);
         // Los personajes guardan imágenes y voces en los datos de la app, no en la carpeta del programa
         let store = config.store.dir();
@@ -83,12 +92,14 @@ fn tool_router(state: AppState, public: PathBuf, shared: PathBuf, data: Vec<(&st
         .route("/api/status", get(api_status))
         .route("/api/emotes", get(api_emotes))
         .route("/api/alerts-config", get(api_alerts_config))
+        .route("/__hub/theme", get(theme_events))
         .nest_service("/shared", ServeDir::new(shared));
     for (folder, dir) in data {
         routes = routes.nest_service(&format!("/{folder}"), ServeDir::new(dir).fallback(ServeDir::new(public.join(folder))));
     }
     routes
         .fallback_service(ServeDir::new(public))
+        .layer(middleware::from_fn_with_state(state.clone(), themed))
         .layer(sio_layer)
         // Va por fuera de Socket.IO: revisa también cada pedido del polling (DNS rebinding)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -125,6 +136,45 @@ async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response
         }
     }
     next.run(req).await
+}
+
+/// Le agrega el tema a cada página, sin tocar los archivos de los overlays.
+async fn themed(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
+    // Un «no cambió» dejaría en OBS la página guardada, sin el tema
+    let path = req.uri().path();
+    if path.ends_with('/') || path.ends_with(".html") {
+        req.headers_mut().remove(header::IF_MODIFIED_SINCE);
+        req.headers_mut().remove(header::IF_NONE_MATCH);
+    }
+    let response = next.run(req).await;
+    let is_page = response.status() == StatusCode::OK && header_str(response.headers(), header::CONTENT_TYPE).is_some_and(|t| t.starts_with("text/html"));
+    if !is_page {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = to_bytes(body, MAX_PAGE).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let css = crate::overlay_theme::css_for(&st.bus.overlay_theme(), &st.tool);
+    let page = crate::overlay_theme::inject(&String::from_utf8_lossy(&bytes), &css);
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.remove(header::LAST_MODIFIED);
+    parts.headers.remove(header::ETAG);
+    parts.headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    Response::from_parts(parts, Body::from(page))
+}
+
+/// Le avisa a la página abierta cada vez que cambia su tema.
+async fn theme_events(State(st): State<AppState>) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
+    let changes = st.bus.watch_overlay_theme();
+    let updates = stream::unfold((changes, st.tool, true), |(mut changes, tool, first)| async move {
+        if !first && changes.changed().await.is_err() {
+            return None;
+        }
+        let css = crate::overlay_theme::css_for(&changes.borrow_and_update(), &tool);
+        Some((Event::default().json_data(css), (changes, tool, false)))
+    });
+    Sse::new(updates).keep_alive(KeepAlive::default())
 }
 
 fn on_connection(socket: SocketRef, st: AppState) {

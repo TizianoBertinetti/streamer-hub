@@ -26,6 +26,7 @@ pub mod mic;
 pub mod whisper;
 pub mod kick;
 pub mod kick_events;
+pub mod overlay_theme;
 pub mod origin;
 pub mod secret;
 pub mod server;
