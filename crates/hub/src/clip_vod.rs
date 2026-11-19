@@ -18,7 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+/// Kick bloquea un User-Agent de Chrome si el pedido no viene de un Chrome de verdad: este corto pasa.
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
 /// Lo que tardaba el stream en llegar a la gente que escribía.
 const VOD_DELAY: f64 = 5.0;
 /// Cada pedido del historial trae 5 s de chat o 25 mensajes, lo que llegue primero.
@@ -291,7 +292,8 @@ pub fn parse_chat_page(raw: &Value) -> (Vec<(f64, String, String)>, Option<f64>)
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|m| m["type"].as_str().unwrap_or("message") == "message")
+        // Las respuestas también son chat; lo demás (avisos del sistema) no
+        .filter(|m| matches!(m["type"].as_str().unwrap_or("message"), "message" | "reply"))
         .filter_map(|m| Some((parse_time(m["created_at"].as_str()?)?, m["sender"]["username"].as_str().unwrap_or("").to_string(), emote.replace_all(m["content"].as_str().unwrap_or(""), "$1").to_string())))
         .collect();
     let cursor = data["cursor"].as_str().and_then(|c| c.parse::<f64>().ok()).or(data["cursor"].as_f64()).filter(|c| *c > 0.0).map(|c| c / 1e6);
@@ -710,10 +712,11 @@ mod tests {
     fn lee_el_historial_del_chat() {
         let raw = json!({ "data": { "cursor": "1791403972000000", "messages": [
             { "created_at": "2026-10-07T20:12:52Z", "content": "hola [emote:1:KEKW]", "sender": { "username": "ana" } },
-            { "type": "system", "created_at": "2026-10-07T20:12:52Z", "content": "x" }
+            { "type": "system", "created_at": "2026-10-07T20:12:52Z", "content": "x" },
+            { "type": "reply", "created_at": "2026-10-07T20:12:53Z", "content": "jaja", "sender": { "username": "beto" } }
         ] } });
         let (messages, cursor) = parse_chat_page(&raw);
-        assert_eq!(messages, [(1_791_403_972.0, "ana".to_string(), "hola KEKW".to_string())]);
+        assert_eq!(messages, [(1_791_403_972.0, "ana".to_string(), "hola KEKW".to_string()), (1_791_403_973.0, "beto".to_string(), "jaja".to_string())]);
         assert_eq!(cursor, Some(1_791_403_972.0));
     }
 }

@@ -34,6 +34,7 @@ La interfaz usa [CreamUI](https://github.com/sammwyy/creamui) (fijado al commit 
 | Chat: insignias, menciones, escribir y moderar, ventana flotante | hecho |
 | Registro en archivo (`logs/streamer_hub.log`), asistente de primeros pasos y ayuda de las 13 herramientas | hecho |
 | Vista previa de overlays y Reproductor de VideoShare, con WebView2 | hecho; WebView2 viene con Windows 11 |
+| Temas de overlays: galería, color, letra, CSS propio, tema por overlay, exportar e importar, con cambios en vivo | hecho |
 
 Todo esto pasa los tests, pero falta probarlo en uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de Kick, YouTube, Streamlabs y StreamElements, y el micrófono.
 
@@ -109,9 +110,20 @@ portugués hay diferencias de pronunciación, porque esta versión de `espeak-ng
 - Con las 4 plataformas a la vez (Kick ~25 mensajes/s + Twitch + YouTube + TikTok): ~53 MB de RAM,
   ~13 % de un núcleo.
 
+## Compartir el exe
+
+`streamer_hub.exe` anda solo: trae adentro `tools.json` y los overlays (`backend/public_*`, unos 1,8 MB)
+y la primera vez los extrae a `%APPDATA%\Streamer Hub\rust\backend`. No lleva los personajes, sus audios
+ni las imágenes propias de las alertas (son datos de cada usuario), ni el motor de Live2D, que se baja
+desde Personajes IA. Para compilarlo hace falta la carpeta `streamer_hub/backend` al lado (o
+`HUB_EMBED_BACKEND`).
+
+Lo que el exe no trae: el motor de las voces neuronales, `edge-tts` y `faster-whisper` (ver abajo) y el
+mod de RDR2 del Chaos Mod.
+
 ## Probar
 
-Por ahora lee `tools.json`, `config.json` y los overlays de la app en Python (sin escribirlos):
+Al lado de la app en Python, lee `tools.json`, `config.json` y los overlays de ella (sin escribirlos):
 
 ```powershell
 $env:HUB_BACKEND = "..\streamer_hub\backend"   # opcional: si no, la busca hacia arriba
@@ -135,7 +147,7 @@ Tests: `cargo test --workspace`.
   (los mismos nombres de campo que los overlays), `bus` (overlays + app), `server` (axum +
   socketioxide), `alerts`, `kick` + `kick_events`, `twitch`, `youtube`, `tiktok` + `tiktok_proto`, `tts` (reglas) + `tts_sapi` (voces de Windows) + `tts_piper` (neuronales) + `tts_external` (catálogo y voces en línea) + `tts_service`.
 - `crates/app`: la ventana. `theme` (paleta de uplifto_ui), `kit` (panel, encabezado, sello,
-  estado), `tools` (índice 00–16), `main`.
+  estado), `tools` (índice 00–17), `main`.
 
 ## Reglas que salieron de la prueba de CreamUI
 
@@ -143,4 +155,5 @@ Tests: `cargo test --workspace`.
   ventana con `AppHandle::spawn_stream`.
 - CreamUI reconstruye la ventana en cada cambio: los eventos de red van **en lotes cada 100 ms**
   (sin lotes, 200 mensajes/s usaban el 91 % de un núcleo; con lotes, el 14 %).
-- La bandeja del sistema de CreamUI no existe en Windows: hará falta `tray-icon`.
+- La bandeja del sistema de CreamUI no existe en Windows: `win.rs` crea su propio ícono con la API de
+  Windows y saca la ventana de la barra de tareas al minimizarla.

@@ -58,6 +58,7 @@ pub fn tool_badge(ui: &Ui, key: &str) -> Option<BoxedWidget> {
         "points" => ui.points.as_ref()?.badge(),
         "community" => ui.community.as_ref()?.badge(),
         "nowplaying" => ui.nowplaying.as_ref()?.badge(),
+        "themes" => ui.themes.as_ref()?.badge(),
         "alerts" => match &ui.alerts {
             Some(form) if form.enabled() => (Light::Ok, "Activo"),
             _ => (Light::Idle, "Apagado"),
@@ -76,6 +77,15 @@ fn platform_icon(platform: Platform, side: f32) -> BoxedWidget {
     };
     let style = Style { size: fixed(side, side), flex_shrink: 0.0, ..Default::default() };
     match ImageData::from_bytes(bytes) {
+        Ok(data) => Box::new(Image::new(data).fit(ImageFit::Contain).layout(style)),
+        Err(_) => Box::new(RawView::new(style)),
+    }
+}
+
+/// El logo de la app.
+pub fn brand_logo(side: f32) -> BoxedWidget {
+    let style = Style { size: fixed(side, side), flex_shrink: 0.0, ..Default::default() };
+    match ImageData::from_bytes(include_bytes!("../assets/logo.png")) {
         Ok(data) => Box::new(Image::new(data).fit(ImageFit::Contain).layout(style)),
         Err(_) => Box::new(RawView::new(style)),
     }

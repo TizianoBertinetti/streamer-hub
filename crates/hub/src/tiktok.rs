@@ -156,7 +156,9 @@ pub fn ws_url(fetch: &pb::FetchResult, room_id: &str) -> String {
     .map(|(k, v)| (k.to_string(), v.to_string()))
     .collect();
     let mut route: Vec<_> = fetch.route_params.iter().filter(|(_, v)| !v.is_empty()).collect();
-    route.sort();
+    // Las firmas (X-Bogus, X-Gnarly) van al final, como las manda TikTok: si quedan antes que
+    // otro parámetro, el chat responde 200 en vez de abrirse.
+    route.sort_by_key(|(k, _)| (k.starts_with("X-"), k.as_str()));
     for (k, v) in route {
         params.retain(|(pk, _)| pk != k);
         params.push((k.clone(), v.clone()));
@@ -580,14 +582,14 @@ mod tests {
             cursor: "c1".into(),
             internal_ext: "a:b|c".into(),
             push_server: "wss://webcast.tiktok.com/webcast/im/push/v2/".into(),
-            route_params: [("client_enter".to_string(), "0".to_string()), ("vacio".to_string(), String::new())].into(),
+            route_params: [("client_enter", "0"), ("vacio", ""), ("X-Gnarly", "g"), ("wrss", "w"), ("X-Bogus", "b")].map(|(k, v)| (k.to_string(), v.to_string())).into(),
             ..Default::default()
         };
         let url = ws_url(&fetch, "75712");
         assert!(url.starts_with("wss://webcast.tiktok.com/webcast/im/push/v2/?version_code=180800&aid=1988"));
         assert!(url.contains("&room_id=75712&internal_ext=a%3Ab%7Cc&cursor=c1"));
         assert!(url.contains("&client_enter=0") && !url.contains("client_enter=1") && !url.contains("vacio"));
-        assert!(url.ends_with("&version_code=270000"));
+        assert!(url.ends_with("&wrss=w&X-Bogus=b&X-Gnarly=g&version_code=270000"), "{url}");
     }
 
     #[test]

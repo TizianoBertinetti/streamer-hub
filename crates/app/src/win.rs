@@ -3,10 +3,10 @@
 //! CreamUI no trae bandeja en Windows, así que un hilo propio mira la ventana principal cada 200 ms: si se
 //! minimizó y la bandeja está activada, la saca de la barra de tareas.
 
-use crate::theme::{is_dark, pal};
+use crate::theme::is_dark;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use windows::core::{w, BOOL, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentProcessId;
@@ -51,7 +51,8 @@ const WM_TRAY: u32 = WM_APP + 1;
 const TIMER_ID: usize = 1;
 const CMD_OPEN: u32 = 1;
 const CMD_QUIT: u32 = 2;
-const ICON_SIDE: usize = 32;
+/// El número del ícono en `app.rc`.
+const ICON_RESOURCE: usize = 1;
 
 static TRAY_ON: AtomicBool = AtomicBool::new(false);
 static ICON_SHOWN: AtomicBool = AtomicBool::new(false);
@@ -59,6 +60,7 @@ static START_MINIMIZED: AtomicBool = AtomicBool::new(false);
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static TRAY_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static ICON: AtomicIsize = AtomicIsize::new(0);
+static BIG_ICON: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicIsize = AtomicIsize::new(0);
 
 pub fn main_window() -> Option<HWND> {
@@ -92,21 +94,17 @@ pub fn sync_title_bar() {
     }
 }
 
-/// El sello de la app, dibujado acá para no depender de un archivo.
-fn seal_pixels() -> Vec<u8> {
-    let side = ICON_SIDE as i32;
-    let (red, cream) = (pal().shu, pal().on_shu);
-    let mut pixels = Vec::with_capacity(ICON_SIDE * ICON_SIDE * 4);
-    for y in 0..side {
-        for x in 0..side {
-            let frame = (2..side - 2).contains(&x) && (2..side - 2).contains(&y) && !((4..side - 4).contains(&x) && (4..side - 4).contains(&y));
-            let stem = ((9..13).contains(&x) || (19..23).contains(&x)) && (8..22).contains(&y);
-            let base = (9..23).contains(&x) && (20..24).contains(&y);
-            let color = if frame || stem || base { cream } else { red };
-            pixels.extend_from_slice(&[color.b, color.g, color.r, 255]);
+/// Carga el ícono del `.exe` en el tamaño que pide Windows.
+fn load_icon(instance: HINSTANCE, width: SYSTEM_METRICS_INDEX, height: SYSTEM_METRICS_INDEX) -> isize {
+    // SAFETY: el recurso es parte de este ejecutable y el ícono dura toda la vida de la app.
+    let icon = unsafe { LoadImageW(Some(instance), PCWSTR(ICON_RESOURCE as *const u16), IMAGE_ICON, GetSystemMetrics(width), GetSystemMetrics(height), LR_DEFAULTCOLOR) };
+    match icon {
+        Ok(icon) => icon.0 as isize,
+        Err(e) => {
+            tracing::warn!("No se pudo cargar el ícono: {e}");
+            0
         }
     }
-    pixels
 }
 
 fn notify_data() -> NOTIFYICONDATAW {
@@ -167,11 +165,10 @@ unsafe extern "system" fn find_main(window: HWND, _: LPARAM) -> BOOL {
 /// La ventana apareció: le pone el ícono y, si corresponde, arranca minimizada.
 fn main_window_found(window: HWND) {
     sync_title_bar();
-    let icon = ICON.load(Ordering::Relaxed);
-    // SAFETY: `window` es de este proceso; el ícono dura toda la vida de la app.
+    // SAFETY: `window` es de este proceso; los íconos duran toda la vida de la app.
     unsafe {
-        let _ = SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(icon)));
-        let _ = SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(icon)));
+        let _ = SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(BIG_ICON.load(Ordering::Relaxed))));
+        let _ = SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(ICON.load(Ordering::Relaxed))));
         if START_MINIMIZED.load(Ordering::Relaxed) {
             let _ = ShowWindow(window, if TRAY_ON.load(Ordering::Relaxed) { SW_HIDE } else { SW_SHOWMINNOACTIVE });
         }
@@ -260,9 +257,8 @@ fn run_tray() -> windows::core::Result<()> {
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")) as isize, Ordering::Relaxed);
         let window = CreateWindowExW(WINDOW_EX_STYLE(0), class, w!("Bandeja de Streamer Hub"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
         TRAY_WINDOW.store(window.0 as isize, Ordering::Relaxed);
-        let mask = [0u8; ICON_SIDE * ICON_SIDE / 8];
-        let icon = CreateIcon(Some(instance.into()), ICON_SIDE as i32, ICON_SIDE as i32, 1, 32, mask.as_ptr(), seal_pixels().as_ptr())?;
-        ICON.store(icon.0 as isize, Ordering::Relaxed);
+        ICON.store(load_icon(instance.into(), SM_CXSMICON, SM_CYSMICON), Ordering::Relaxed);
+        BIG_ICON.store(load_icon(instance.into(), SM_CXICON, SM_CYICON), Ordering::Relaxed);
         SetTimer(Some(window), TIMER_ID, 200, None);
         let mut message = MSG::default();
         while GetMessageW(&raw mut message, None, 0, 0).as_bool() {
@@ -302,7 +298,11 @@ mod tests {
     }
 
     #[test]
-    fn el_sello_tiene_el_tamano_del_icono() {
-        assert_eq!(seal_pixels().len(), ICON_SIDE * ICON_SIDE * 4);
+    fn el_icono_trae_todos_los_tamanos() {
+        let ico = include_bytes!("../assets/streamer_hub.ico");
+        let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+        // En un .ico, el ancho 0 quiere decir 256
+        let sides: Vec<u8> = (0..count).map(|i| ico[6 + i * 16]).collect();
+        assert_eq!(sides, [16, 20, 24, 32, 40, 48, 64, 128, 0]);
     }
 }

@@ -43,7 +43,7 @@ const fn nav_of(key: &str, title: &'static str) -> &'static str {
 
 /// Los textos de `descriptions` en `create_home_page`.
 const fn card_of(key: &str) -> &'static str {
-    const CARDS: [(&str, &str); 15] = [
+    const CARDS: [(&str, &str); 16] = [
         ("multichat", "Chat unificado de Kick, TikTok, Twitch y YouTube."),
         ("tts", "Lectura en voz alta del chat, los canjes y las alertas."),
         ("deck", "Botonera con hotkeys globales y control de OBS."),
@@ -54,6 +54,7 @@ const fn card_of(key: &str) -> &'static str {
         ("nowplaying", "Lo que suena en Spotify o YouTube, en OBS."),
         ("community", "Encuestas, predicciones, metas y rankings del chat."),
         ("subathon", "Contador del extensible: follows, subs, raids y canjes suman tiempo."),
+        ("themes", "Colores, letra y CSS propio para todos los overlays."),
         ("chaos", "El chat vota efectos en GTA San Andreas y RDR2."),
         ("kickplays", "Los comandos del chat aprietan teclas en el juego."),
         ("points", "Puntos del canal, casino y sorteos."),
@@ -84,14 +85,15 @@ pub const INDEX: &[Entry] = &[
     tool("nowplaying", "08", "Ahora suena", "Muestra en OBS lo que suena en Spotify, YouTube u otro reproductor de Windows.", true),
     tool("community", "09", "Votaciones y metas", "Encuestas, predicciones, metas y rankings del chat, en pantalla.", true),
     tool("subathon", "10", "Extensible", "Contador del stream extensible: arranca con un tiempo base y lo alargan follows, subs, raids y canjes.", true),
+    tool("themes", "11", "Temas", "Elegí cómo se ven los overlays en OBS: colores, letra y CSS propio, con cambios al instante.", true),
     Entry::Section("El chat juega"),
-    tool("chaos", "11", "Chaos Mod", "El chat vota efectos en GTA San Andreas y Red Dead Redemption 2.", true),
-    tool("kickplays", "12", "Kick Plays", "El chat juega: cada comando aprieta teclas en el juego, en anarquía o democracia.", true),
-    tool("points", "13", "Puntos del chat", "Puntos propios del canal, el casino y los sorteos.", true),
+    tool("chaos", "12", "Chaos Mod", "El chat vota efectos en GTA San Andreas y Red Dead Redemption 2.", true),
+    tool("kickplays", "13", "Kick Plays", "El chat juega: cada comando aprieta teclas en el juego, en anarquía o democracia.", true),
+    tool("points", "14", "Puntos del chat", "Puntos propios del canal, el casino y los sorteos.", true),
     Entry::Section("Después del directo"),
-    tool("clipper", "14", "Clipper", "Corta los mejores momentos de directos y VODs de Kick y los edita para TikTok, Shorts o Reels.", true),
-    tool("summary", "15", "Resumen", "Lo que pasó en el directo: mensajes, eventos y los que más escribieron.", true),
-    tool("settings", "16", "Ajustes", "Perfil de Kick, puertos y fuentes para OBS.", true),
+    tool("clipper", "15", "Clipper", "Corta los mejores momentos de directos y VODs de Kick y los edita para TikTok, Shorts o Reels.", true),
+    tool("summary", "16", "Resumen", "Lo que pasó en el directo: mensajes, eventos y los que más escribieron.", true),
+    tool("settings", "17", "Ajustes", "Perfil de Kick, puertos y fuentes para OBS.", true),
 ];
 
 pub fn tools() -> impl Iterator<Item = &'static Tool> {
