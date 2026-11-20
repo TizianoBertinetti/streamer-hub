@@ -7,7 +7,6 @@ use std::os::windows::process::CommandExt as _;
 use std::process::{Command, Stdio};
 
 /// Cada medición cubre medio segundo.
-const FRAME_SAMPLES: usize = 4000;
 const FLOOR_DB: f64 = -90.0;
 /// Por debajo de esto es silencio y no cuenta para lo normal.
 const SOUND_MIN: f64 = -55.0;
@@ -46,9 +45,12 @@ pub fn parse_astats(text: &str) -> Vec<(f64, f64)> {
     out
 }
 
+/// Deja solo la voz y mide su volumen cada medio segundo (4000 muestras a 8 kHz).
+pub const FILTER: &str = "aresample=8000,pan=mono|c0=0.5*c0+0.5*c1,highpass=f=250,lowpass=f=3500,asetnsamples=n=4000:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,ametadata=print:file=-";
+
 /// Video o audio (los bytes de un .ts) -> `[(segundos, dB)]` cada medio segundo.
 pub fn loudness(data: Vec<u8>) -> Vec<(f64, f64)> {
-    let filter = format!("aresample=8000,pan=mono|c0=0.5*c0+0.5*c1,highpass=f=250,lowpass=f=3500,asetnsamples=n={FRAME_SAMPLES}:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,ametadata=print:file=-");
+    let filter = FILTER;
     let child = Command::new("ffmpeg")
         .args(["-v", "error", "-i", "pipe:0", "-vn", "-af", &filter, "-f", "null", "-"])
         .stdin(Stdio::piped())
@@ -62,6 +64,19 @@ pub fn loudness(data: Vec<u8>) -> Vec<(f64, f64)> {
         let _ = stdin.write_all(&data);
     });
     child.wait_with_output().map_or_else(|_| Vec::new(), |output| parse_astats(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// Lo mismo, leyendo un archivo de la compu (para dibujar la onda del clip en el editor).
+pub fn loudness_file(path: &std::path::Path) -> Vec<(f64, f64)> {
+    Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-vn", "-af", FILTER, "-f", "null", "-"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .output()
+        .map_or_else(|_| Vec::new(), |output| parse_astats(&String::from_utf8_lossy(&output.stdout)))
 }
 
 /// Promedio de volúmenes por energía: un grito pesa lo que tiene que pesar.

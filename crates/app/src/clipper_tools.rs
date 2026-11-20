@@ -9,6 +9,7 @@ use creamui_image::ImageFit;
 use creamui_widgets::{CanvasPaint, RawCanvas};
 use hub::clip_edit::{graph_columns, graph_top};
 use hub::clip_subs::{LANGUAGES, MODELS, STYLES};
+use hub::clip_file::{file_name, FileScan, EXTENSIONS};
 use hub::clip_vod::{Vod, VodScan, MODES};
 use hub::clipper::YtOrder;
 use hub::youtube_upload::{YouTubeState, PRIVACY};
@@ -38,6 +39,9 @@ pub(super) struct Extra {
     youtube: Signal<YouTubeState>,
     youtube_status: Status,
     youtube_pick: Arc<Mutex<Option<PathBuf>>>,
+    /// Un video de la compu: (archivo, duración).
+    file_pick: Arc<Mutex<Option<(PathBuf, f64)>>>,
+    file_chosen: Signal<Option<(PathBuf, f64)>>,
 }
 
 impl Extra {
@@ -60,6 +64,8 @@ impl Extra {
             youtube: Signal::new(YouTubeState::default()),
             youtube_status: Signal::new(None),
             youtube_pick: Arc::new(Mutex::new(None)),
+            file_pick: Arc::new(Mutex::new(None)),
+            file_chosen: Signal::new(None),
         }
     }
 }
@@ -196,6 +202,55 @@ pub(super) fn sync(page: &ClipperPage) {
     if let Some(path) = picked {
         order(page, Order::YouTube(YtOrder::SetClient(path)));
     }
+    let file = page.extra.file_pick.lock().unwrap().take();
+    if let Some(file) = file {
+        page.extra.vod_chosen.set(None);
+        page.extra.file_chosen.set(Some(file));
+    }
+}
+
+fn file_text((path, length): &(PathBuf, f64)) -> String {
+    let minutes = *length as i64 / 60;
+    let length = if minutes >= 60 { format!("{} h {:02} min", minutes / 60, minutes % 60) } else { format!("{minutes} min") };
+    format!("{}
+{length}", file_name(path))
+}
+
+fn scan_file(page: &ClipperPage) {
+    let extra = &page.extra;
+    let Some((path, length)) = extra.file_chosen.peek() else { return };
+    let values = page.form.peek();
+    let mode = MODES[extra.vod_mode.peek_selected().min(MODES.len() - 1)].0.to_string();
+    page.form.set("vod_count", json!(mode));
+    extra.scanning.set(true);
+    extra.scan_log.set(Vec::new());
+    extra.vod_series.set(Vec::new());
+    extra.vod_voice.set(Vec::new());
+    extra.vod_marks.set(Vec::new());
+    extra.vod_length.set(length);
+    extra.scan_status.set(Some(("Abriendo el video…".to_string(), None)));
+    order(
+        page,
+        Order::ScanFile(Box::new(FileScan {
+            path,
+            mode,
+            sensitivity: values["sensitivity"].as_str().unwrap_or("normal").to_string(),
+            duration: values["duration"].as_f64().unwrap_or(45.0),
+            after: values["after"].as_f64().unwrap_or(10.0),
+            folder: page.engine.borrow().library.folder.clone(),
+        })),
+    );
+}
+
+/// Elegir un video de la compu (el diálogo corre aparte para no frenar la ventana).
+fn pick_file(page: &ClipperPage) {
+    let mail = page.extra.file_pick.clone();
+    std::thread::spawn(move || {
+        if let Some(path) = rfd::FileDialog::new().set_title("Elegí un video").add_filter("Videos", &EXTENSIONS).pick_file() {
+            let length = hub::clip_sources::probe(&path).duration;
+            *mail.lock().unwrap() = Some((path, length));
+        }
+    });
 }
 
 fn vod_text(vod: &Vod) -> String {
@@ -249,20 +304,38 @@ pub(super) fn vods_tab(ui: &Ui, page: &ClipperPage) -> BoxedWidget {
     find.extend(extra.vod_status.get().map(|(ok, text)| status_text(ok, text)));
     let chosen = extra.vod_chosen.get();
     for (index, vod) in extra.vods.get().iter().enumerate() {
-        let pick = extra.vod_chosen.clone();
+        let (pick, file) = (extra.vod_chosen.clone(), extra.file_chosen.clone());
         let mut cells: Vec<BoxedWidget> = Some(vod.thumb.as_str()).filter(|t| t.starts_with("https://")).and_then(|t| ui.images.url(t)).map(|data| picture(data, 64.0, 36.0, ImageFit::Cover)).into_iter().collect();
         cells.push(paragraph(vod_text(vod), pal().ink, 12.0));
-        find.push(list_row(chosen == Some(index), move || pick.set(Some(index)), vec![line(8.0, cells)]));
+        find.push(list_row(chosen == Some(index), move || {
+            file.set(None);
+            pick.set(Some(index));
+        }, vec![line(8.0, cells)]));
     }
+    let file = extra.file_chosen.get();
+    let picker = page.clone();
+    let mut own = vec![
+        paragraph("Un video de tu compu, por ejemplo un directo grabado. Sin chat, se buscan solo los gritos y las carcajadas.", pal().ink_2, 13.0),
+        line(8.0, vec![button("Elegir video…", Kind::Normal, move || pick_file(&picker))]),
+    ];
+    own.extend(file.as_ref().map(|f| paragraph(file_text(f), pal().ink, 12.0)));
     let names: Vec<String> = MODES.iter().map(|(_, name)| name.to_string()).collect();
+    let chosen_text = match (&file, chosen.and_then(|i| extra.vods.get().get(i).map(vod_text))) {
+        (Some(f), _) => file_text(f),
+        (None, Some(vod)) => vod,
+        (None, None) => "Elegí un VOD de la lista o un video de tu compu.".to_string(),
+    };
     let mut analyze = vec![
-        paragraph(chosen.and_then(|i| extra.vods.get().get(i).map(vod_text)).unwrap_or_else(|| "Elegí un VOD de la lista.".to_string()), pal().ink_2, 13.0),
+        paragraph(chosen_text, pal().ink_2, 13.0),
         field("Sacar", select(&names, &extra.vod_mode, |_| {})),
         note("Fuertes: el chat a 4 veces lo normal o más, un grito parecido, o los dos juntos. Largo, sensibilidad, calidad y voz: en Preferencias."),
     ];
     if extra.scanning.get() {
         let owner = page.clone();
         analyze.push(line(8.0, vec![button("Cancelar", Kind::Normal, move || order(&owner, Order::CancelVod))]));
+    } else if file.is_some() {
+        let owner = page.clone();
+        analyze.push(line(8.0, vec![button("Buscar gritos", Kind::Primary, move || scan_file(&owner))]));
     } else if chosen.is_some() {
         let owner = page.clone();
         analyze.push(line(8.0, vec![button("Buscar momentos", Kind::Primary, move || scan(&owner))]));
@@ -277,7 +350,7 @@ pub(super) fn vods_tab(ui: &Ui, page: &ClipperPage) -> BoxedWidget {
     let rows = extra.scan_log.get().iter().map(|l| log_line(l)).collect();
     analyze.push(console(rows, &extra.scan_scroll, Some(170.0)));
     analyze.push(note("Se mide el chat de todo el stream y, a la vez, se escucha el audio para encontrar gritos y carcajadas. Después se baja solo el video de los momentos elegidos. Un VOD de 12 horas tarda unos 15 minutos."));
-    scroll_page(&page.scrolls[3], vec![columns(vec![panel("Buscar un VOD", find)], vec![panel("Analizar", analyze)])])
+    scroll_page(&page.scrolls[3], vec![columns(vec![panel("Buscar un VOD", find), panel("Video propio", own)], vec![panel("Analizar", analyze)])])
 }
 
 /// Subtítulos y detección por la voz (Preferencias).

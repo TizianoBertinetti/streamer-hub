@@ -364,6 +364,8 @@ pub enum Order {
     Transcribe { clip: String, src: PathBuf, model: String, language: String },
     FindVods(String),
     ScanVod(Box<crate::clip_vod::VodScan>),
+    /// Buscar gritos en un video de la compu y cortarlos.
+    ScanFile(Box<crate::clip_file::FileScan>),
     CancelVod,
     YouTube(YtOrder),
     Upload { clip: String, file: PathBuf, title: String, description: String, privacy: String },
@@ -440,6 +442,12 @@ pub struct ExportJob {
     pub style: String,
     pub upper: bool,
     pub texts: Value,
+    /// Tramos con zoom al centro: (desde, hasta, cuánto).
+    pub zooms: Vec<crate::clip_timeline::Segment>,
+    /// Tramos a otra velocidad: (desde, hasta, velocidad).
+    pub speeds: Vec<crate::clip_timeline::Segment>,
+    /// Música de fondo: (archivo, volumen de 0 a 1). Baja sola cuando hay voz.
+    pub music: Option<(PathBuf, f64)>,
     pub model: String,
     pub language: String,
     pub upload: Option<UploadPlan>,
@@ -870,7 +878,13 @@ impl Clipper {
             title: edit["title"].as_str().unwrap_or("").trim().to_string(),
             style: editor["style"].as_str().unwrap_or("karaoke").to_string(),
             upper: editor["upper"].as_bool().unwrap_or(false),
-            texts: json!({ "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"] }),
+            texts: json!({
+                "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"],
+                "words": editor["words"], "color": editor["color"], "font": editor["font"], "pop": editor["pop"], "notes": edit["notes"],
+            }),
+            zooms: crate::clip_timeline::clean_ranges(&edit["zooms"], start, end, 1.0, 3.0),
+            speeds: crate::clip_timeline::clean_ranges(&edit["speeds"], start, end, 0.5, 2.0),
+            music: edit["music"]["file"].as_str().filter(|f| !f.is_empty()).map(|f| (PathBuf::from(f), edit["music"]["volume"].as_f64().unwrap_or(0.25).clamp(0.0, 1.0))),
             model: editor["model"].as_str().unwrap_or("small").to_string(),
             language: editor["language"].as_str().unwrap_or("").to_string(),
             upload,

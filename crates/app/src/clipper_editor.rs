@@ -9,9 +9,10 @@ use creamui_image::{ImageData, ImageFit};
 use creamui_render::{Shortcut, ShortcutScope, WindowHandle};
 use creamui_theme::Color;
 use creamui_widgets::{CanvasPaint, RawCanvas};
-use hub::clip_edit::{blur_frame, drag_zone, hit_zone, kept, layout_parts, main_crop, trim_drag, trim_grab, zone_is_valid, zone_kinds, Grip, Parts, TrimGrab, Zone};
+use hub::clip_edit::{blur_frame, drag_zone, hit_zone, layout_parts, main_crop, trim_drag, trim_grab, zone_is_valid, zone_kinds, Grip, Parts, TrimGrab, Zone};
 use hub::clip_player::Player;
-use hub::clip_subs::{self, Group, LANGUAGES, MODELS, STYLES};
+use hub::clip_subs::{self, Group, Note, FONTS, LANGUAGES, MODELS, NOTE_PLACES, STYLES, WORDS_PER_LINE};
+use hub::clip_timeline::{clean_ranges, segments, total, zoom_at, Segment};
 use hub::clipper::clean_cuts;
 use hub::whisper::Word;
 use hub::youtube_upload::video_text;
@@ -30,8 +31,27 @@ const DEFAULT_FRAME: (i64, i64) = (640, 360);
 const VIDEO_TEXT: Color = Color::rgb(255, 255, 255);
 const VIDEO_HOT: Color = Color::rgb(255, 225, 0);
 const VIDEO_EDGE: Color = Color::rgb(0, 0, 0);
+/// Efectos que se marcan sobre un tramo: (lista en el clip, valor, nombre).
+const EFFECTS: [(&str, f64, &str); 7] = [
+    ("zooms", 1.15, "Zoom suave"),
+    ("zooms", 1.35, "Zoom medio"),
+    ("zooms", 1.6, "Zoom fuerte"),
+    ("speeds", 0.5, "Cámara lenta ×0,5"),
+    ("speeds", 0.75, "Cámara lenta ×0,75"),
+    ("speeds", 1.5, "Rápido ×1,5"),
+    ("speeds", 2.0, "Rápido ×2"),
+];
+const COLOR_CHOICES: Choices = &[("amarillo", "Amarillo"), ("verde", "Verde"), ("rojo", "Rojo"), ("celeste", "Celeste"), ("rosa", "Rosa")];
+const NOTE_LENGTHS: [(f64, &str); 3] = [(2.0, "2 s"), (3.0, "3 s"), (5.0, "5 s")];
+const MUSIC_EXTENSIONS: [&str; 6] = ["mp3", "wav", "ogg", "m4a", "flac", "opus"];
+const MAX_HISTORY: usize = 60;
+/// Lo que guarda una plantilla del clip y del editor.
+const TEMPLATE_EDIT: [&str; 4] = ["sub_size", "sub_pos", "title_size", "title_pos"];
+const TEMPLATE_EDITOR: [&str; 6] = ["style", "upper", "words", "color", "font", "pop"];
 
 type Status = Signal<Option<(bool, String)>>;
+/// La onda que se midió aparte: (clip, puntos).
+type WaveMail = Arc<Mutex<Option<(String, Vec<(f64, f64)>)>>>;
 
 struct Shown {
     image: ImageData,
@@ -77,6 +97,21 @@ pub(super) struct Editor {
     transcribing: Signal<bool>,
     status: Status,
     shortcuts: Rc<RefCell<Vec<u64>>>,
+    effect_from: Signal<Option<f64>>,
+    effect_pick: SelectController,
+    font_pick: SelectController,
+    color_pick: SelectController,
+    note_text: TextController,
+    note_place: Signal<usize>,
+    note_length: Signal<usize>,
+    /// El volumen del clip abierto, para dibujar su onda: (segundo, dB).
+    wave: Signal<Vec<(f64, f64)>>,
+    wave_mail: WaveMail,
+    music_mail: Arc<Mutex<Option<(String, PathBuf)>>>,
+    /// Lo editado antes de cada cambio, para deshacer: (clip, edición).
+    history: Rc<RefCell<Vec<(String, Value)>>>,
+    template_pick: SelectController,
+    template_name: TextController,
 }
 
 impl Editor {
@@ -109,6 +144,19 @@ impl Editor {
             transcribing: Signal::new(false),
             status: Signal::new(None),
             shortcuts: Rc::new(RefCell::new(Vec::new())),
+            effect_from: Signal::new(None),
+            effect_pick: SelectController::new(0),
+            font_pick: SelectController::new(0),
+            color_pick: SelectController::new(0),
+            note_text: TextController::default(),
+            note_place: Signal::new(0),
+            note_length: Signal::new(1),
+            wave: Signal::new(Vec::new()),
+            wave_mail: Arc::new(Mutex::new(None)),
+            music_mail: Arc::new(Mutex::new(None)),
+            history: Rc::new(RefCell::new(Vec::new())),
+            template_pick: SelectController::new(0),
+            template_name: TextController::default(),
         }
     }
 
@@ -171,7 +219,16 @@ fn change_edit(page: &ClipperPage, action: impl FnOnce(&mut Value)) {
     if !edit.is_object() {
         edit = json!({});
     }
+    let before = edit.clone();
     action(&mut edit);
+    if edit == before {
+        return;
+    }
+    let mut history = page.editor.history.borrow_mut();
+    history.push((id.clone(), before));
+    let extra = history.len().saturating_sub(MAX_HISTORY);
+    history.drain(..extra);
+    drop(history);
     engine.library.update(&id, "edit", edit);
     drop(engine);
     page.version.update(|v| *v += 1);
@@ -212,6 +269,15 @@ fn layout_args(page: &ClipperPage, clip: &Value) -> (String, Option<Zone>, Optio
     (layout, cam, game, crop)
 }
 
+/// Los textos que se escriben a mano, como están guardados en el clip.
+fn load_texts(editor: &Editor, clip: &Value) {
+    let edit = &clip["edit"];
+    editor.title.set_value(edit["title"].as_str().unwrap_or("").to_string());
+    editor.subs.set_value(subtitle_text(edit));
+    editor.texts.set(json!({ "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"] }));
+    editor.texts_dirty.set(false);
+}
+
 /// Al abrir un clip: carga sus textos y saca el cuadro para marcar las zonas.
 pub(super) fn open(page: &ClipperPage, clip: &Value) {
     let editor = &page.editor;
@@ -221,11 +287,9 @@ pub(super) fn open(page: &ClipperPage, clip: &Value) {
     editor.zone_live.set(None);
     editor.status.set(None);
     editor.position.set(start);
-    editor.title.set_value(clip["edit"]["title"].as_str().unwrap_or("").to_string());
-    editor.subs.set_value(subtitle_text(&clip["edit"]));
-    let edit = &clip["edit"];
-    editor.texts.set(json!({ "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"] }));
-    editor.texts_dirty.set(false);
+    editor.effect_from.set(None);
+    editor.history.borrow_mut().clear();
+    load_texts(editor, clip);
     *editor.shown.borrow_mut() = None;
     *editor.still.borrow_mut() = None;
     *editor.preview.borrow_mut() = None;
@@ -236,6 +300,12 @@ pub(super) fn open(page: &ClipperPage, clip: &Value) {
     }
     let file = engine.library.file(clip);
     drop(engine);
+    editor.wave.set(Vec::new());
+    let (mail, id, path) = (editor.wave_mail.clone(), clip["id"].as_str().unwrap_or("").to_string(), file.clone());
+    std::thread::spawn(move || {
+        let points = hub::clip_audio::loudness_file(&path);
+        *mail.lock().unwrap() = Some((id, points));
+    });
     editor.still_back.set(Some(start));
     editor.player.open(&file, start + f64::min(3.0, duration / 2.0));
     schedule_preview(page);
@@ -270,6 +340,18 @@ pub(super) fn video_tick(page: &ClipperPage) {
 pub(super) fn tick(page: &ClipperPage, visible: bool) {
     flush(page);
     let editor = &page.editor;
+    let wave = editor.wave_mail.lock().unwrap().take();
+    if let Some((id, points)) = wave.filter(|(id, _)| page.current.peek().as_deref() == Some(id.as_str())) {
+        let _ = id;
+        editor.wave.set(points);
+    }
+    let music = editor.music_mail.lock().unwrap().take();
+    if let Some((_, file)) = music.filter(|(id, _)| page.current.peek().as_deref() == Some(id.as_str())) {
+        change_edit(page, |edit| {
+            let volume = edit["music"]["volume"].as_f64().unwrap_or(0.25);
+            edit["music"] = json!({ "file": file.display().to_string(), "volume": volume });
+        });
+    }
     if !visible || editor.preview_due.get().is_none_or(|due| Instant::now() < due) {
         return;
     }
@@ -399,6 +481,174 @@ fn clear_cuts(page: &ClipperPage) {
     change_edit(page, |edit| edit["cuts"] = json!([]));
 }
 
+/// Primer toque: dónde empieza el efecto elegido. Segundo: dónde termina. Pisa los del mismo tipo.
+fn mark_effect(page: &ClipperPage) {
+    let editor = &page.editor;
+    let Some(clip) = current(page) else { return };
+    let at = editor.player.position();
+    let Some(from) = editor.effect_from.peek() else {
+        editor.effect_from.set(Some(at));
+        return;
+    };
+    editor.effect_from.set(None);
+    let (s, e) = (from.min(at), from.max(at));
+    if e - s < 0.2 {
+        return;
+    }
+    let (list, value, _) = EFFECTS[editor.effect_pick.peek_selected().min(EFFECTS.len() - 1)];
+    let (duration, _, _) = span(&clip);
+    change_edit(page, |edit| {
+        let mut ranges: Vec<Value> = edit[list].as_array().cloned().unwrap_or_default();
+        ranges.retain(|r| r["e"].as_f64().unwrap_or(0.0) <= s || r["s"].as_f64().unwrap_or(0.0) >= e);
+        ranges.push(json!({ "s": (s * 100.0).round() / 100.0, "e": (e * 100.0).round() / 100.0, "v": value }));
+        let clean = clean_ranges(&json!(ranges), 0.0, duration, if list == "zooms" { 1.0 } else { 0.5 }, if list == "zooms" { 3.0 } else { 2.0 });
+        edit[list] = json!(clean.iter().map(|(s, e, v)| json!({ "s": s, "e": e, "v": v })).collect::<Vec<_>>());
+    });
+}
+
+fn clear_effects(page: &ClipperPage) {
+    page.editor.effect_from.set(None);
+    change_edit(page, |edit| {
+        edit["zooms"] = json!([]);
+        edit["speeds"] = json!([]);
+    });
+}
+
+fn ranges_of(clip: &Value, list: &str) -> Vec<Segment> {
+    let (duration, _, _) = span(clip);
+    clean_ranges(&clip["edit"][list], 0.0, duration, if list == "zooms" { 1.0 } else { 0.5 }, if list == "zooms" { 3.0 } else { 2.0 })
+}
+
+fn notes_of(clip: &Value) -> Vec<Note> {
+    clip_subs::notes(&json!({ "notes": clip["edit"]["notes"] }))
+}
+
+/// Un texto que aparece desde donde está el video, por unos segundos.
+fn add_note(page: &ClipperPage) {
+    let editor = &page.editor;
+    let text = editor.note_text.value().trim().to_string();
+    let Some(clip) = current(page) else { return };
+    if text.is_empty() {
+        editor.status.set(Some((false, "× Escribí el texto que querés que aparezca.".to_string())));
+        return;
+    }
+    let (duration, _, _) = span(&clip);
+    let at = editor.player.position();
+    let length = NOTE_LENGTHS[editor.note_length.peek().min(NOTE_LENGTHS.len() - 1)].0;
+    let place = NOTE_PLACES[editor.note_place.peek().min(NOTE_PLACES.len() - 1)].0;
+    change_edit(page, |edit| {
+        let mut notes = edit["notes"].as_array().cloned().unwrap_or_default();
+        notes.push(json!({ "s": (at * 100.0).round() / 100.0, "e": ((at + length).min(duration) * 100.0).round() / 100.0, "text": text, "place": place }));
+        notes.sort_by(|a, b| a["s"].as_f64().unwrap_or(0.0).total_cmp(&b["s"].as_f64().unwrap_or(0.0)));
+        edit["notes"] = json!(notes);
+    });
+    editor.note_text.set_value(String::new());
+}
+
+fn remove_note(page: &ClipperPage, index: usize) {
+    change_edit(page, |edit| {
+        if let Some(notes) = edit["notes"].as_array_mut() {
+            if index < notes.len() {
+                notes.remove(index);
+            }
+        }
+    });
+}
+
+/// Vuelve atrás el último cambio del clip abierto.
+fn undo(page: &ClipperPage) {
+    let editor = &page.editor;
+    let Some(id) = page.current.peek() else { return };
+    let previous = {
+        let mut history = editor.history.borrow_mut();
+        let at = history.iter().rposition(|(clip, _)| *clip == id);
+        at.map(|i| history.remove(i).1)
+    };
+    let Some(previous) = previous else {
+        editor.status.set(Some((false, "△ No hay nada para deshacer.".to_string())));
+        return;
+    };
+    page.engine.borrow_mut().library.update(&id, "edit", previous);
+    editor.cut_from.set(None);
+    editor.effect_from.set(None);
+    if let Some(clip) = current(page) {
+        load_texts(editor, &clip);
+        let (_, start, end) = span(&clip);
+        page.from.set_value(start.to_string());
+        page.to.set_value(end.to_string());
+    }
+    page.version.update(|v| *v += 1);
+    schedule_preview(page);
+}
+
+fn go_to_mark(page: &ClipperPage, is_in: bool) {
+    let Some(clip) = current(page) else { return };
+    let (_, start, end) = span(&clip);
+    seek_to(page, if is_in { start } else { end });
+}
+
+fn pick_music(page: &ClipperPage) {
+    let Some(id) = page.current.peek() else { return };
+    let mail = page.editor.music_mail.clone();
+    std::thread::spawn(move || {
+        if let Some(path) = rfd::FileDialog::new().set_title("Música de fondo").add_filter("Audio", &MUSIC_EXTENSIONS).pick_file() {
+            *mail.lock().unwrap() = Some((id, path));
+        }
+    });
+}
+
+/// Guarda cómo se ve este clip (formato, textos, subtítulos y música) para usarlo en otros.
+fn save_template(page: &ClipperPage, clip: &Value) {
+    let name = page.editor.template_name.value().trim().to_string();
+    if name.is_empty() {
+        page.editor.status.set(Some((false, "× Poné un nombre para la plantilla.".to_string())));
+        return;
+    }
+    flush(page);
+    let edit = &clip["edit"];
+    let editor = &page.form.peek()["editor"];
+    let template = json!({
+        "name": name,
+        "layout": layout_of(page, clip),
+        "edit": TEMPLATE_EDIT.iter().map(|k| (k.to_string(), edit[*k].clone())).collect::<serde_json::Map<_, _>>(),
+        "editor": TEMPLATE_EDITOR.iter().map(|k| (k.to_string(), editor[*k].clone())).collect::<serde_json::Map<_, _>>(),
+        "music": edit["music"],
+    });
+    let mut list = page.form.peek()["templates"].as_array().cloned().unwrap_or_default();
+    match list.iter().position(|t| t["name"] == name.as_str()) {
+        Some(i) => list[i] = template,
+        None => list.push(template),
+    }
+    page.form.set("templates", json!(list));
+    page.editor.template_name.set_value(String::new());
+    page.editor.status.set(Some((true, format!("○ Plantilla «{name}» guardada."))));
+}
+
+fn apply_template(page: &ClipperPage, template: &Value) {
+    for key in TEMPLATE_EDITOR {
+        if !template["editor"][key].is_null() {
+            page.form.set_in("editor", key, template["editor"][key].clone());
+        }
+    }
+    let layout = template["layout"].as_str().unwrap_or("cam_top").to_string();
+    if let Some(index) = LAYOUTS.iter().position(|(k, _)| *k == layout) {
+        page.layout.select(index);
+    }
+    change_edit(page, |edit| {
+        edit["layout"] = json!(layout);
+        for key in TEMPLATE_EDIT {
+            edit[key] = template["edit"][key].clone();
+        }
+        if template["music"].is_object() {
+            edit["music"] = template["music"].clone();
+        }
+    });
+    if let Some(clip) = current(page) {
+        load_texts(&page.editor, &clip);
+    }
+    page.editor.status.set(Some((true, format!("○ Plantilla «{}» aplicada.", template["name"].as_str().unwrap_or("")))));
+}
+
 /// Los atajos valen solo con el Editor a la vista, y nunca mientras se escribe.
 pub(super) fn sync_shortcuts(page: &ClipperPage, visible: bool, window: Option<&WindowHandle>) {
     let editor = &page.editor;
@@ -417,7 +667,15 @@ pub(super) fn sync_shortcuts(page: &ClipperPage, visible: bool, window: Option<&
     }
     let Some(window) = window.filter(|_| ids.is_empty()) else { return };
     let shift = Modifiers { shift: true, ..Modifiers::default() };
-    let keys: [(Key, Modifiers, fn(&ClipperPage)); 8] = [
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let keys: [(Key, Modifiers, fn(&ClipperPage)); 15] = [
+        (Key::Char('j'), Modifiers::default(), |p| nudge(p, -5.0)),
+        (Key::Char('k'), Modifiers::default(), |p| p.editor.player.pause()),
+        (Key::Char('l'), Modifiers::default(), |p| nudge(p, 5.0)),
+        (Key::Home, Modifiers::default(), |p| go_to_mark(p, true)),
+        (Key::End, Modifiers::default(), |p| go_to_mark(p, false)),
+        (Key::Char('z'), Modifiers::default(), mark_effect),
+        (Key::Char('z'), ctrl, undo),
         (Key::Char(' '), Modifiers::default(), toggle_play),
         (Key::Left, Modifiers::default(), |p| nudge(p, -1.0)),
         (Key::Right, Modifiers::default(), |p| nudge(p, 1.0)),
@@ -463,6 +721,8 @@ struct Overlay {
     style: String,
     upper: bool,
     opts: Value,
+    hot: Color,
+    notes: Vec<Note>,
 }
 
 fn overlay_of(page: &ClipperPage, clip: &Value) -> Overlay {
@@ -470,17 +730,27 @@ fn overlay_of(page: &ClipperPage, clip: &Value) -> Overlay {
     let form = page.form.peek();
     let wanted = clip["edit"]["subs"].as_bool().or(form["editor"]["subs"].as_bool()).unwrap_or(true);
     let words = words_of(&clip["edit"]);
-    let mut groups = if wanted { clip_subs::group_words(&words) } else { Vec::new() };
+    let mut groups = if wanted { clip_subs::group_words_max(&words, clip_subs::words_per_line(&form["editor"])) } else { Vec::new() };
     let typed = editor.subs.value();
     if !groups.is_empty() && !typed.trim().is_empty() {
         groups = clip_subs::apply_text(&groups, &typed);
     }
-    Overlay { title: editor.title.value().trim().to_string(), groups, style: form["editor"]["style"].as_str().unwrap_or("karaoke").to_string(), upper: form["editor"]["upper"].as_bool().unwrap_or(false), opts: editor.texts.get() }
+    let color = clip_subs::highlight(&form["editor"]);
+    Overlay {
+        title: editor.title.value().trim().to_string(),
+        groups,
+        style: form["editor"]["style"].as_str().unwrap_or("karaoke").to_string(),
+        upper: form["editor"]["upper"].as_bool().unwrap_or(false),
+        opts: editor.texts.get(),
+        hot: Color::rgb(color.3, color.4, color.5),
+        notes: notes_of(clip),
+    }
 }
 
 /// Líneas centradas de palabras: con borde negro o sobre una caja. Es una aproximación a lo que
 /// después quema ffmpeg (la vista previa de Exportar es la exacta).
-fn draw_block(canvas: &mut CanvasPaint<'_>, area: Rect, words: &[(String, bool)], px: f32, edge: f32, boxed: bool, top: Option<f32>, bottom: f32) {
+#[allow(clippy::too_many_arguments)]
+fn draw_block(canvas: &mut CanvasPaint<'_>, area: Rect, words: &[(String, bool)], px: f32, edge: f32, boxed: bool, top: Option<f32>, bottom: f32, hot_color: Color) {
     let size = (px * 0.71).max(5.0);
     let (char_width, space, line_height) = (size * 0.62, size * 0.32, size * 1.3);
     let width_of = |text: &str| text.chars().count() as f32 * char_width;
@@ -510,7 +780,7 @@ fn draw_block(canvas: &mut CanvasPaint<'_>, area: Rect, words: &[(String, bool)]
                     canvas.fill_text(box_at(dx, dy), text, VIDEO_EDGE, size, TextAlign::Start);
                 }
             }
-            canvas.fill_text(box_at(0.0, 0.0), text, if hot { VIDEO_HOT } else { VIDEO_TEXT }, size, TextAlign::Start);
+            canvas.fill_text(box_at(0.0, 0.0), text, if hot { hot_color } else { VIDEO_TEXT }, size, TextAlign::Start);
             x += width_of(text) + space;
         }
         y += line_height;
@@ -519,19 +789,31 @@ fn draw_block(canvas: &mut CanvasPaint<'_>, area: Rect, words: &[(String, bool)]
 
 fn draw_texts(canvas: &mut CanvasPaint<'_>, area: Rect, output: (f64, f64), overlay: &Overlay, t: f64) {
     let group = overlay.groups.iter().find(|g| g.s <= t && t < g.e);
-    if overlay.title.is_empty() && group.is_none() {
+    let notes: Vec<&Note> = overlay.notes.iter().filter(|n| n.s <= t && t < n.e).collect();
+    if overlay.title.is_empty() && group.is_none() && notes.is_empty() {
         return;
     }
     let metrics = clip_subs::text_layout(output.0 as i64, output.1 as i64, &overlay.opts, &overlay.style);
     let scale = area.height / output.1 as f32;
     if !overlay.title.is_empty() {
         let words: Vec<(String, bool)> = overlay.title.split_whitespace().map(|w| (w.to_string(), false)).collect();
-        draw_block(canvas, area, &words, metrics.title_size as f32 * scale, metrics.title_outline as f32 * scale, true, Some(area.y + metrics.title_margin as f32 * scale), 0.0);
+        draw_block(canvas, area, &words, metrics.title_size as f32 * scale, metrics.title_outline as f32 * scale, true, Some(area.y + metrics.title_margin as f32 * scale), 0.0, VIDEO_HOT);
+    }
+    for note in notes {
+        let text = if overlay.upper { note.text.to_uppercase() } else { note.text.clone() };
+        let words: Vec<(String, bool)> = text.split_whitespace().map(|w| (w.to_string(), false)).collect();
+        let px = metrics.title_size as f32 * scale;
+        let top = match note.place.as_str() {
+            "middle" => area.y + area.height / 2.0 - px * 0.6,
+            "bottom" => area.y + area.height - (metrics.margin_v + metrics.size * 3) as f32 * scale,
+            _ => area.y + (metrics.title_margin + if overlay.title.is_empty() { 0 } else { metrics.title_size * 2 }) as f32 * scale,
+        };
+        draw_block(canvas, area, &words, px, metrics.title_outline as f32 * scale, true, Some(top), 0.0, VIDEO_HOT);
     }
     if let Some(group) = group {
         let hot = if overlay.style == "karaoke" { group.words.iter().enumerate().rfind(|(i, w)| *i == 0 || w.s <= t).map(|(i, _)| i) } else { None };
         let words: Vec<(String, bool)> = group.words.iter().enumerate().map(|(i, w)| (if overlay.upper { w.w.to_uppercase() } else { w.w.clone() }, Some(i) == hot)).collect();
-        draw_block(canvas, area, &words, metrics.size as f32 * scale, metrics.outline as f32 * scale, overlay.style == "box", None, area.y + area.height - metrics.margin_v as f32 * scale);
+        draw_block(canvas, area, &words, metrics.size as f32 * scale, metrics.outline as f32 * scale, overlay.style == "box", None, area.y + area.height - metrics.margin_v as f32 * scale, overlay.hot);
     }
 }
 
@@ -551,6 +833,7 @@ fn video_view(page: &ClipperPage, clip: &Value) -> BoxedWidget {
     let shown = editor.shown.clone();
     let overlay = overlay_of(page, clip);
     let t = editor.position.get();
+    let zoom = if as_result { zoom_at(&ranges_of(clip, "zooms"), t) as f32 } else { 1.0 };
     let draw = move |c: &mut CanvasPaint<'_>| {
         c.fill_rect(rect(0.0, 0.0, c.width, c.height), pal().preview_bg, 0.0);
         let shown = shown.borrow();
@@ -561,13 +844,15 @@ fn video_view(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         let (w, h) = (i64::from(shown.image.width()), i64::from(shown.image.height()));
         let parts = if as_result { layout_parts(&layout, w, h, cam, game, crop) } else { Parts { width: w as f64, height: h as f64, parts: vec![((0.0, 0.0, w as f64, h as f64), (0.0, 0.0, w as f64, h as f64))], blur: false } };
         let area = fit(c.width, c.height, parts.width as f32, parts.height as f32);
-        let scale = area.width / parts.width as f32;
+        // Con zoom, todo el cuadro se agranda desde el centro (los textos no)
+        let zoomed = rect(area.x - area.width * (zoom - 1.0) / 2.0, area.y - area.height * (zoom - 1.0) / 2.0, area.width * zoom, area.height * zoom);
+        let scale = zoomed.width / parts.width as f32;
         c.clipped(area, |c| {
             if let Some(blur) = shown.blur.as_ref().filter(|_| parts.blur) {
-                c.draw_image(area, blur.image());
+                c.draw_image(zoomed, blur.image());
             }
             for (source, dest) in &parts.parts {
-                let place = rect(area.x + dest.0 as f32 * scale, area.y + dest.1 as f32 * scale, dest.2 as f32 * scale, dest.3 as f32 * scale);
+                let place = rect(zoomed.x + dest.0 as f32 * scale, zoomed.y + dest.1 as f32 * scale, dest.2 as f32 * scale, dest.3 as f32 * scale);
                 draw_part(c, &shown.image, *source, place);
             }
             if as_result {
@@ -592,6 +877,8 @@ fn trim_bar(page: &ClipperPage, clip: &Value) -> BoxedWidget {
     let cuts = cuts_of(clip);
     let marks: Vec<f64> = clip["chat"].as_array().into_iter().flatten().filter_map(|c| c["t"].as_f64()).collect();
     let (head, marking) = (editor.position.get(), editor.cut_from.get());
+    let (zooms, speeds, effect_from, wave) = (ranges_of(clip, "zooms"), ranges_of(clip, "speeds"), editor.effect_from.get(), editor.wave.get());
+    let length = total(&segments(start, end, &clean_cuts(&clip["edit"]["cuts"].as_array().cloned().unwrap_or_default(), start, end), &speeds));
     let draw = move |c: &mut CanvasPaint<'_>| {
         let width = c.width;
         let x = |t: f64| track_x(t, duration, width);
@@ -599,6 +886,23 @@ fn trim_bar(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         let bottom = track.y + track.height;
         c.fill_rect(track, pal().field, 0.0);
         c.fill_rect(rect(x(start), track.y, x(end) - x(start), track.height), pal().select_bg, 0.0);
+        // La onda del audio: más alta, más fuerte (de −50 a −5 dB)
+        for (t, db) in &wave {
+            let share = ((db + 50.0) / 45.0).clamp(0.0, 1.0) as f32;
+            if share > 0.02 {
+                let height = share * (track.height - 2.0);
+                c.fill_rect(rect(x(*t), bottom - 1.0 - height, 1.0, height), pal().ruled, 0.0);
+            }
+        }
+        for (s, e, _) in &zooms {
+            c.fill_rect(rect(x(*s), track.y, x(*e) - x(*s), 3.0), pal().shu, 0.0);
+        }
+        for (s, e, _) in &speeds {
+            c.fill_rect(rect(x(*s), bottom - 3.0, x(*e) - x(*s), 3.0), pal().ai, 0.0);
+        }
+        if let Some(from) = effect_from {
+            c.stroke_line(point(x(from), track.y), point(x(from), bottom), pal().shu, 1.0);
+        }
         for (a, b) in &cuts {
             let (left, right) = (x(*a), x(*b));
             c.fill_rect(rect(left, track.y, right - left, track.height), pal().field, 0.0);
@@ -628,7 +932,7 @@ fn trim_bar(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         c.fill_rect(rect(at - 4.0, 2.0, 8.0, 6.0), pal().ink, 0.0);
         let texts = rect(0.0, bottom + 4.0, width, 14.0);
         c.fill_text(texts, &format!("Entrada {}", clock(start)), pal().ink_2, 11.0, TextAlign::Start);
-        c.fill_text(texts, &format!("Dura {}", clock(kept(start, end, &cuts))), pal().ink_2, 11.0, TextAlign::Center);
+        c.fill_text(texts, &format!("Dura {}", clock(length)), pal().ink_2, 11.0, TextAlign::Center);
         c.fill_text(texts, &format!("Salida {}", clock(end)), pal().ink_2, 11.0, TextAlign::End);
     };
     let press = page.clone();
@@ -690,11 +994,20 @@ fn clip_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
             small_button("Ver recorte", Kind::Normal, move || play_range(&trim)),
         ],
     );
-    let (cut, undo) = (page.clone(), page.clone());
+    let (cut, uncut) = (page.clone(), page.clone());
     let marking = editor.cut_from.get().is_some();
     let mut cuts = vec![small_button(if marking { "…hasta acá" } else { "Quitar un tramo desde acá" }, Kind::Normal, move || mark_cut(&cut))];
     if marking || !cuts_of(clip).is_empty() {
-        cuts.push(small_button("Deshacer los tramos quitados", Kind::Ghost, move || clear_cuts(&undo)));
+        cuts.push(small_button("Deshacer los tramos quitados", Kind::Ghost, move || clear_cuts(&uncut)));
+    }
+    let back = page.clone();
+    cuts.push(small_button("Deshacer", Kind::Ghost, move || undo(&back)));
+    let names: Vec<String> = EFFECTS.iter().map(|(_, _, n)| n.to_string()).collect();
+    let effecting = editor.effect_from.get().is_some();
+    let (mark, clear) = (page.clone(), page.clone());
+    let mut effects = vec![select(&names, &editor.effect_pick, |_| {}), small_button(if effecting { "…hasta acá" } else { "Efecto desde acá" }, Kind::Normal, move || mark_effect(&mark))];
+    if effecting || !ranges_of(clip, "zooms").is_empty() || !ranges_of(clip, "speeds").is_empty() {
+        effects.push(small_button("Quitar efectos", Kind::Ghost, move || clear_effects(&clear)));
     }
     panel(
         "Clip",
@@ -705,7 +1018,8 @@ fn clip_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
             video_view(page, clip),
             trim_bar(page, clip),
             line(6.0, cuts),
-            note("Arrastrá las manijas bermellón para recortar. Las rayitas azules son mensajes del chat. Los textos acá son aproximados: la vista previa de Exportar es la exacta. Teclas: Espacio reproduce, ← → mueven 1 s (con Mayús, un cuadro), I y O marcan entrada y salida, X quita un tramo."),
+            line(6.0, effects),
+            note("Arrastrá las manijas bermellón para recortar. Debajo se ve la onda del audio; arriba, en bermellón, los zooms y abajo, en azul, los cambios de velocidad (al reproducir acá la velocidad no cambia: se ve al exportar). Teclas: Espacio reproduce, J y L saltan 5 s, K pausa, ← → mueven 1 s (con Mayús, un cuadro), I y O marcan entrada y salida, Inicio y Fin van a ellas, X quita un tramo, Z marca un efecto y Ctrl+Z deshace."),
         ],
     )
 }
@@ -893,7 +1207,87 @@ fn format_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         ));
     }
     body.push(note(zone_note(&layout)));
+    body.push(templates_row(page, clip));
     panel("Formato", body)
+}
+
+fn templates_row(page: &ClipperPage, clip: &Value) -> BoxedWidget {
+    let editor = &page.editor;
+    let list = page.form.values()["templates"].as_array().cloned().unwrap_or_default();
+    let mut rows = Vec::new();
+    if !list.is_empty() {
+        let names: Vec<String> = list.iter().map(|t| t["name"].as_str().unwrap_or("Plantilla").to_string()).collect();
+        let (owner, chosen) = (page.clone(), list.clone());
+        let pick = editor.template_pick.clone();
+        let apply = small_button("Aplicar", Kind::Normal, move || {
+            if let Some(template) = chosen.get(pick.peek_selected()) {
+                apply_template(&owner, template);
+            }
+        });
+        let (remover, names_left, pick) = (page.clone(), list, editor.template_pick.clone());
+        let remove = small_button("Borrar", Kind::Ghost, move || {
+            let mut left = names_left.clone();
+            if pick.peek_selected() < left.len() {
+                left.remove(pick.peek_selected());
+                remover.form.set("templates", json!(left));
+                pick.select(0);
+            }
+        });
+        rows.push(field("Plantilla", field_line(6.0, vec![select(&names, &editor.template_pick, |_| {}), apply, remove])));
+    }
+    let (owner, shown) = (page.clone(), clip.clone());
+    rows.push(field("Guardar como", field_line(6.0, vec![text_field(&editor.template_name, "Nombre, por ej. «Shorts amarillo»", Dimension::Percent(1.0)), small_button("Guardar", Kind::Normal, move || save_template(&owner, &shown))])));
+    rows.push(note("Una plantilla guarda el formato, el tamaño y la altura de los textos, el estilo de los subtítulos y la música, para usarlos en otros clips con un clic."));
+    rows_box(rows)
+}
+
+fn rows_box(children: Vec<BoxedWidget>) -> BoxedWidget {
+    rows(6.0, children)
+}
+
+/// Música de fondo del clip: baja sola cuando hay voz.
+fn music_row(page: &ClipperPage, clip: &Value) -> BoxedWidget {
+    let music = &clip["edit"]["music"];
+    let file = music["file"].as_str().filter(|f| !f.is_empty()).map(PathBuf::from);
+    let picker = page.clone();
+    let mut parts = vec![small_button(if file.is_some() { "Cambiar música…" } else { "Música de fondo…" }, Kind::Normal, move || pick_music(&picker))];
+    let mut body = Vec::new();
+    if let Some(file) = &file {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("música").to_string();
+        let clear = page.clone();
+        parts.push(small_button("Sin música", Kind::Ghost, move || change_edit(&clear, |edit| edit["music"] = Value::Null)));
+        body.push(line(6.0, parts));
+        body.push(paragraph(if file.is_file() { format!("♪ {name}") } else { format!("△ No encuentro {name}") }, pal().ink_2, 12.0));
+        let volume = music["volume"].as_f64().unwrap_or(0.25);
+        let owner = page.clone();
+        let bar = slider(volume as f32, move |share| change_edit(&owner, |edit| edit["music"]["volume"] = json!((f64::from(share) * 100.0).round() / 100.0)));
+        body.push(field("Volumen", field_line(8.0, vec![bar, name_cell(Box::new(label(format!("{:.0} %", volume * 100.0), pal().ink_2, 12.0)), 44.0)])));
+    } else {
+        body.push(line(6.0, parts));
+    }
+    rows(6.0, body)
+}
+
+/// Textos que aparecen en un momento del clip, como «NO PUEDE SER».
+fn notes_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
+    let editor = &page.editor;
+    let places: Vec<&str> = NOTE_PLACES.iter().map(|(_, n)| *n).collect();
+    let lengths: Vec<&str> = NOTE_LENGTHS.iter().map(|(_, n)| *n).collect();
+    let (place, length, adder) = (editor.note_place.clone(), editor.note_length.clone(), page.clone());
+    let enter = page.clone();
+    let mut body = vec![
+        field("Texto", submit_field(&editor.note_text, "Ej.: NO PUEDE SER", Dimension::Percent(1.0), move || add_note(&enter))),
+        field("Dónde", segmented(&places, editor.note_place.get(), move |i| place.set(i))),
+        field("Cuánto dura", segmented(&lengths, editor.note_length.get(), move |i| length.set(i))),
+        line(8.0, vec![button("Agregar donde está el video", Kind::Primary, move || add_note(&adder))]),
+    ];
+    for (index, note_item) in notes_of(clip).iter().enumerate() {
+        let (seek, remove, at) = (page.clone(), page.clone(), note_item.s);
+        let text = format!("{} – {}  {}", clock(note_item.s), clock(note_item.e), note_item.text);
+        body.push(line(6.0, vec![small_button("Ir", Kind::Ghost, move || seek_to(&seek, at)), Box::new(label(text, pal().ink, 12.0)), small_button("Quitar", Kind::Ghost, move || remove_note(&remove, index))]));
+    }
+    body.push(note("Aparece desde donde está el video. Se ve en la vista de arriba y se quema al exportar."));
+    panel("Textos en pantalla", body)
 }
 
 /// Un deslizador de los textos. `flip`: el valor guardado va al revés que el deslizador.
@@ -946,11 +1340,18 @@ fn texts_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         owner.editor.status.set(Some((true, "Pasando el audio a texto… la primera vez baja el modelo.".to_string())));
         let _ = owner.net.send(NetCommand::Clipper(Order::Transcribe { clip: target.clone(), src: source.clone(), model: values["editor"]["model"].as_str().unwrap_or("small").to_string(), language: values["editor"]["language"].as_str().unwrap_or("").to_string() }));
     });
+    let per_line: Vec<&str> = WORDS_PER_LINE.iter().map(|(_, n)| *n).collect();
+    let (words_form, pop_form) = (form.clone(), form.clone());
+    let pop = defaults["editor"]["pop"].as_bool().unwrap_or(false);
     let mut body = vec![
         field("Título", text_field(&editor.title, "Título arriba (opcional)", Dimension::Percent(1.0))),
         check("Subtítulos automáticos", wanted, move || change_edit(&toggle, |edit| edit["subs"] = json!(!wanted))),
         field("Estilo", editor_choice(page, &editor.style_pick, "style", &STYLES)),
         form.check_in("En mayúsculas", "editor", "upper"),
+        field("Palabras por línea", segmented(&per_line, clip_subs::words_per_line(&defaults["editor"]) - 1, move |i| words_form.set_in("editor", "words", json!(WORDS_PER_LINE[i].0)))),
+        field("Color", editor_choice(page, &editor.color_pick, "color", COLOR_CHOICES)),
+        field("Letra", editor_choice(page, &editor.font_pick, "font", &FONTS)),
+        check("La palabra que se dice salta", pop, move || pop_form.set_in("editor", "pop", json!(!pop))),
         text_slider(page, "Tamaño", "sub_size", 60.0, 180.0, 100.0, false),
         text_slider(page, "Altura", "sub_pos", 2.0, 90.0, if vertical { 24.0 } else { 7.0 }, false),
         text_slider(page, "Tamaño del título", "title_size", 60.0, 180.0, 100.0, false),
@@ -973,6 +1374,7 @@ fn export_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         Some(image) => picture(image.clone(), image.width() as f32, image.height() as f32, ImageFit::Contain),
         None => note("Armando la vista previa…"),
     }];
+    body.push(music_row(page, clip));
     body.extend([
         field("Calidad", form.choice_in("editor", "quality", EXPORT_QUALITY)),
         form.check_in("Volumen parejo", "editor", "norm"),
@@ -1022,5 +1424,5 @@ pub(super) fn tab(page: &ClipperPage) -> BoxedWidget {
         let body = if page.engine.borrow().library.clips.is_empty() { vec![note("Todavía no hay clips. Aparecen acá cuando se corta un momento.")] } else { vec![clip_select(page), note("Elegí un clip para editarlo.")] };
         return scroll_page(&page.scrolls[4], vec![panel("Clip", body)]);
     };
-    scroll_page(&page.scrolls[4], vec![columns(vec![clip_panel(page, &clip)], vec![export_panel(page, &clip)]), columns(vec![format_panel(page, &clip)], vec![texts_panel(page, &clip)])])
+    scroll_page(&page.scrolls[4], vec![columns(vec![clip_panel(page, &clip)], vec![export_panel(page, &clip)]), columns(vec![format_panel(page, &clip), notes_panel(page, &clip)], vec![texts_panel(page, &clip)])])
 }

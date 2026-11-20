@@ -7,8 +7,59 @@ use serde_json::Value;
 pub const MODELS: [(&str, &str); 2] = [("small", "Rápido (small, ~500 MB)"), ("medium", "Más preciso (medium, ~1.5 GB)")];
 pub const LANGUAGES: [(&str, &str); 4] = [("", "Detectar solo"), ("es", "Español"), ("en", "Inglés"), ("pt", "Portugués")];
 pub const STYLES: [(&str, &str); 3] = [("karaoke", "Palabra resaltada"), ("classic", "Blanco con borde"), ("box", "Caja oscura")];
-/// Amarillo: en .ass los colores van al revés (BGR).
-const HIGHLIGHT: &str = "&H0000E1FF&";
+/// Color de la palabra resaltada: (clave, nombre, color .ass, rojo, verde, azul). En .ass van al revés (BGR).
+pub const COLORS: [(&str, &str, &str, u8, u8, u8); 5] = [
+    ("amarillo", "Amarillo", "&H0000E1FF&", 255, 225, 0),
+    ("verde", "Verde", "&H0050DC3C&", 60, 220, 80),
+    ("rojo", "Rojo", "&H00303BFF&", 255, 59, 48),
+    ("celeste", "Celeste", "&H00FFC83C&", 60, 200, 255),
+    ("rosa", "Rosa", "&H00C85AFF&", 255, 90, 200),
+];
+/// Letras que trae Windows.
+pub const FONTS: [(&str, &str); 4] = [("Arial Black", "Arial Black"), ("Impact", "Impact"), ("Segoe UI Black", "Segoe UI Black"), ("Comic Sans MS", "Comic Sans")];
+pub const WORDS_PER_LINE: [(&str, &str); 4] = [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")];
+/// Dónde va un texto en un momento del clip.
+pub const NOTE_PLACES: [(&str, &str); 3] = [("top", "Arriba"), ("middle", "Al medio"), ("bottom", "Abajo")];
+
+type ColorEntry = (&'static str, &'static str, &'static str, u8, u8, u8);
+
+/// El color elegido para resaltar (amarillo si no se entiende).
+pub fn highlight(opts: &Value) -> &'static ColorEntry {
+    let key = opts["color"].as_str().unwrap_or("");
+    COLORS.iter().find(|c| c.0 == key).unwrap_or(&COLORS[0])
+}
+
+pub fn font(opts: &Value) -> &'static str {
+    let key = opts["font"].as_str().unwrap_or("");
+    FONTS.iter().find(|f| f.0 == key).map_or(FONTS[0].0, |f| f.0)
+}
+
+/// Palabras por línea (de 1 a 4).
+pub fn words_per_line(opts: &Value) -> usize {
+    opts["words"].as_str().and_then(|w| w.parse().ok()).or(opts["words"].as_u64().map(|w| w as usize)).unwrap_or(4).clamp(1, 4)
+}
+
+/// Un texto que aparece en un momento del clip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    pub s: f64,
+    pub e: f64,
+    pub text: String,
+    pub place: String,
+}
+
+pub fn notes(opts: &Value) -> Vec<Note> {
+    opts["notes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| {
+            let text = n["text"].as_str()?.trim().to_string();
+            let (s, e) = (n["s"].as_f64()?, n["e"].as_f64()?);
+            (!text.is_empty() && e > s).then(|| Note { s, e, text, place: n["place"].as_str().unwrap_or("top").to_string() })
+        })
+        .collect()
+}
 
 /// Una línea de subtítulos.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,8 +71,13 @@ pub struct Group {
 
 /// Junta palabras en líneas cortas: corta por largo, por pausa o en fin de oración.
 pub fn group_words(words: &[Word]) -> Vec<Group> {
+    group_words_max(words, 4)
+}
+
+/// Igual, con un máximo de palabras por línea (1 a 4).
+pub fn group_words_max(words: &[Word], max_words: usize) -> Vec<Group> {
     const MAX_CHARS: usize = 18;
-    const MAX_WORDS: usize = 4;
+    let max_words = max_words.clamp(1, 4);
     const MAX_GAP: f64 = 0.8;
     const MAX_DURATION: f64 = 2.8;
     let close = |current: &mut Vec<Word>, groups: &mut Vec<Group>| {
@@ -35,7 +91,7 @@ pub fn group_words(words: &[Word]) -> Vec<Group> {
         if let (Some(first), Some(last)) = (current.first(), current.last()) {
             let length = current.iter().map(|w| w.w.chars().count() + 1).sum::<usize>() + word.w.chars().count();
             let ends = last.w.ends_with(['.', '?', '!', '…']);
-            if length > MAX_CHARS || current.len() >= MAX_WORDS || word.s - last.e > MAX_GAP || ends || word.e - first.s > MAX_DURATION {
+            if length > MAX_CHARS || current.len() >= max_words || word.s - last.e > MAX_GAP || ends || word.e - first.s > MAX_DURATION {
                 close(&mut current, &mut groups);
             }
         }
@@ -126,12 +182,17 @@ pub struct AssPlan<'a> {
     pub title: &'a str,
     pub upper: bool,
     pub cuts: &'a [(f64, f64)],
+    /// Tramos a otra velocidad.
+    pub speeds: &'a [crate::clip_timeline::Segment],
 }
 
 /// El archivo .ass con los subtítulos y el título arriba.
 pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
-    let at = |t: f64| t - plan.start - plan.cuts.iter().filter(|(a, _)| t > *a).map(|(a, b)| t.min(*b) - a).sum::<f64>();
+    let timeline = crate::clip_timeline::segments(plan.start, plan.end, plan.cuts, plan.speeds);
+    let at = |t: f64| crate::clip_timeline::out_time(&timeline, t);
     let m = text_layout(plan.width, plan.height, opts, plan.style);
+    let (font, hot) = (font(opts), highlight(opts).2);
+    let pop = opts["pop"].as_bool().unwrap_or(false);
     let (border, back) = if plan.style == "box" { (3, "&H96000000") } else { (1, "&H00000000") };
     let mut lines = vec![
         "[Script Info]".to_string(),
@@ -143,8 +204,9 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
         String::new(),
         "[V4+ Styles]".to_string(),
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding".to_string(),
-        format!("Style: Sub,Arial Black,{},&H00FFFFFF,&H00FFFFFF,&H00000000,{back},-1,0,0,0,100,100,0,0,{border},{},0,2,60,60,{},1", m.size, m.outline, m.margin_v),
-        format!("Style: Title,Arial Black,{},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,{},0,8,60,60,{},1", m.title_size, m.title_outline, m.title_margin),
+        format!("Style: Sub,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,{back},-1,0,0,0,100,100,0,0,{border},{},0,2,60,60,{},1", m.size, m.outline, m.margin_v),
+        format!("Style: Title,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,{},0,8,60,60,{},1", m.title_size, m.title_outline, m.title_margin),
+        format!("Style: Note,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,{},0,8,60,60,{},1", m.title_size, m.title_outline, m.title_margin),
         String::new(),
         "[Events]".to_string(),
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text".to_string(),
@@ -152,6 +214,20 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
     let total = at(plan.end);
     if !plan.title.is_empty() {
         lines.push(format!("Dialogue: 1,{},{},Title,,0,0,0,,{}", ass_time(0.0), ass_time(total), escape(plan.title)));
+    }
+    for note in notes(opts) {
+        let (start, end) = (at(note.s), at(note.e).min(total));
+        if end - start < 0.05 {
+            continue;
+        }
+        // Arriba va debajo del título; al medio, centrado; abajo, encima de los subtítulos
+        let place = match note.place.as_str() {
+            "middle" => format!("{{\\an5\\pos({},{})}}", plan.width / 2, plan.height / 2),
+            "bottom" => format!("{{\\an2\\pos({},{})}}", plan.width / 2, plan.height - m.margin_v - m.size * 2),
+            _ => format!("{{\\an8\\pos({},{})}}", plan.width / 2, m.title_margin + if plan.title.is_empty() { 0 } else { m.title_size * 2 }),
+        };
+        let text = if plan.upper { note.text.to_uppercase() } else { note.text.clone() };
+        lines.push(format!("Dialogue: 2,{},{},Note,,0,0,0,,{place}{}", ass_time(start), ass_time(end), escape(&text)));
     }
     for group in groups {
         let (start, end) = (at(group.s), at(group.e));
@@ -169,7 +245,15 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
             if until <= from.max(0.0) {
                 continue;
             }
-            let parts: Vec<String> = words.iter().enumerate().map(|(j, text)| if j == index { format!("{{\\1c{HIGHLIGHT}}}{text}{{\\1c&H00FFFFFF&}}") } else { text.clone() }).collect();
+            let parts: Vec<String> = words
+                .iter()
+                .enumerate()
+                .map(|(j, text)| match (j == index, pop) {
+                    (true, true) => format!("{{\\1c{hot}\\fscx118\\fscy118}}{text}{{\\1c&H00FFFFFF&\\fscx100\\fscy100}}"),
+                    (true, false) => format!("{{\\1c{hot}}}{text}{{\\1c&H00FFFFFF&}}"),
+                    _ => text.clone(),
+                })
+                .collect();
             lines.push(format!("Dialogue: 0,{},{},Sub,,0,0,0,,{}", ass_time(from), ass_time(until), parts.join(" ")));
         }
     }
@@ -228,7 +312,7 @@ mod tests {
     }
 
     fn plan<'a>(style: &'a str, cuts: &'a [(f64, f64)]) -> AssPlan<'a> {
-        AssPlan { width: 1080, height: 1920, start: 10.0, end: 30.0, style, title: "Mi {clip}", upper: false, cuts }
+        AssPlan { width: 1080, height: 1920, start: 10.0, end: 30.0, style, title: "Mi {clip}", upper: false, cuts, speeds: &[] }
     }
 
     #[test]
@@ -244,6 +328,43 @@ mod tests {
         let groups = group_words(&[word(20.0, 21.0, "hola")]);
         let ass = build_ass(&groups, &plan("classic", &[(12.0, 17.0)]), &json!({}));
         assert!(ass.contains("Dialogue: 0,0:00:05.00,0:00:06.00,Sub,,0,0,0,,hola"));
+    }
+
+    #[test]
+    fn color_letra_y_pop() {
+        let groups = group_words(&[word(11.0, 11.5, "hola")]);
+        let ass = build_ass(&groups, &plan("karaoke", &[]), &json!({ "color": "verde", "font": "Impact", "pop": true }));
+        assert!(ass.contains("Style: Sub,Impact,"), "{ass}");
+        assert!(ass.contains("{\\1c&H0050DC3C&\\fscx118\\fscy118}hola"), "{ass}");
+        // Lo desconocido vuelve a lo normal
+        let plain = build_ass(&groups, &plan("karaoke", &[]), &json!({ "color": "violeta", "font": "Papyrus" }));
+        assert!(plain.contains("Style: Sub,Arial Black,") && plain.contains("{\\1c&H0000E1FF&}hola"));
+    }
+
+    #[test]
+    fn palabras_por_linea() {
+        let words: Vec<Word> = (0..4).map(|i| word(f64::from(i) * 0.2, f64::from(i) * 0.2 + 0.1, "a")).collect();
+        assert_eq!(group_words_max(&words, 1).len(), 4);
+        assert_eq!(group_words_max(&words, 2).len(), 2);
+        assert_eq!(words_per_line(&json!({ "words": "2" })), 2);
+        assert_eq!(words_per_line(&json!({})), 4);
+    }
+
+    #[test]
+    fn textos_en_un_momento() {
+        let opts = json!({ "notes": [{ "s": 12, "e": 15, "text": "NO PUEDE SER", "place": "middle" }, { "s": 1, "e": 2, "text": "  " }] });
+        let ass = build_ass(&[], &plan("classic", &[]), &opts);
+        assert!(ass.contains("Dialogue: 2,0:00:02.00,0:00:05.00,Note,,0,0,0,,{\\an5\\pos(540,960)}NO PUEDE SER"), "{ass}");
+        assert_eq!(notes(&opts).len(), 1);
+    }
+
+    #[test]
+    fn la_camara_lenta_estira_los_subtitulos() {
+        let groups = group_words(&[word(20.0, 21.0, "hola")]);
+        let speeds = [(12.0, 16.0, 0.5)];
+        let ass = build_ass(&groups, &AssPlan { speeds: &speeds, ..plan("classic", &[]) }, &json!({}));
+        // 2 s normales + 4 s lentos (8) + 4 s más = 14
+        assert!(ass.contains("Dialogue: 0,0:00:14.00,0:00:15.00,Sub,,0,0,0,,hola"), "{ass}");
     }
 
     #[test]
