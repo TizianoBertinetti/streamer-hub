@@ -64,6 +64,11 @@ impl ChatStyle {
                 continue;
             }
             let kind = badge["type"].as_str().unwrap_or("");
+            // Las de Kick, con sus íconos de siempre (como el overlay)
+            if matches!(kind, "broadcaster" | "moderator" | "vip") {
+                out.push(Badge::Icon(kind.to_string()));
+                continue;
+            }
             let text = match (role, kind) {
                 ("broadcaster", _) | (_, "broadcaster_twitch") => Some("STREAMER"),
                 ("moderator", _) => Some("MOD"),
@@ -85,6 +90,8 @@ impl ChatStyle {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Badge {
     Text(&'static str),
+    /// Streamer, mod o VIP de Kick: `broadcaster`, `moderator` o `vip`.
+    Icon(String),
     /// Una imagen de internet.
     Image(String),
     /// `custom/<archivo>`.
@@ -210,7 +217,7 @@ mod tests {
     fn oculta_las_insignias_que_el_usuario_no_eligio() {
         let badges = [json!({ "type": "vip", "selected": false }), json!({ "type": "moderator", "sort_order": 2 }), json!({ "type": "subscriber_twitch", "sort_order": 1 })];
         let style = ChatStyle::default();
-        assert_eq!(style.badges(&badges), [Badge::Text("SUB"), Badge::Text("MOD")]);
+        assert_eq!(style.badges(&badges), [Badge::Text("SUB"), Badge::Icon("moderator".into())]);
         let all = ChatStyle { only_chosen: false, ..ChatStyle::default() };
         assert_eq!(all.badges(&badges).len(), 3);
     }
