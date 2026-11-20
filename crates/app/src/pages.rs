@@ -7,6 +7,7 @@ use creamui_core::layout::{AlignItems, Dimension, FlexWrap, LengthPercentage, Si
 use creamui_core::{BoxedWidget, Styled as _, TextAlign};
 use creamui_image::{Image, ImageData, ImageFit};
 use creamui_render::WindowOptions;
+use creamui_theme::Color;
 use creamui_widgets::layout::{column, fixed, row};
 use creamui_widgets::{AutoScrollController, RawText, RawView, ScrollController, ScrollView};
 use hub::chat_style::{Badge, ChatStyle, Mentions};
@@ -250,10 +251,26 @@ pub fn home(ui: &Ui) -> BoxedWidget {
     scroll_page(&ui.scrolls[0], page)
 }
 
+/// Los íconos de streamer, mod y VIP de Kick (los mismos del overlay), leídos una sola vez.
+fn kick_icon(kind: &str) -> Option<ImageData> {
+    thread_local! {
+        static ICONS: Vec<(&'static str, ImageData)> = [
+            ("broadcaster", &include_bytes!("../assets/badges/broadcaster.png")[..]),
+            ("moderator", &include_bytes!("../assets/badges/moderator.png")[..]),
+            ("vip", &include_bytes!("../assets/badges/vip.png")[..]),
+        ]
+        .into_iter()
+        .filter_map(|(name, bytes)| ImageData::from_bytes(bytes).ok().map(|data| (name, data)))
+        .collect();
+    }
+    ICONS.with(|icons| icons.iter().find(|(name, _)| *name == kind).map(|(_, data)| data.clone()))
+}
+
 /// Una insignia del chat: imagen si la hay; si no, su nombre en un recuadro.
 fn badge_view(ui: &Ui, badge: &Badge) -> Option<BoxedWidget> {
     let side = 18.0;
     match badge {
+        Badge::Icon(kind) => kick_icon(kind).map(|data| crate::images::picture(data, side, side, ImageFit::Contain)),
         Badge::Text(text) => {
             let style = pad(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(0.0) }, 1.0, 4.0, 1.0, 4.0);
             Some(Box::new(RawView::new(style).background(pal().panel_head).border(pal().line_strong, 1.0).child(Box::new(label(*text, pal().ink_2, 10.0)))))
@@ -268,10 +285,10 @@ fn badge_view(ui: &Ui, badge: &Badge) -> Option<BoxedWidget> {
 }
 
 /// El texto del mensaje: con emotes, palabra por palabra para poder intercalar las imágenes.
-fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style) -> BoxedWidget {
+fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style, ink: Color) -> BoxedWidget {
     let lookup = |word: &str| ui.emotes.as_ref().and_then(|page| page.url_of(word));
     let pieces = chat_text::pieces(message, m.native_emotes.as_ref(), lookup);
-    let text = |content: String| RawText::new(content, pal().ink, fs(13.0)).text_align(TextAlign::Start).font_family(F_UI);
+    let text = |content: String| RawText::new(content, ink, fs(13.0)).text_align(TextAlign::Start).font_family(F_UI);
     if !pieces.iter().any(|p| matches!(p, chat_text::Piece::Emote { .. })) {
         return Box::new(text(chat_text::readable(message)).layout(body));
     }
@@ -280,7 +297,7 @@ fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style) -> BoxedWi
         match piece {
             chat_text::Piece::Text(content) => parts.extend(content.split_whitespace().map(|word| Box::new(text(word.to_string())) as BoxedWidget)),
             chat_text::Piece::Emote { name, url } => parts.push(match ui.images.url(&url) {
-                Some(data) => crate::images::picture(data, 24.0, 24.0, ImageFit::Contain),
+                Some(data) => crate::images::picture(data, 22.0, 22.0, ImageFit::Contain),
                 None => Box::new(text(format!(":{name}:"))),
             }),
         }
@@ -290,22 +307,25 @@ fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style) -> BoxedWi
 }
 
 fn chat_row(ui: &Ui, m: &ChatMessage, style_of: &ChatStyle, mentions: &Mentions) -> BoxedWidget {
-    let style = Style { align_items: Some(AlignItems::Start), flex_shrink: 0.0, ..row(8.0) };
-    let user = Style { size: LayoutSize { width: Dimension::Length(140.0), height: Dimension::Length(18.0) }, flex_shrink: 0.0, ..Default::default() };
+    // Como en Kick: el mensaje sigue justo después del nombre
+    let style = pad(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(6.0) }, 1.0, 0.0, 1.0, 0.0);
+    let user = Style { flex_shrink: 0.0, ..Default::default() };
     let body = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Auto }, ..Default::default() };
     let message = match &m.reward_title {
         Some(title) if m.kind.as_deref() == Some("reward") => format!("[{title}] {}", m.message),
         _ => m.message.clone(),
     };
+    // El chat va sobre fondo oscuro; la mención resaltada, sobre uno claro
+    let hit = mentions.hits(m);
     let badges: Vec<BoxedWidget> = style_of.badges(&m.badges).iter().filter_map(|b| badge_view(ui, b)).collect();
     let mut view = RawView::new(style).child(platform_icon(m.platform, 16.0));
     if !badges.is_empty() {
         view = view.child(Box::new(RawView::new(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(3.0) }).with_children(badges)));
     }
     let view = view
-        .child(Box::new(RawText::new(m.username.clone(), parse_hex(&m.color), fs(13.0)).text_align(TextAlign::Start).font_family(F_UI).bold(true).layout(user)))
-        .child(message_view(ui, m, &message, body));
-    if mentions.hits(m) {
+        .child(Box::new(RawText::new(format!("{}:", m.username), parse_hex(&m.color), fs(13.0)).text_align(TextAlign::Start).font_family(F_UI).bold(true).layout(user)))
+        .child(message_view(ui, m, &message, body, if hit { pal().ink } else { pal().console_ink }));
+    if hit {
         Box::new(view.background(pal().hover).border(pal().shu, 1.0))
     } else {
         Box::new(view)
@@ -337,7 +357,7 @@ fn chat_view(ui: &Ui, scroll: &AutoScrollController) -> BoxedWidget {
         8.0,
         10.0,
     );
-    Box::new(RawView::new(style).background(pal().preview_bg).border(pal().line_strong, 1.0).child(follow_list(chat_rows(ui), scroll, 5.0)))
+    Box::new(RawView::new(style).background(pal().preview_bg).border(pal().line_strong, 1.0).child(follow_list(chat_rows(ui), scroll, 1.0)))
 }
 
 /// Ventana siempre visible con el chat.
