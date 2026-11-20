@@ -36,6 +36,7 @@ La interfaz usa [CreamUI](https://github.com/sammwyy/creamui) (fijado al commit 
 | Vista previa de overlays y Reproductor de VideoShare, con WebView2 | hecho; WebView2 viene con Windows 11 |
 | Temas de overlays: galería, color, letra, CSS propio, tema por overlay, exportar e importar, con cambios en vivo | hecho |
 | Comandos propios del chat (respuestas con variables, permisos, esperas, contador) y mensajes automáticos, por la cuenta de Kick | hecho |
+| Clipper: clips de videos propios (gritos); editor con zoom, velocidad, textos en momentos, subtítulos con color/letra/palabras por línea, música con ducking, onda de audio, deshacer, atajos y plantillas | hecho |
 
 Todo esto pasa los tests, pero falta probarlo en uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de Kick, YouTube, Streamlabs y StreamElements, y el micrófono.
 
