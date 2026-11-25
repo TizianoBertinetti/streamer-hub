@@ -1059,7 +1059,7 @@ fn main() {
     let images = images::Images::new(net_tx.clone());
     let chatmod = config.as_ref().ok().map(|c| chatmod_page::ChatModPage::new(c.clone(), net_tx.clone()));
     if let Ok(c) = &config {
-        let _ = net_tx.send(NetCommand::FetchProfile(c.kick_username()));
+        let _ = net_tx.send(NetCommand::FetchProfile(c.kick_profile()));
     }
     let alerts = config.as_ref().ok().map(|c| alerts_page::AlertsForm::new(c.clone(), net_tx.clone()));
     let subathon = config.as_ref().ok().map(|c| subathon_page::SubathonPage::new(c.clone(), net_tx.clone()));
