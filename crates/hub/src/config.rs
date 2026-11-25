@@ -194,6 +194,12 @@ impl Config {
         Ok(true)
     }
 
+    /// El usuario de la barra lateral: el de Ajustes → Perfil de Kick. Es aparte del canal que lee el
+    /// Chat (cambiar el canal no cambia el perfil); si nunca se eligió, es el del Chat.
+    pub fn kick_profile(&self) -> String {
+        self.store.settings()["kick_profile"].as_str().map(str::trim).filter(|p| !p.is_empty()).map_or_else(|| self.kick_username(), str::to_string)
+    }
+
     pub fn kick_username(&self) -> String {
         self.raw().get("kickUsername").and_then(Value::as_str).unwrap_or("").trim().to_string()
     }

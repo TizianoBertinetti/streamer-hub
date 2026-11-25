@@ -152,6 +152,8 @@ struct PortRow {
 pub struct SettingsForm {
     config: Arc<Config>,
     kick: TextController,
+    profile_input: TextController,
+    profile_status: Status,
     tiktok: TextController,
     twitch: TextController,
     youtube: TextController,
@@ -195,6 +197,8 @@ impl SettingsForm {
             .collect();
         SettingsForm {
             kick: TextController::new(accounts.kick),
+            profile_input: TextController::new(config.kick_profile()),
+            profile_status: Signal::new(None),
             tiktok: TextController::new(accounts.tiktok),
             twitch: TextController::new(accounts.twitch),
             youtube: TextController::new(accounts.youtube),
@@ -221,9 +225,25 @@ impl SettingsForm {
         }
     }
 
-    /// El usuario de Kick guardado: el perfil de la barra lateral.
+    /// El perfil de la barra lateral (aparte del canal que lee el Chat).
     pub fn profile(&self) -> String {
-        self.config.accounts().kick
+        self.config.kick_profile()
+    }
+
+    fn save_profile(&self) {
+        let user = self.profile_input.value().trim().trim_start_matches('@').to_string();
+        if user.is_empty() {
+            self.profile_status.set(Some((false, "△ Escribí tu usuario de Kick.".to_string())));
+            return;
+        }
+        self.profile_status.set(Some(match self.config.store.set_value("kick_profile", user.clone().into()) {
+            Ok(()) => {
+                self.profile_input.set_value(user.clone());
+                let _ = self.net.send(NetCommand::FetchProfile(user.clone()));
+                (true, format!("○ Perfil de {user} guardado."))
+            }
+            Err(e) => (false, format!("× {e}")),
+        }));
     }
 
     /// Los puertos que están en uso, para la barra de estado.
@@ -263,6 +283,11 @@ impl SettingsForm {
         }
         self.kick.set_value(user);
         self.save_accounts();
+        // La primera vez, el perfil es el mismo usuario
+        if self.config.store.settings()["kick_profile"].as_str().is_none_or(|p| p.trim().is_empty()) {
+            self.profile_input.set_value(user);
+            self.save_profile();
+        }
         match self.accounts_status.peek() {
             Some((false, e)) => Err(e),
             _ => Ok(()),
@@ -298,7 +323,6 @@ impl SettingsForm {
                 self.tiktok.set_value(saved.tiktok.clone());
                 self.twitch.set_value(saved.twitch.clone());
                 self.youtube.set_value(saved.youtube.clone());
-                let _ = self.net.send(NetCommand::FetchProfile(saved.kick.clone()));
                 let _ = self.net.send(NetCommand::Reconnect(saved));
                 (true, "○ Guardado. Reconectando las plataformas que cambiaron.".to_string())
             }
@@ -443,13 +467,13 @@ pub fn obs_links_panel(form: &SettingsForm, id: &str, pages: &[(&str, &str)], hi
 fn profile_panel(form: &SettingsForm) -> BoxedWidget {
     let save = form.clone();
     let mut body = vec![
-        paragraph("Tu usuario de Kick: el mismo con el que se conecta el Chat. Se usa también para el nombre de la barra lateral.", pal().ink_2, 13.0),
+        paragraph("Tu usuario de Kick: el nombre y la foto de la barra lateral. Es aparte del canal que lee el Chat: cambiar ese canal no cambia tu perfil.", pal().ink_2, 13.0),
         line(
             8.0,
-            vec![text_field(&form.kick, "ej.: uplifto", Dimension::Percent(1.0)), button("Guardar", Kind::Primary, move || save.save_accounts())],
+            vec![text_field(&form.profile_input, "ej.: uplifto", Dimension::Percent(1.0)), button("Guardar", Kind::Primary, move || save.save_profile())],
         ),
     ];
-    body.extend(status_line(&form.accounts_status));
+    body.extend(status_line(&form.profile_status));
     panel("Perfil de Kick", body)
 }
 
