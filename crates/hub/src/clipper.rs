@@ -7,11 +7,9 @@ use crate::events::ChatMessage;
 use crate::summary::local_time;
 use crate::tts::{is_mod, is_sub};
 use rand::RngCore as _;
-use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 pub const REACTION: f64 = 2.0;
 const MAX_CLIP: f64 = 120.0;
@@ -19,16 +17,21 @@ const INDEX: &str = "clips.json";
 const EXPORTS: &str = "exportados";
 pub const OWN: &str = "obs";
 pub const SENSITIVITIES: [(&str, &str); 3] = [("baja", "Baja"), ("normal", "Normal"), ("alta", "Alta")];
-pub const REASONS: [(&str, &str); 8] = [("chat", "Pico de chat"), ("voice", "Pico en la voz"), ("manual", "A mano"), ("command", "!clip"), ("gift", "Regalo de subs"), ("donation", "Donación"), ("raid", "Raid"), ("vod", "VOD")];
+pub const REASONS: [(&str, &str); 10] = [("chat", "Pico de chat"), ("echo", "Todos lo mismo"), ("people", "Clips de la gente"), ("voice", "Pico en la voz"), ("manual", "A mano"), ("command", "!clip"), ("gift", "Regalo de subs"), ("donation", "Donación"), ("raid", "Raid"), ("vod", "VOD")];
 
 pub fn default_settings() -> Value {
     json!({
-        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "vod_count": "fuertes", "sensitivity": "normal", "cooldown": 45, "keep_days": 0,
+        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "vod_count": "fuertes", "sensitivity": "normal", "echo": true, "people_clips": true, "cooldown": 45, "keep_days": 0,
         "own": { "enabled": false, "delay": 5, "command": "!clip", "permission": "mods", "cooldown": 30, "alerts": true, "min_gift": 5, "min_donation": 0, "raid": true, "delete_replay": true },
         "regions": {}, "editor": { "layout": "cam_top", "quality": "alta", "norm": true, "fade": false, "subs": true, "style": "karaoke", "upper": false, "model": "small", "language": "" },
         "youtube": { "privacy": "private", "description": "", "shorts_tag": true }
     })
 }
+
+/// El eco: cuántas personas distintas, en cuántos segundos, y cuánto esperar para buscar otro.
+const ECHO_MIN_PEOPLE: usize = 6;
+const ECHO_WINDOW: f64 = 12.0;
+const ECHO_COOLDOWN: f64 = 60.0;
 
 pub fn thresholds(sensitivity: &str) -> (f64, f64, usize) {
     match sensitivity {
@@ -38,27 +41,22 @@ pub fn thresholds(sensitivity: &str) -> (f64, f64, usize) {
     }
 }
 
-fn pattern(cell: &'static OnceLock<Regex>, text: &str) -> &'static Regex {
-    cell.get_or_init(|| Regex::new(text).expect("expresión regular fija"))
-}
 
 /// Cuánto pesa un mensaje para el pico: risas, «clip» o gritos pesan más que un saludo.
 pub fn message_weight(text: &str) -> f64 {
-    static LAUGH: OnceLock<Regex> = OnceLock::new();
-    static HYPE: OnceLock<Regex> = OnceLock::new();
-    static CLIP: OnceLock<Regex> = OnceLock::new();
+    use crate::chat_mood::{asks_clip, is_hype, is_laugh};
     let text = text.trim();
     if text.is_empty() || text.starts_with('!') {
         return 0.0;
     }
     let mut weight = 1.0;
-    if pattern(&LAUGH, r"(?i)(?:j[ajeiks]){2,}|(?:ha){2,}|\bx+d+\b|\blo+l+\b|lmao|kek|omegalul|\blul\b|icant|💀|😂|🤣").is_match(text) {
+    if is_laugh(text) {
         weight += 1.0;
     }
-    if pattern(&HYPE, r"(?i)\b(?:no{2,}|wtf|omg|q+u+e+ ?\?*|wo+w|pog\w*|insane|que paso|nashe|bro+)\b|!{2,}|\?{3,}").is_match(text) {
+    if is_hype(text) {
         weight += 0.5;
     }
-    if pattern(&CLIP, r"(?i)\bclip\w*|\bklip\w*").is_match(text) {
+    if asks_clip(text) {
         weight += 2.0;
     }
     let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
@@ -117,6 +115,11 @@ impl ChatDetector {
 
     fn people(&self, now: f64) -> usize {
         Self::seconds(now).filter_map(|s| self.users.get(&s)).flatten().collect::<HashSet<_>>().len()
+    }
+
+    /// Está en medio de un pico (todavía no terminó).
+    pub fn spiking(&self) -> bool {
+        self.spike.is_some()
     }
 
     pub fn tick(&mut self, now: f64) -> Option<Spike> {
@@ -497,6 +500,8 @@ pub struct Clipper {
     pub pending: Vec<Moment>,
     pub cutting: Vec<Moment>,
     command_cool: f64,
+    /// Hasta cuándo no se busca otro eco en cada fuente.
+    echo_cool: HashMap<String, f64>,
     orders: Vec<Order>,
     logs: Vec<String>,
     changed: bool,
@@ -505,7 +510,7 @@ pub struct Clipper {
 impl Clipper {
     pub fn new(settings: Value) -> Self {
         let folder = settings["folder"].as_str().filter(|f| !f.is_empty()).map_or_else(default_folder, PathBuf::from);
-        Clipper { settings, library: Library::new(folder), sources: Vec::new(), detectors: HashMap::new(), voices: HashMap::new(), chat: HashMap::new(), pending: Vec::new(), cutting: Vec::new(), command_cool: 0.0, orders: Vec::new(), logs: Vec::new(), changed: true }
+        Clipper { settings, library: Library::new(folder), sources: Vec::new(), detectors: HashMap::new(), voices: HashMap::new(), chat: HashMap::new(), pending: Vec::new(), cutting: Vec::new(), command_cool: 0.0, echo_cool: HashMap::new(), orders: Vec::new(), logs: Vec::new(), changed: true }
     }
 
     pub fn take_orders(&mut self) -> Vec<Order> {
@@ -778,6 +783,27 @@ impl Clipper {
         self.log(format!("○ {name}: {}{extra}", reason_name(reason)));
     }
 
+    /// El ánimo del chat de una fuente entre dos horas (de llegada).
+    fn mood(&self, source: &str, from: f64, until: f64) -> crate::chat_mood::Reading {
+        let lines = self.chat.get(source).into_iter().flatten().filter(|(t, _, _)| from <= *t && *t <= until);
+        crate::chat_mood::read(lines.map(|(_, user, text)| (user.as_str(), text.as_str())))
+    }
+
+    /// Muchas personas escribiendo lo mismo en pocos segundos, aunque el chat no se acelere.
+    fn check_echo(&mut self, source: &str, state: &SourceState, now: f64) {
+        let recent: Vec<&(f64, String, String)> = self.chat.get(source).into_iter().flatten().filter(|(t, _, _)| now - ECHO_WINDOW <= *t && *t <= now).collect();
+        let Some((text, people)) = crate::chat_mood::echo_of(recent.iter().map(|(_, u, x)| (u.as_str(), x.as_str()))) else { return };
+        if people < ECHO_MIN_PEOPLE {
+            return;
+        }
+        let key = crate::chat_mood::echo_key(&text);
+        let first = recent.iter().find(|(_, _, x)| crate::chat_mood::echo_key(x) == key).map_or(now, |m| m.0);
+        self.echo_cool.insert(source.to_string(), now + ECHO_COOLDOWN);
+        let score = (2.0 + 0.25 * (people - ECHO_MIN_PEOPLE) as f64).min(5.0);
+        let shown: String = text.chars().take(24).collect();
+        self.add_moment(source, first - state.delay - REACTION + 3.0, "echo", &format!("{people} ponen «{shown}»"), score, 0.0, now);
+    }
+
     /// Una vez por segundo.
     pub fn tick(&mut self, now: f64) {
         let auto = self.settings["auto"].as_bool().unwrap_or(true);
@@ -789,8 +815,20 @@ impl Clipper {
                 continue;
             }
             let spike = detector.tick(now);
-            if let (Some(spike), Some(state)) = (spike, self.source(&id).filter(|s| s.live).cloned()) {
-                self.add_moment(&id, spike.start - state.delay - REACTION + 3.0, "chat", &format!("{:.1}× lo normal", spike.score), spike.score, 0.0, now);
+            let spiking = detector.spiking();
+            let Some(state) = self.source(&id).filter(|s| s.live).cloned() else { continue };
+            if let Some(spike) = spike {
+                // Qué hizo el chat en el pico: le da nombre y lo puntúa
+                let reading = self.mood(&id, spike.start - 1.0, now);
+                let label = match reading.label {
+                    Some(name) => format!("{name} · {:.1}× lo normal", spike.score),
+                    None => format!("{:.1}× lo normal", spike.score),
+                };
+                let score = (spike.score * reading.boost * 100.0).round() / 100.0;
+                self.add_moment(&id, spike.start - state.delay - REACTION + 3.0, "chat", &label, score, 0.0, now);
+                self.echo_cool.insert(id.clone(), now + ECHO_COOLDOWN);
+            } else if !spiking && self.settings["echo"].as_bool().unwrap_or(true) && now >= self.echo_cool.get(&id).copied().unwrap_or(0.0) {
+                self.check_echo(&id, &state, now);
             }
         }
         let pending = std::mem::take(&mut self.pending);
@@ -942,6 +980,58 @@ mod tests {
             }
         }
         assert!(found.expect("un pico").score > 2.5);
+    }
+
+    fn say(e: &mut Clipper, user: &str, text: &str, at: f64) {
+        e.on_event(ClipEvent::Chat { source: "kick:ana".into(), user: user.into(), text: text.into(), at }, at);
+    }
+
+    #[test]
+    fn el_pico_de_risas_lleva_su_nombre() {
+        let mut e = engine();
+        for second in 0..80 {
+            let now = 1000.0 + f64::from(second);
+            if second < 60 && second % 3 == 0 {
+                say(&mut e, "ana", "hola", now);
+            }
+            if (60..66).contains(&second) {
+                for user in 0..6 {
+                    say(&mut e, &format!("u{user}"), if user % 2 == 0 { "JAJAJA" } else { "KEKW" }, now);
+                }
+            }
+            e.tick(now);
+        }
+        let moment = e.pending.iter().chain(&e.cutting).find(|m| m.reasons == ["chat"]).expect("un pico");
+        assert!(moment.label.starts_with("Risas en el chat") || moment.label.contains("ponen"), "{}", moment.label);
+    }
+
+    #[test]
+    fn muchos_escribiendo_lo_mismo_marcan_un_momento() {
+        let mut e = engine();
+        e.settings["sensitivity"] = json!("baja");
+        e.apply_settings();
+        for second in 0..90 {
+            let now = 2000.0 + f64::from(second);
+            if second % 2 == 0 {
+                say(&mut e, "ana", "hola", now);
+            }
+            // Seis personas, una cada dos segundos: el chat casi no se acelera
+            if (70..82).contains(&second) && second % 2 == 1 {
+                say(&mut e, &format!("u{second}"), "GOLAZOOOO", now);
+            }
+            e.tick(now);
+        }
+        let echo: Vec<&Moment> = e.pending.iter().chain(&e.cutting).filter(|m| m.reasons == ["echo"]).collect();
+        assert_eq!(echo.len(), 1, "{:?}", e.cutting);
+        assert!(echo[0].label.starts_with("6 ponen «GOLAZOOOO»"), "{}", echo[0].label);
+        // Con el eco apagado, nada
+        let mut off = engine();
+        off.settings["echo"] = json!(false);
+        for second in 0..12 {
+            say(&mut off, &format!("u{second}"), "W", 3000.0 + f64::from(second));
+            off.tick(3000.0 + f64::from(second));
+        }
+        assert!(off.pending.iter().chain(&off.cutting).all(|m| m.reasons != ["echo"]));
     }
 
     #[test]

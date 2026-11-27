@@ -24,6 +24,7 @@ pub mod aichar;
 pub mod aichar_llm;
 pub mod alerts;
 pub mod alert_sources;
+pub mod chat_mood;
 pub mod chat_style;
 pub mod kick_account;
 pub mod mic;

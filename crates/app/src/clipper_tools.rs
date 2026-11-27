@@ -284,6 +284,7 @@ fn scan(page: &ClipperPage) {
             duration: values["duration"].as_f64().unwrap_or(45.0),
             after: values["after"].as_f64().unwrap_or(10.0),
             voice: values["voice"].as_bool().unwrap_or(true),
+            people: values["people_clips"].as_bool().unwrap_or(true),
             folder: page.engine.borrow().library.folder.clone(),
         })),
     );

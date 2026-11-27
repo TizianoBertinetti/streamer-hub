@@ -16,7 +16,7 @@ use creamui_core::{BoxedWidget, Styled as _};
 use creamui_reactive::Signal;
 use creamui_widgets::{AutoScrollController, ScrollController, SelectController, TextController};
 use hub::clip_sources::{clean_slug, has_ffmpeg, LAYOUTS, QUALITIES};
-use hub::clipper::{default_settings, reason_name, thresholds, ChatDetector, ClipEvent, Clipper, Order, SourceState, OWN, SENSITIVITIES};
+use hub::clipper::{default_settings, reason_name, REASONS, thresholds, ChatDetector, ClipEvent, Clipper, Order, SourceState, OWN, SENSITIVITIES};
 use hub::config::Config;
 use hub::obs::{ObsCommand, ObsEvent};
 use hub::summary::{local_time, now_secs};
@@ -56,6 +56,9 @@ pub struct ClipperPage {
     selected: Signal<BTreeSet<String>>,
     current: Signal<Option<String>>,
     favorites: Signal<bool>,
+    /// Qué motivo se muestra en la lista (0: todos).
+    reason: Signal<usize>,
+    reason_pick: SelectController,
     best: Signal<bool>,
     title: TextController,
     from: TextController,
@@ -112,6 +115,8 @@ impl ClipperPage {
             selected: Signal::new(BTreeSet::new()),
             current: Signal::new(None),
             favorites: Signal::new(false),
+            reason: Signal::new(0),
+            reason_pick: SelectController::new(0),
             best: Signal::new(false),
             title: TextController::default(),
             from: TextController::default(),
@@ -466,7 +471,9 @@ fn detail_panel(ui: &Ui, page: &ClipperPage, clip: &Value) -> BoxedWidget {
 fn library_tab(ui: &Ui, page: &ClipperPage) -> BoxedWidget {
     let _ = page.version.get();
     let engine = page.engine.borrow();
-    let mut clips: Vec<Value> = engine.library.clips.iter().filter(|c| !page.favorites.get() || c["favorite"] == true).cloned().collect();
+    let wanted = page.reason.get().checked_sub(1).and_then(|i| REASONS.get(i)).map(|(key, _)| *key);
+    let has = |clip: &Value, key: &str| clip["reasons"].as_array().is_some_and(|r| r.iter().any(|x| x == key));
+    let mut clips: Vec<Value> = engine.library.clips.iter().filter(|c| !page.favorites.get() || c["favorite"] == true).filter(|c| wanted.is_none_or(|key| has(c, key))).cloned().collect();
     let folder = engine.library.folder.clone();
     drop(engine);
     if page.best.get() {
@@ -500,7 +507,12 @@ fn library_tab(ui: &Ui, page: &ClipperPage) -> BoxedWidget {
     let flag = page.favorites.clone();
     let best = page.best.get();
     let order = page.best.clone();
-    let mut body = vec![line(12.0, vec![check("Favoritos", favorites, move || flag.set(!favorites)), check("Mejores primero", best, move || order.set(!best)), spacer(), Box::new(label(format!("{} clip(s)", clips.len()), pal().ink_3, 12.0))])];
+    let reasons: Vec<String> = std::iter::once("Todos los motivos".to_string()).chain(REASONS.iter().map(|(_, name)| name.to_string())).collect();
+    let pick = page.reason.clone();
+    let mut body = vec![
+        line(12.0, vec![check("Favoritos", favorites, move || flag.set(!favorites)), check("Mejores primero", best, move || order.set(!best)), spacer(), Box::new(label(format!("{} clip(s)", clips.len()), pal().ink_3, 12.0))]),
+        line(0.0, vec![select(&reasons, &page.reason_pick, move |index| pick.set(index))]),
+    ];
     if rows.is_empty() {
         body.push(note("Todavía no hay clips. Aparecen acá cuando se corta un momento."));
     }
@@ -549,6 +561,10 @@ fn prefs_tab(page: &ClipperPage) -> BoxedWidget {
             field("Después", form.number("after", 2, 40, "s")),
             note("El resto del clip es lo que pasó antes (lo que provocó la reacción)."),
             field("Entre dos picos", form.number("cooldown", 10, 600, "s")),
+            form.check("Cortar cuando muchos escriben lo mismo", "echo"),
+            note("Seis personas o más poniendo lo mismo en pocos segundos (un emote, «GOLAZO», «jaja»), aunque el chat no se acelere. Las risas, el hype y los pedidos de clip ya pesan más en cada pico."),
+            form.check("En los VODs, usar los clips que hizo la gente", "people_clips"),
+            note("Busca en Kick los clips públicos de ese vivo: suman puntaje, y dos o más del mismo momento lo vuelven un clip."),
         ],
     );
     let folder = page.engine.borrow().library.folder.clone();
