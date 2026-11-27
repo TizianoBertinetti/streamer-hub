@@ -1,0 +1,137 @@
+/* Overlay del MultiChat: mensajes sin fondo, con contorno de tinta y el logo de su plataforma. Colores y fuentes compartidos en /shared/overlay.css. */
+
+body {
+    background-color: transparent; /* Para OBS */
+    font-family: var(--f-ui);
+    color: var(--kinari);
+    overflow: hidden; /* Ocultar scroll en OBS */
+}
+
+#chat-container {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 100vh;
+    padding: 16px;
+    overflow: hidden;
+}
+
+/* Modo navegador (vista previa de la app, ventana flotante, Chrome) */
+body.browser-mode {
+    background-color: var(--lacquer-solid);
+    overflow-y: auto;
+}
+body.browser-mode::-webkit-scrollbar { width: 9px; }
+body.browser-mode::-webkit-scrollbar-thumb { background: var(--lacquer-line); }
+/* Sin flex-end, para que no se corten los mensajes de arriba al scrollear */
+body.browser-mode #chat-container { justify-content: flex-start; padding-top: 20px; }
+
+/* ---------- Mensaje ---------- */
+.chat-message {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 6px;
+    padding: 3px 12px 4px 0;
+    word-wrap: break-word;
+    /* Sin fondo: contorno de tinta para que se lea sobre cualquier escena */
+    text-shadow: 0 0 2px #000, 1px 1px 1px #000, -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000;
+}
+
+.msg-meta {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    margin-top: 3px;
+}
+.msg-body {
+    flex: 1;
+    font-size: 18px;
+    line-height: 1.45;
+}
+.msg-user {
+    font-weight: 700;
+    margin-right: 8px;
+    letter-spacing: 0.2px;
+}
+.msg-text { font-weight: 500; color: var(--kinari); }
+
+.platform-icon {
+    width: 18px;
+    height: 18px;
+    vertical-align: middle;
+    margin-right: 6px;
+    display: inline-block;
+}
+.platform-icon.hidden { display: none; }
+
+.emote {
+    height: 28px;
+    vertical-align: middle;
+    margin: 0 2px;
+    display: inline-block;
+}
+
+/* Insignias de texto: recuadros planos, como sellos chicos */
+.badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 4px;
+    padding: 1px 5px 2px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    vertical-align: middle;
+    color: var(--on-shu);
+    text-shadow: none;
+}
+.b-sub      { background: #2E6B45; }
+.b-mod      { background: #2D4C74; }
+.b-vip      { background: var(--shu); }
+.b-streamer { background: var(--kinari); color: var(--ink); }
+.b-owner    { background: #A8741A; }
+
+/* Mención a la palabra clave (solo en modo navegador) */
+.mention-highlight {
+    background: rgba(200, 64, 43, 0.22) !important;
+    border-left: 5px solid var(--shu) !important;
+}
+
+/* Bienvenida: tira con el sello de la app */
+.chat-welcome {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    padding: 3px 12px 3px 0;
+    font-size: 15px;
+    font-weight: 600;
+    text-shadow: 0 0 2px #000, 1px 1px 1px #000, -1px -1px 1px #000;
+}
+.chat-welcome .seal { width: 30px; height: 30px; font-size: 18px; }
+.chat-welcome .seal::after { inset: 3px; border-width: 1px; }
+.chat-welcome .jp-caption { color: var(--kinari-2); margin-left: 4px; }
+
+/* Alertas dentro del chat: tarjeta de papel con sello */
+.chat-alert {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 8px 0;
+    padding: 10px 14px 10px 10px;
+    background: var(--paper);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+    animation: slip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.chat-alert .seal { width: 44px; height: 44px; font-size: 26px; transform: rotate(-3deg); }
+.chat-alert .seal::after { inset: 4px; border-width: 1px; }
+.chat-alert img { width: 44px; height: 44px; object-fit: contain; }
+.chat-alert .alert-title { font-family: var(--f-display); font-size: 19px; line-height: 1.2; }
+.chat-alert .alert-user { font-size: 14px; font-weight: 600; color: var(--ink-2); margin-top: 2px; }
+
+/* Animaciones (los nombres los usa script.js) */
+.animate-slide-in { animation: slip-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.animate-fade-out, .fade-out { animation: fade-out 0.5s ease-out forwards; }

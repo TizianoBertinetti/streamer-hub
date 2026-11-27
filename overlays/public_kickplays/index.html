@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kick Plays - Streamer Hub</title>
+    <link rel="stylesheet" href="/shared/overlay.css">
+    <style>
+        html, body { height: 100%; overflow: hidden; background: transparent; font-family: var(--f-ui); }
+        body.preview { background: #0F0E0D; }
+
+        /* Tablero de comandos: laca negra, como un panel de equipo */
+        #board {
+            position: fixed; top: 20px; left: 20px; width: 340px;
+            background: var(--lacquer); color: var(--kinari);
+            border: 1px solid var(--lacquer-line); box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.4);
+        }
+        #head {
+            display: flex; align-items: center; gap: 10px;
+            padding: 8px 12px 8px 8px; border-bottom: 3px double var(--lacquer-line);
+        }
+        #head .seal { width: 34px; height: 34px; font-size: 20px; }
+        #head .seal::after { inset: 3px; border-width: 1px; }
+        #head .title { font-family: var(--f-display); font-size: 20px; line-height: 1; }
+        #head .jp-caption { color: var(--kinari-2); }
+        #mode {
+            margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: 1.4px;
+            padding: 3px 7px 4px; background: var(--kinari); color: var(--ink);
+        }
+        #mode.democracy { background: var(--shu); color: var(--on-shu); }
+        #mode.off { background: transparent; color: var(--kinari-2); border: 1px solid var(--lacquer-line); }
+
+        #votes { display: none; padding: 10px 12px 4px; border-bottom: 1px solid var(--lacquer-line); }
+        body.democracy #votes { display: block; }
+        #votes .row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-family: var(--f-term); font-size: 14px; }
+        #votes .name { width: 92px; text-transform: uppercase; }
+        #votes .bar { flex: 1; height: 8px; background: rgba(236, 230, 218, 0.12); }
+        #votes .bar i { display: block; height: 100%; background: var(--shu); transition: width 0.3s; }
+        #votes .n { width: 26px; text-align: right; color: var(--kinari-2); }
+        #votes .left { font-size: 12px; color: var(--kinari-2); margin: 2px 0 6px; }
+
+        #log { list-style: none; padding: 6px 0; max-height: 420px; overflow: hidden; }
+        #log li {
+            display: flex; align-items: baseline; gap: 10px; padding: 4px 12px;
+            font-family: var(--f-term); font-size: 15px;
+            animation: slip-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+        }
+        #log li .cmd {
+            min-width: 86px; padding: 1px 6px 2px; text-align: center;
+            background: var(--kinari); color: var(--ink); font-weight: 700; text-transform: uppercase;
+        }
+        #log li.democracy .cmd { background: var(--shu); color: var(--on-shu); }
+        #log li .user { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--kinari-2); }
+        #log li:nth-child(n+6) { opacity: 0.7; }
+        #log li:nth-child(n+9) { opacity: 0.4; }
+        #empty { padding: 10px 12px 12px; font-size: 13px; color: var(--kinari-2); }
+    </style>
+</head>
+<body>
+    <div id="board">
+        <div id="head">
+            <span class="seal">K</span>
+            <div><div class="title">Kick Plays</div></div>
+            <span id="mode" class="off">APAGADO</span>
+        </div>
+        <div id="votes"><div class="left" id="vote-left"></div><div id="vote-rows"></div></div>
+        <ul id="log"></ul>
+        <div id="empty">Escribí un comando en el chat para jugar.</div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        if (new URLSearchParams(location.search).has('preview')) document.body.classList.add('preview');
+        const log = document.getElementById('log');
+        const empty = document.getElementById('empty');
+        const modeEl = document.getElementById('mode');
+        const rows = document.getElementById('vote-rows');
+        const leftEl = document.getElementById('vote-left');
+        const MAX = 12;
+
+        function el(tag, cls, text) {
+            const n = document.createElement(tag);
+            if (cls) n.className = cls;
+            if (text !== undefined) n.textContent = text;
+            return n;
+        }
+
+        socket.on('kickplays_event', (ev) => {
+            const li = el('li', ev.votes ? 'democracy' : '');
+            li.appendChild(el('span', 'cmd', ev.command));
+            li.appendChild(el('span', 'user', ev.votes ? `${ev.votes} voto${ev.votes === 1 ? '' : 's'}` : ev.user));
+            log.insertBefore(li, log.firstChild);
+            while (log.children.length > MAX) log.removeChild(log.lastChild);
+            empty.style.display = 'none';
+        });
+
+        socket.on('kickplays_state', (st) => {
+            const on = !!st.enabled;
+            const democracy = on && st.mode === 'democracy';
+            document.body.classList.toggle('democracy', democracy);
+            modeEl.className = on ? (democracy ? 'democracy' : '') : 'off';
+            modeEl.textContent = on ? (democracy ? 'DEMOCRACIA' : 'ANARQUÍA') : 'APAGADO';
+            if (!democracy) return;
+            const votes = st.votes || {};
+            const total = Object.values(votes).reduce((a, b) => a + b, 0) || 1;
+            rows.innerHTML = '';
+            Object.entries(votes).sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([cmd, n]) => {
+                const row = el('div', 'row');
+                row.appendChild(el('span', 'name', cmd));
+                const bar = el('span', 'bar');
+                const fill = el('i');
+                fill.style.width = `${Math.round(n / total * 100)}%`;
+                bar.appendChild(fill);
+                row.appendChild(bar);
+                row.appendChild(el('span', 'n', String(n)));
+                rows.appendChild(row);
+            });
+            leftEl.textContent = `Votación · se ejecuta en ${st.left} s`;
+        });
+    </script>
+</body>
+</html>

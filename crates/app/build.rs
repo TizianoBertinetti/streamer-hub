@@ -42,7 +42,8 @@ fn stamp(files: &[(String, PathBuf)]) -> u64 {
 fn embed_overlays() {
     println!("cargo:rerun-if-env-changed=HUB_EMBED_BACKEND");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let backend = std::env::var("HUB_EMBED_BACKEND").map(PathBuf::from).unwrap_or_else(|_| manifest.join("../../../streamer_hub/backend"));
+    // Los overlays viven en `overlays/` del repo; HUB_EMBED_BACKEND usa otra carpeta (por ejemplo, para probar)
+    let backend = std::env::var("HUB_EMBED_BACKEND").map(PathBuf::from).unwrap_or_else(|_| manifest.join("../../overlays"));
     let mut files = Vec::new();
     let tools = backend.join("tools.json");
     println!("cargo:rerun-if-changed={}", tools.display());

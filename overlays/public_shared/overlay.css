@@ -1,0 +1,99 @@
+/* Estilo compartido de los overlays de OBS (lo sirve server.js en /shared/ en todos los puertos).
+   Mismo sistema de diseño que la app (ui_theme.py): estilo japonés de los 90, sobrio.
+   Papel washi, tinta sumi y sello bermellón; "urushi" = laca negra.
+   Nada de neón, brillos, degradés ni emojis. */
+
+:root {
+  /* washi (claro) */
+  --paper: #F5F1E8;
+  --paper-2: #EAE3D6;
+  --line: #C3BAA9;
+  --ink: #23211D;
+  --ink-2: #5F594F;
+  --ink-3: #8F8779;
+  --shu: #C8402B;
+  --shu-deep: #9E311E;
+  --on-shu: #FFF9F2;
+  --ai: #2D4C74;
+  --tokiwa: #2E6B45;
+  --kin: #A8741A;
+
+  /* urushi (oscuro) */
+  --lacquer: rgba(24, 23, 21, 0.90);
+  --lacquer-solid: #1B1A18;
+  --lacquer-line: #4A463F;
+  --kinari: #ECE6DA;
+  --kinari-2: #ABA395;
+
+  --f-display: "Century", "Century Schoolbook", Georgia, "Yu Mincho", serif;
+  --f-ui: "Segoe UI", "Yu Gothic UI", "Yu Gothic", system-ui, sans-serif;
+  --f-jp: "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif;
+  --f-term: "MS Gothic", Consolas, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* Sello (hanko): cuadrado bermellón con un carácter en blanco y marco interior */
+.seal {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  background: var(--shu);
+  color: var(--on-shu);
+  font-family: var(--f-jp);
+  font-weight: 700;
+  font-size: 38px;
+  line-height: 1;
+}
+.seal::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 2px solid var(--on-shu);
+  opacity: 0.9;
+}
+
+/* Recuadro negro con letra blanca (黒ベタ白抜き) */
+.tag-ink {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--f-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  padding: 2px 7px 3px;
+}
+
+.jp-caption {
+  font-family: var(--f-jp);
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: var(--ink-3);
+}
+
+/* Animaciones comunes */
+@keyframes slip-in {
+  0%   { opacity: 0; transform: translateY(-14px); clip-path: inset(0 0 100% 0); }
+  60%  { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0); clip-path: inset(0 0 0 0); }
+}
+@keyframes slip-out {
+  0%   { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-12px); }
+}
+@keyframes stamp {
+  0%   { opacity: 0; transform: scale(1.9) rotate(-8deg); }
+  55%  { opacity: 1; transform: scale(0.94) rotate(-3deg); }
+  75%  { transform: scale(1.03) rotate(-3deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-3deg); }
+}
+@keyframes fade-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
