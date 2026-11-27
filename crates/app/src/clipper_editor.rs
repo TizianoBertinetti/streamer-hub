@@ -30,6 +30,7 @@ const DEFAULT_FRAME: (i64, i64) = (640, 360);
 /// Los colores del video (los mismos que quema ffmpeg), no los de la interfaz.
 const VIDEO_TEXT: Color = Color::rgb(255, 255, 255);
 const VIDEO_HOT: Color = Color::rgb(255, 225, 0);
+const VIDEO_WHITE: Color = Color::rgb(255, 255, 255);
 const VIDEO_EDGE: Color = Color::rgb(0, 0, 0);
 /// Efectos que se marcan sobre un tramo: (lista en el clip, valor, nombre).
 const EFFECTS: [(&str, f64, &str); 7] = [
@@ -44,6 +45,9 @@ const EFFECTS: [(&str, f64, &str); 7] = [
 const COLOR_CHOICES: Choices = &[("amarillo", "Amarillo"), ("verde", "Verde"), ("rojo", "Rojo"), ("celeste", "Celeste"), ("rosa", "Rosa")];
 const NOTE_LENGTHS: [(f64, &str); 3] = [(2.0, "2 s"), (3.0, "3 s"), (5.0, "5 s")];
 const MUSIC_EXTENSIONS: [&str; 6] = ["mp3", "wav", "ogg", "m4a", "flac", "opus"];
+/// Silencios: lo más corto que se quita y el aire que se deja a cada lado (segundos).
+const SILENCE_MIN: f64 = 0.45;
+const SILENCE_PAD: f64 = 0.12;
 const MAX_HISTORY: usize = 60;
 /// Lo que guarda una plantilla del clip y del editor.
 const TEMPLATE_EDIT: [&str; 4] = ["sub_size", "sub_pos", "title_size", "title_pos"];
@@ -52,6 +56,8 @@ const TEMPLATE_EDITOR: [&str; 6] = ["style", "upper", "words", "color", "font", 
 type Status = Signal<Option<(bool, String)>>;
 /// La onda que se midió aparte: (clip, puntos).
 type WaveMail = Arc<Mutex<Option<(String, Vec<(f64, f64)>)>>>;
+/// La búsqueda de la cara: cuánto va (0 a 1) y, al final, el camino o el error, con el clip.
+type TrackMail = Arc<Mutex<(Option<f64>, Option<(String, Result<Vec<(f64, f64)>, String>)>)>>;
 
 struct Shown {
     image: ImageData,
@@ -112,6 +118,12 @@ pub(super) struct Editor {
     history: Rc<RefCell<Vec<(String, Value)>>>,
     template_pick: SelectController,
     template_name: TextController,
+    /// Lo que pasó con el último arreglo del panel Clip (los silencios).
+    clip_note: Status,
+    track_mail: TrackMail,
+    /// Cuánto va la búsqueda de la cara (`None`: no se está buscando).
+    tracking: Signal<Option<f64>>,
+    track_note: Status,
 }
 
 impl Editor {
@@ -157,6 +169,10 @@ impl Editor {
             history: Rc::new(RefCell::new(Vec::new())),
             template_pick: SelectController::new(0),
             template_name: TextController::default(),
+            clip_note: Signal::new(None),
+            track_mail: Arc::new(Mutex::new((None, None))),
+            tracking: Signal::new(None),
+            track_note: Signal::new(None),
         }
     }
 
@@ -286,6 +302,8 @@ pub(super) fn open(page: &ClipperPage, clip: &Value) {
     editor.cut_from.set(None);
     editor.zone_live.set(None);
     editor.status.set(None);
+    editor.clip_note.set(None);
+    editor.track_note.set(None);
     editor.position.set(start);
     editor.effect_from.set(None);
     editor.history.borrow_mut().clear();
@@ -303,7 +321,7 @@ pub(super) fn open(page: &ClipperPage, clip: &Value) {
     editor.wave.set(Vec::new());
     let (mail, id, path) = (editor.wave_mail.clone(), clip["id"].as_str().unwrap_or("").to_string(), file.clone());
     std::thread::spawn(move || {
-        let points = hub::clip_audio::loudness_file(&path);
+        let points = hub::clip_audio::loudness_fine(&path);
         *mail.lock().unwrap() = Some((id, points));
     });
     editor.still_back.set(Some(start));
@@ -344,6 +362,31 @@ pub(super) fn tick(page: &ClipperPage, visible: bool) {
     if let Some((id, points)) = wave.filter(|(id, _)| page.current.peek().as_deref() == Some(id.as_str())) {
         let _ = id;
         editor.wave.set(points);
+    }
+    let (progress, found) = {
+        let mut mail = editor.track_mail.lock().unwrap();
+        (mail.0.take(), mail.1.take())
+    };
+    if let Some(share) = progress {
+        if editor.tracking.peek().is_none_or(|old| share - old >= 0.02 || share >= 1.0) {
+            editor.tracking.set(Some(share));
+        }
+    }
+    if let Some((id, result)) = found {
+        editor.tracking.set(None);
+        let open = page.current.peek().as_deref() == Some(id.as_str());
+        match result {
+            Ok(track) if open => {
+                let points = track.len();
+                change_edit(page, |edit| {
+                    edit["track"] = json!(track.iter().map(|(t, x)| [*t, *x]).collect::<Vec<_>>());
+                    edit["follow"] = json!(true);
+                });
+                editor.track_note.set(Some((true, format!("○ Listo: el recorte sigue la cara ({points} puntos)."))));
+            }
+            Ok(_) => {}
+            Err(error) => editor.track_note.set(Some((false, format!("× {error}")))),
+        }
     }
     let music = editor.music_mail.lock().unwrap().take();
     if let Some((_, file)) = music.filter(|(id, _)| page.current.peek().as_deref() == Some(id.as_str())) {
@@ -474,6 +517,65 @@ fn mark_cut(page: &ClipperPage) {
     list.push(json!([(a * 100.0).round() / 100.0, (b * 100.0).round() / 100.0]));
     let cuts = clean_cuts(&list, start, end);
     change_edit(page, |edit| edit["cuts"] = json!(cuts.iter().map(|(a, b)| [*a, *b]).collect::<Vec<_>>()));
+}
+
+/// Quita solos los silencios entre frases (cortes rápidos), sumados a los tramos que ya había.
+fn remove_silences(page: &ClipperPage) {
+    let editor = &page.editor;
+    let Some(clip) = current(page) else { return };
+    let wave = editor.wave.peek();
+    if wave.is_empty() {
+        editor.clip_note.set(Some((false, "△ Todavía se está midiendo el audio. Probá en un ratito.".to_string())));
+        return;
+    }
+    let (_, start, end) = span(&clip);
+    let found = hub::clip_track::silences(&wave, start, end, SILENCE_MIN, SILENCE_PAD);
+    if found.is_empty() {
+        editor.clip_note.set(Some((false, "△ No se encontraron silencios para quitar.".to_string())));
+        return;
+    }
+    let seconds: f64 = found.iter().map(|(a, b)| b - a).sum();
+    let mut list = clip["edit"]["cuts"].as_array().cloned().unwrap_or_default();
+    list.extend(found.iter().map(|(a, b)| json!([a, b])));
+    let cuts = clean_cuts(&list, start, end);
+    change_edit(page, |edit| edit["cuts"] = json!(cuts.iter().map(|(a, b)| [*a, *b]).collect::<Vec<_>>()));
+    editor.clip_note.set(Some((true, format!("○ Se quitaron {} silencios ({:.1} s). Ctrl+Z para volver.", found.len(), seconds))));
+}
+
+/// Busca la cara en todo el clip, aparte, para que el recorte la siga.
+fn find_face(page: &ClipperPage) {
+    let editor = &page.editor;
+    let Some(clip) = current(page) else { return };
+    if editor.tracking.peek().is_some() {
+        return;
+    }
+    let (duration, _, _) = span(&clip);
+    let path = page.engine.borrow().library.file(&clip);
+    let (mail, id) = (editor.track_mail.clone(), clip["id"].as_str().unwrap_or("").to_string());
+    editor.tracking.set(Some(0.0));
+    editor.track_note.set(None);
+    std::thread::spawn(move || {
+        let progress = |share: f64| mail.lock().unwrap().0 = Some(share);
+        let result = hub::clip_track::face_track(&path, 0.0, duration, &progress);
+        mail.lock().unwrap().1 = Some((id, result));
+    });
+}
+
+fn toggle_follow(page: &ClipperPage, clip: &Value) {
+    let on = clip["edit"]["follow"] == true;
+    if !on && clip["edit"]["track"].as_array().is_none_or(Vec::is_empty) {
+        find_face(page);
+        return;
+    }
+    change_edit(page, |edit| edit["follow"] = json!(!on));
+}
+
+/// El camino de la cara del clip, si el recorte la sigue.
+fn follow_of(page: &ClipperPage, clip: &Value) -> Vec<(f64, f64)> {
+    if layout_args(page, clip).0 != "crop" || clip["edit"]["follow"] != true {
+        return Vec::new();
+    }
+    hub::clipper::track_of(&clip["edit"]["track"])
 }
 
 fn clear_cuts(page: &ClipperPage) {
@@ -723,6 +825,8 @@ struct Overlay {
     opts: Value,
     hot: Color,
     notes: Vec<Note>,
+    chat: Vec<clip_subs::ChatLine>,
+    chat_top: bool,
 }
 
 fn overlay_of(page: &ClipperPage, clip: &Value) -> Overlay {
@@ -744,6 +848,8 @@ fn overlay_of(page: &ClipperPage, clip: &Value) -> Overlay {
         opts: editor.texts.get(),
         hot: Color::rgb(color.3, color.4, color.5),
         notes: notes_of(clip),
+        chat: if clip["edit"]["chat_overlay"] == true { clip_subs::chat_of(&json!({ "chat": clip["chat"] })) } else { Vec::new() },
+        chat_top: form["editor"]["chat_place"] == "top",
     }
 }
 
@@ -790,11 +896,34 @@ fn draw_block(canvas: &mut CanvasPaint<'_>, area: Rect, words: &[(String, bool)]
 fn draw_texts(canvas: &mut CanvasPaint<'_>, area: Rect, output: (f64, f64), overlay: &Overlay, t: f64) {
     let group = overlay.groups.iter().find(|g| g.s <= t && t < g.e);
     let notes: Vec<&Note> = overlay.notes.iter().filter(|n| n.s <= t && t < n.e).collect();
-    if overlay.title.is_empty() && group.is_none() && notes.is_empty() {
+    let timed: Vec<(f64, &clip_subs::ChatLine)> = overlay.chat.iter().map(|c| (c.t, c)).collect();
+    let chat = clip_subs::chat_visible(&timed, t);
+    if overlay.title.is_empty() && group.is_none() && notes.is_empty() && chat.is_empty() {
         return;
     }
     let metrics = clip_subs::text_layout(output.0 as i64, output.1 as i64, &overlay.opts, &overlay.style);
     let scale = area.height / output.1 as f32;
+    if !chat.is_empty() {
+        let px = (clip_subs::chat_size(&metrics) as f32 * scale).max(6.0);
+        let row = px * 1.45;
+        let first = if overlay.chat_top {
+            area.y + (metrics.title_margin + if overlay.title.is_empty() { 0 } else { metrics.title_size * 2 }) as f32 * scale
+        } else {
+            area.y + area.height - (metrics.margin_v + metrics.size * 2) as f32 * scale - row * chat.len() as f32
+        };
+        let back = Color::rgba(0, 0, 0, 140);
+        for (index, &i) in chat.iter().enumerate() {
+            let line = timed[i].1;
+            let y = first + row * index as f32;
+            let name = if line.user.is_empty() { String::new() } else { format!("{}: ", line.user) };
+            let width = (name.chars().count() + line.text.chars().count()) as f32 * px * 0.56 + px;
+            let x = area.x + 40.0 * scale;
+            canvas.fill_rect(rect(x, y, width.min(area.width - 80.0 * scale), row - 1.0), back, 0.0);
+            let name_width = name.chars().count() as f32 * px * 0.56;
+            canvas.fill_text(rect(x + px * 0.5, y, name_width + px, row), &name, ass_color(clip_subs::name_color(&line.user)), px, TextAlign::Start);
+            canvas.fill_text(rect(x + px * 0.5 + name_width, y, area.width, row), &line.text, VIDEO_WHITE, px, TextAlign::Start);
+        }
+    }
     if !overlay.title.is_empty() {
         let words: Vec<(String, bool)> = overlay.title.split_whitespace().map(|w| (w.to_string(), false)).collect();
         draw_block(canvas, area, &words, metrics.title_size as f32 * scale, metrics.title_outline as f32 * scale, true, Some(area.y + metrics.title_margin as f32 * scale), 0.0, VIDEO_HOT);
@@ -817,6 +946,13 @@ fn draw_texts(canvas: &mut CanvasPaint<'_>, area: Rect, output: (f64, f64), over
     }
 }
 
+/// Un color de ASS (`&H00BBGGRR&`) para dibujarlo igual en la vista previa.
+fn ass_color(code: &str) -> Color {
+    let hex = code.trim_matches(|c| c == '&' || c == 'H');
+    let value = u32::from_str_radix(hex, 16).unwrap_or(0x00FF_FFFF);
+    Color::rgb((value & 0xFF) as u8, (value >> 8 & 0xFF) as u8, (value >> 16 & 0xFF) as u8)
+}
+
 /// Dibuja un pedazo del cuadro estirado sobre su lugar en la salida.
 fn draw_part(canvas: &mut CanvasPaint<'_>, image: &ImageData, source: (f64, f64, f64, f64), place: Rect) {
     let (scale_x, scale_y) = (place.width / source.2.max(1.0) as f32, place.height / source.3.max(1.0) as f32);
@@ -834,6 +970,7 @@ fn video_view(page: &ClipperPage, clip: &Value) -> BoxedWidget {
     let overlay = overlay_of(page, clip);
     let t = editor.position.get();
     let zoom = if as_result { zoom_at(&ranges_of(clip, "zooms"), t) as f32 } else { 1.0 };
+    let face = hub::clip_track::track_at(&follow_of(page, clip), t);
     let draw = move |c: &mut CanvasPaint<'_>| {
         c.fill_rect(rect(0.0, 0.0, c.width, c.height), pal().preview_bg, 0.0);
         let shown = shown.borrow();
@@ -842,6 +979,14 @@ fn video_view(page: &ClipperPage, clip: &Value) -> BoxedWidget {
             return;
         };
         let (w, h) = (i64::from(shown.image.width()), i64::from(shown.image.height()));
+        // Siguiendo la cara: todo el alto, centrado donde está la cara en este momento
+        let crop = match face {
+            Some(x) => {
+                let width = (h as f64 * 9.0 / 16.0 / w.max(1) as f64).min(1.0);
+                Some([(x - width / 2.0).clamp(0.0, 1.0 - width), 0.0, width, 1.0])
+            }
+            None => crop,
+        };
         let parts = if as_result { layout_parts(&layout, w, h, cam, game, crop) } else { Parts { width: w as f64, height: h as f64, parts: vec![((0.0, 0.0, w as f64, h as f64), (0.0, 0.0, w as f64, h as f64))], blur: false } };
         let area = fit(c.width, c.height, parts.width as f32, parts.height as f32);
         // Con zoom, todo el cuadro se agranda desde el centro (los textos no)
@@ -889,9 +1034,10 @@ fn trim_bar(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         // La onda del audio: más alta, más fuerte (de −50 a −5 dB)
         for (t, db) in &wave {
             let share = ((db + 50.0) / 45.0).clamp(0.0, 1.0) as f32;
-            if share > 0.02 {
-                let height = share * (track.height - 2.0);
-                c.fill_rect(rect(x(*t), bottom - 1.0 - height, 1.0, height), pal().ruled, 0.0);
+            // En píxeles enteros: tiny-skia falla con rectángulos de menos de un píxel
+            let height = (share * (track.height - 2.0)).round();
+            if height >= 1.0 {
+                c.fill_rect(rect(x(*t).round(), bottom - 1.0 - height, 1.0, height), pal().ruled, 0.0);
             }
         }
         for (s, e, _) in &zooms {
@@ -996,12 +1142,13 @@ fn clip_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
     );
     let (cut, uncut) = (page.clone(), page.clone());
     let marking = editor.cut_from.get().is_some();
-    let mut cuts = vec![small_button(if marking { "…hasta acá" } else { "Quitar un tramo desde acá" }, Kind::Normal, move || mark_cut(&cut))];
-    if marking || !cuts_of(clip).is_empty() {
-        cuts.push(small_button("Deshacer los tramos quitados", Kind::Ghost, move || clear_cuts(&uncut)));
-    }
+    let quiet = page.clone();
+    let cuts = vec![small_button(if marking { "…hasta acá" } else { "Quitar un tramo desde acá" }, Kind::Normal, move || mark_cut(&cut)), small_button("Quitar silencios", Kind::Normal, move || remove_silences(&quiet))];
     let back = page.clone();
-    cuts.push(small_button("Deshacer", Kind::Ghost, move || undo(&back)));
+    let mut undos = vec![small_button("Deshacer", Kind::Ghost, move || undo(&back))];
+    if marking || !cuts_of(clip).is_empty() {
+        undos.push(small_button("Volver a poner lo quitado", Kind::Ghost, move || clear_cuts(&uncut)));
+    }
     let names: Vec<String> = EFFECTS.iter().map(|(_, _, n)| n.to_string()).collect();
     let effecting = editor.effect_from.get().is_some();
     let (mark, clear) = (page.clone(), page.clone());
@@ -1009,6 +1156,7 @@ fn clip_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
     if effecting || !ranges_of(clip, "zooms").is_empty() || !ranges_of(clip, "speeds").is_empty() {
         effects.push(small_button("Quitar efectos", Kind::Ghost, move || clear_effects(&clear)));
     }
+    let clip_note = editor.clip_note.get();
     panel(
         "Clip",
         vec![
@@ -1018,6 +1166,8 @@ fn clip_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
             video_view(page, clip),
             trim_bar(page, clip),
             line(6.0, cuts),
+            line(6.0, undos),
+            clip_note.map_or_else(|| line(0.0, Vec::new()), |(ok, text)| status_text(ok, text)),
             line(6.0, effects),
             note("Arrastrá las manijas bermellón para recortar. Debajo se ve la onda del audio; arriba, en bermellón, los zooms y abajo, en azul, los cambios de velocidad (al reproducir acá la velocidad no cambia: se ve al exportar). Teclas: Espacio reproduce, J y L saltan 5 s, K pausa, ← → mueven 1 s (con Mayús, un cuadro), I y O marcan entrada y salida, Inicio y Fin van a ellas, X quita un tramo, Z marca un efecto y Ctrl+Z deshace."),
         ],
@@ -1207,6 +1357,20 @@ fn format_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         ));
     }
     body.push(note(zone_note(&layout)));
+    if layout_args(page, clip).0 == "crop" {
+        let follow = clip["edit"]["follow"] == true;
+        let (toggle, again, open) = (page.clone(), page.clone(), clip.clone());
+        body.push(check("El recorte sigue la cara", follow, move || toggle_follow(&toggle, &open)));
+        match editor.tracking.get() {
+            Some(share) => body.push(status_text(true, format!("Buscando la cara… {:.0} %", share * 100.0))),
+            None if clip["edit"]["track"].as_array().is_some_and(|t| !t.is_empty()) => {
+                body.push(line(6.0, vec![small_button("Buscar la cara de nuevo", Kind::Ghost, move || find_face(&again))]));
+            }
+            None => {}
+        }
+        body.extend(editor.track_note.get().map(|(ok, text)| status_text(ok, text)));
+        body.push(note("Mira el clip entero buscando la cara más grande y mueve el recorte despacio para seguirla. Usa todo el alto del video (no la zona marcada)."));
+    }
     body.push(templates_row(page, clip));
     panel("Formato", body)
 }
@@ -1287,6 +1451,19 @@ fn notes_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         body.push(line(6.0, vec![small_button("Ir", Kind::Ghost, move || seek_to(&seek, at)), Box::new(label(text, pal().ink, 12.0)), small_button("Quitar", Kind::Ghost, move || remove_note(&remove, index))]));
     }
     body.push(note("Aparece desde donde está el video. Se ve en la vista de arriba y se quema al exportar."));
+    let has_chat = clip["chat"].as_array().is_some_and(|c| !c.is_empty());
+    if has_chat {
+        let showing = clip["edit"]["chat_overlay"] == true;
+        let toggle = page.clone();
+        body.push(check("Mostrar el chat del momento", showing, move || change_edit(&toggle, |edit| edit["chat_overlay"] = json!(!showing))));
+        if showing {
+            let top = page.form.values()["editor"]["chat_place"] == "top";
+            let form = page.form.clone();
+            body.push(field("Dónde va el chat", segmented(&["Abajo", "Arriba"], usize::from(top), move |i| form.set_in("editor", "chat_place", json!(if i == 1 { "top" } else { "bottom" })))));
+        }
+    } else {
+        body.push(note("Este clip no tiene chat guardado para mostrar."));
+    }
     panel("Textos en pantalla", body)
 }
 

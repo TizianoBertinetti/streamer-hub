@@ -456,7 +456,7 @@ fn detail_panel(ui: &Ui, page: &ClipperPage, clip: &Value) -> BoxedWidget {
     }
     body.push(note("La cámara arriba necesita una zona marcada; si el canal no tiene ninguna, sale el recorte del centro."));
     body.push(Box::new(caption("Chat durante el clip")));
-    let chat: Vec<BoxedWidget> = clip["chat"].as_array().into_iter().flatten().map(|c| log_line(&format!("{}  {}: {}", seconds_text(c["t"].as_f64().unwrap_or(0.0)), c["user"].as_str().unwrap_or(""), c["text"].as_str().unwrap_or("")))).collect();
+    let chat: Vec<BoxedWidget> = clip["chat"].as_array().into_iter().flatten().map(|c| -> BoxedWidget { Box::new(label(format!("{}  {}: {}", seconds_text(c["t"].as_f64().unwrap_or(0.0)), c["user"].as_str().unwrap_or(""), c["text"].as_str().unwrap_or("")), pal().ink_2, 12.0)) }).collect();
     body.push(if chat.is_empty() { note("Sin mensajes.") } else { stack(chat) });
     let exports = clip["exports"].as_array().map_or(0, Vec::len);
     body.push(note(if exports > 0 { format!("Exportado {exports} vez/veces.") } else { "Todavía no se exportó.".to_string() }));

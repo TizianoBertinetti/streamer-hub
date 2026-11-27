@@ -207,6 +207,7 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
         format!("Style: Sub,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,{back},-1,0,0,0,100,100,0,0,{border},{},0,2,60,60,{},1", m.size, m.outline, m.margin_v),
         format!("Style: Title,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,{},0,8,60,60,{},1", m.title_size, m.title_outline, m.title_margin),
         format!("Style: Note,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,{},0,8,60,60,{},1", m.title_size, m.title_outline, m.title_margin),
+        format!("Style: Chat,Arial,{},&H00FFFFFF,&H00FFFFFF,&H00000000,&H8C000000,-1,0,0,0,100,100,0,0,3,{},0,7,40,40,40,1", chat_size(&m), (chat_size(&m) / 5).max(4)),
         String::new(),
         "[Events]".to_string(),
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text".to_string(),
@@ -229,6 +230,7 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
         let text = if plan.upper { note.text.to_uppercase() } else { note.text.clone() };
         lines.push(format!("Dialogue: 2,{},{},Note,,0,0,0,,{place}{}", ass_time(start), ass_time(end), escape(&text)));
     }
+    lines.extend(chat_lines(opts, plan, &m, &at, total));
     for group in groups {
         let (start, end) = (at(group.s), at(group.e));
         if end <= 0.0 || end <= start || start >= total {
@@ -258,6 +260,96 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
         }
     }
     lines.join("\n") + "\n"
+}
+
+/// Cuánto queda en pantalla cada mensaje del chat, y cuántos se ven a la vez.
+pub const CHAT_LIFE: f64 = 7.0;
+pub const CHAT_LINES: usize = 4;
+/// Lo más largo que se muestra de un mensaje.
+const CHAT_CHARS: usize = 48;
+/// Colores para los nombres (BGR de ASS): siempre el mismo para la misma persona.
+const NAME_COLORS: [&str; 6] = ["&H0066D9FF&", "&H00A0E67A&", "&H00FFC46B&", "&H00B98CFF&", "&H007AB8FF&", "&H00E6E66B&"];
+
+pub fn chat_size(m: &TextLayout) -> i64 {
+    (m.size as f64 * 0.55).round().max(16.0) as i64
+}
+
+/// Un mensaje del chat del momento, en segundos del clip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatLine {
+    pub t: f64,
+    pub user: String,
+    pub text: String,
+}
+
+/// El chat guardado con el clip, si se pidió mostrarlo.
+pub fn chat_of(opts: &Value) -> Vec<ChatLine> {
+    let mut out: Vec<ChatLine> = opts["chat"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let text = m["text"].as_str()?.trim();
+            let user = m["user"].as_str().unwrap_or("").trim();
+            (!text.is_empty()).then(|| ChatLine { t: m["t"].as_f64().unwrap_or(0.0), user: user.to_string(), text: short(text) })
+        })
+        .collect();
+    out.sort_by(|a, b| a.t.total_cmp(&b.t));
+    out
+}
+
+fn short(text: &str) -> String {
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= CHAT_CHARS {
+        return text;
+    }
+    text.chars().take(CHAT_CHARS - 1).collect::<String>() + "…"
+}
+
+/// Los mensajes que se ven en un momento (ya en el tiempo del video final): los últimos que siguen vivos.
+pub fn chat_visible(messages: &[(f64, &ChatLine)], now: f64) -> Vec<usize> {
+    let alive: Vec<usize> = (0..messages.len()).filter(|&i| messages[i].0 <= now && now < messages[i].0 + CHAT_LIFE).collect();
+    alive[alive.len().saturating_sub(CHAT_LINES)..].to_vec()
+}
+
+pub fn name_color(user: &str) -> &'static str {
+    let hash = user.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b.to_ascii_lowercase())));
+    NAME_COLORS[hash as usize % NAME_COLORS.len()]
+}
+
+fn chat_lines(opts: &Value, plan: &AssPlan, m: &TextLayout, at: &dyn Fn(f64) -> f64, total: f64) -> Vec<String> {
+    let chat = chat_of(opts);
+    let timed: Vec<(f64, &ChatLine)> = chat.iter().filter(|c| c.t >= plan.start && c.t < plan.end).map(|c| (at(c.t), c)).collect();
+    if timed.is_empty() {
+        return Vec::new();
+    }
+    let mut marks: Vec<f64> = timed.iter().flat_map(|(t, _)| [*t, t + CHAT_LIFE]).map(|t| t.clamp(0.0, total)).collect();
+    marks.sort_by(f64::total_cmp);
+    marks.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    let size = chat_size(m);
+    // Arriba (debajo del título) o abajo (encima de los subtítulos), sobre la izquierda
+    let place = if opts["chat_place"] == "top" {
+        format!("{{\\an7\\pos(40,{})}}", m.title_margin + if plan.title.is_empty() { 0 } else { m.title_size * 2 })
+    } else {
+        format!("{{\\an1\\pos(40,{})}}", plan.height - m.margin_v - m.size * 2)
+    };
+    let mut out = Vec::new();
+    for pair in marks.windows(2) {
+        let shown = chat_visible(&timed, pair[0]);
+        if shown.is_empty() || pair[1] - pair[0] < 0.05 {
+            continue;
+        }
+        let text: Vec<String> = shown
+            .iter()
+            .map(|&i| {
+                let line = timed[i].1;
+                let name = if line.user.is_empty() { String::new() } else { format!("{{\\1c{}}}{}{{\\1c&H00FFFFFF&}}: ",name_color(&line.user), escape(&line.user)) };
+                format!("{name}{}", escape(&line.text))
+            })
+            .collect();
+        out.push(format!("Dialogue: 3,{},{},Chat,,0,0,0,,{{\\fs{size}}}{place}{}", ass_time(pair[0]), ass_time(pair[1]), text.join("\\N")));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -372,5 +464,33 @@ mod tests {
         let groups = group_words(&[word(1.0, 2.0, "antes"), word(50.0, 51.0, "despues")]);
         let ass = build_ass(&groups, &plan("classic", &[]), &json!({}));
         assert!(!ass.contains("antes") && !ass.contains("despues"));
+    }
+
+    #[test]
+    fn el_chat_se_apila_y_se_va() {
+        let opts = json!({ "chat": [
+            { "t": 12.0, "user": "ana", "text": "hola" },
+            { "t": 13.0, "user": "beto", "text": "QUE JUGADA" },
+            { "t": 5.0, "user": "antes", "text": "no entra" },
+        ] });
+        let ass = build_ass(&[], &plan("classic", &[]), &opts);
+        let chat: Vec<&str> = ass.lines().filter(|l| l.contains(",Chat,")).collect();
+        // Desde los 2 s solo ana, desde los 3 los dos, y a los 9 ana ya se fue
+        assert_eq!(chat.len(), 3, "{ass}");
+        assert!(chat[0].starts_with("Dialogue: 3,0:00:02.00,0:00:03.00,Chat") && chat[0].contains("ana") && !chat[0].contains("beto"));
+        assert!(chat[1].contains("ana") && chat[1].contains("beto"), "{}", chat[1]);
+        assert!(chat[2].starts_with("Dialogue: 3,0:00:09.00,0:00:10.00") && !chat[2].contains("ana"));
+        assert!(!ass.contains("no entra"));
+        assert_eq!(name_color("Ana"), name_color("ana"));
+    }
+
+    #[test]
+    fn el_chat_largo_se_corta() {
+        let long = "a".repeat(80);
+        let chat = chat_of(&json!({ "chat": [{ "t": 1, "user": "x", "text": long }] }));
+        assert_eq!(chat[0].text.chars().count(), CHAT_CHARS);
+        let many: Vec<(f64, ChatLine)> = (0..6).map(|i| (f64::from(i), ChatLine { t: 0.0, user: String::new(), text: String::new() })).collect();
+        let refs: Vec<(f64, &ChatLine)> = many.iter().map(|(t, c)| (*t, c)).collect();
+        assert_eq!(chat_visible(&refs, 5.5), vec![2, 3, 4, 5]);
     }
 }

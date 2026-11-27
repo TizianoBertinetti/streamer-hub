@@ -10,6 +10,7 @@ pub mod clip_file;
 pub mod clip_player;
 pub mod clip_subs;
 pub mod clip_timeline;
+pub mod clip_track;
 pub mod clip_vod;
 pub mod clip_sources;
 pub mod clipper;

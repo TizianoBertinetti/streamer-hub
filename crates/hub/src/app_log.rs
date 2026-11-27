@@ -65,7 +65,7 @@ impl AppLog {
         let log = self.clone();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            log.line(&format!("ERROR inesperado: {info}\n"));
+            log.line(&format!("ERROR inesperado: {info}\n{}\n", std::backtrace::Backtrace::force_capture()));
             previous(info);
         }));
     }
