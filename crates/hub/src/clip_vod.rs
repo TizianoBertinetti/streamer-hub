@@ -38,6 +38,12 @@ const BOTH_BONUS: f64 = 0.5;
 const PAIR_BEFORE: f64 = 25.0;
 const PAIR_AFTER: f64 = 10.0;
 const CUT_WORKERS: usize = 3;
+/// Lo que tarda alguien en publicar un clip después de lo que pasó.
+const CLIP_LAG: f64 = 15.0;
+/// Cuánto suma cada clip de la gente (hasta tres).
+const PEOPLE_BONUS: f64 = 0.8;
+/// Páginas de clips que se miran como mucho (20 por página).
+const CLIP_PAGES: usize = 15;
 pub const MODES: [(&str, &str); 5] = [("fuertes", "Todos los momentos fuertes"), ("muy_fuertes", "Solo los muy fuertes"), ("10", "Los 10 mejores"), ("20", "Los 20 mejores"), ("30", "Los 30 mejores")];
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -53,6 +59,8 @@ pub struct Vod {
     pub channel_id: i64,
     pub slug: String,
     pub name: String,
+    /// El id del vivo: los clips que hizo la gente lo traen.
+    pub live_id: i64,
 }
 
 /// Lo que hace falta para analizar un VOD.
@@ -66,6 +74,8 @@ pub struct VodScan {
     pub after: f64,
     pub voice: bool,
     pub folder: PathBuf,
+    /// Usar los clips que hizo la gente durante el vivo.
+    pub people: bool,
 }
 
 /// Link de un VOD -> (canal o "", uuid). Si es solo un canal -> (canal, "").
@@ -112,6 +122,7 @@ pub fn parse_vod(item: &Value, channel: Option<&Value>) -> Vod {
         views: video["views"].as_i64().or(item["views"].as_i64()).unwrap_or(0),
         channel_id: live["channel_id"].as_i64().or(owner["id"].as_i64()).unwrap_or(0),
         name: owner["user"]["username"].as_str().map_or_else(|| slug.clone(), str::to_string),
+        live_id: live["id"].as_i64().or_else(|| live["id"].as_str().and_then(|i| i.parse().ok())).unwrap_or(0),
         slug,
     }
 }
@@ -124,7 +135,9 @@ pub fn measure(messages: &[(f64, String, String)], t: f64, cursor: Option<f64>) 
         _ => WINDOW,
     };
     let weight: f64 = messages.iter().map(|(_, _, text)| message_weight(text)).sum();
-    (weight / span, messages.iter().map(|(_, user, _)| user.to_lowercase()).collect::<HashSet<_>>().len())
+    // Risas, hype o muchos escribiendo lo mismo: la muestra pesa más
+    let boost = crate::chat_mood::read(messages.iter().map(|(_, user, text)| (user.as_str(), text.as_str()))).boost;
+    (weight * boost / span, messages.iter().map(|(_, user, _)| user.to_lowercase()).collect::<HashSet<_>>().len())
 }
 
 fn floor_of(sensitivity: &str) -> f64 {
@@ -220,10 +233,93 @@ pub struct Picked {
     pub chat: Option<ChatPeak>,
     pub voice: Option<VoicePeak>,
     pub score: f64,
+    /// Cuántos clips hizo la gente de este momento.
+    pub people: usize,
+}
+
+/// Un clip que hizo alguien durante el vivo: cuándo se publicó y cuánto dura.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PeopleClip {
+    pub created: f64,
+    pub duration: f64,
+}
+
+impl PeopleClip {
+    /// Dónde está, más o menos, lo que se clipeó: termina un rato antes de publicarlo.
+    pub fn center(&self) -> f64 {
+        self.created - CLIP_LAG - self.duration.min(60.0) / 2.0
+    }
+
+    fn covers(&self, t: f64) -> bool {
+        self.created - self.duration - CLIP_LAG - 20.0 <= t && t <= self.created + 5.0
+    }
+}
+
+/// Una página de los clips de un canal -> (los de este vivo, la siguiente página, el más viejo de la página).
+pub fn parse_clips_page(raw: &Value, live_id: i64) -> (Vec<PeopleClip>, Option<String>, Option<f64>) {
+    let list = raw["clips"].as_array().cloned().unwrap_or_default();
+    let created = |c: &Value| c["created_at"].as_str().and_then(parse_time);
+    let oldest = list.iter().filter_map(created).reduce(f64::min);
+    let mine = list
+        .iter()
+        .filter(|c| c["livestream_id"].as_str().and_then(|i| i.parse::<i64>().ok()).or(c["livestream_id"].as_i64()) == Some(live_id))
+        .filter_map(|c| Some(PeopleClip { created: created(c)?, duration: c["duration"].as_f64().unwrap_or(30.0).clamp(1.0, 180.0) }))
+        .collect();
+    let next = match &raw["nextCursor"] {
+        Value::Null => None,
+        Value::String(text) if text.is_empty() => None,
+        Value::String(text) => Some(text.clone()),
+        other => Some(other.to_string()),
+    };
+    (mine, next, oldest)
+}
+
+/// Qué páginas de clips pedir según hace cuánto empezó el VOD: (orden, período, páginas).
+pub fn clip_queries(age: f64) -> Vec<(&'static str, &'static str, usize)> {
+    let day = 86_400.0;
+    let time = if age <= day { "day" } else if age <= 7.0 * day { "week" } else if age <= 30.0 * day { "month" } else { "all" };
+    let mut out = vec![("view", time, 10)];
+    if age <= 2.0 * day {
+        out.push(("date", "all", CLIP_PAGES));
+    }
+    out
+}
+
+/// Junta los picos con los clips que hizo la gente: suman puntaje, y dos o más juntos son un momento.
+pub fn combine_with(chat: &[ChatPeak], voices: &[VoicePeak], people: &[PeopleClip], mode: &str) -> Vec<Picked> {
+    let mut extra: Vec<Picked> = Vec::new();
+    // Grupos de clips de la gente que no caen sobre ningún pico
+    let mut centers: Vec<f64> = people.iter().map(PeopleClip::center).collect();
+    centers.sort_by(f64::total_cmp);
+    let mut group: Vec<f64> = Vec::new();
+    for center in centers.into_iter().chain([f64::INFINITY]) {
+        if group.last().is_some_and(|last| center - last > 60.0) {
+            if group.len() >= 2 {
+                let t = group.iter().sum::<f64>() / group.len() as f64;
+                extra.push(Picked { t, chat: None, voice: None, score: 2.0 + group.len() as f64, people: 0 });
+            }
+            group.clear();
+        }
+        group.push(center);
+    }
+    let mut picked = combine_all(chat, voices, &extra);
+    for candidate in &mut picked {
+        let near = people.iter().filter(|c| c.covers(candidate.t)).count();
+        if near > 0 && (candidate.chat.is_some() || candidate.voice.is_some()) {
+            candidate.score += PEOPLE_BONUS * near.min(3) as f64;
+        }
+        candidate.people = near.max(candidate.people);
+    }
+    choose(picked, mode)
 }
 
 /// Junta los picos de chat y de voz en momentos, elegidos según `mode`.
 pub fn combine(chat: &[ChatPeak], voices: &[VoicePeak], mode: &str) -> Vec<Picked> {
+    choose(combine_all(chat, voices, &[]), mode)
+}
+
+/// Todos los candidatos: picos de chat (con su grito, si hay), gritos solos y los que se sumen.
+fn combine_all(chat: &[ChatPeak], voices: &[VoicePeak], extra: &[Picked]) -> Vec<Picked> {
     let mut candidates = Vec::new();
     let mut used = HashSet::new();
     for peak in chat {
@@ -237,13 +333,24 @@ pub fn combine(chat: &[ChatPeak], voices: &[VoicePeak], mode: &str) -> Vec<Picke
             }
             None => (seen, None, peak.ratio),
         };
-        candidates.push(Picked { t, chat: Some(*peak), voice, score });
+        candidates.push(Picked { t, chat: Some(*peak), voice, score, people: 0 });
     }
     for (index, voice) in voices.iter().enumerate() {
         if !used.contains(&index) {
-            candidates.push(Picked { t: voice.first + 1.0, chat: None, voice: Some(*voice), score: clip_audio::voice_score(voice.excess) });
+            candidates.push(Picked { t: voice.first + 1.0, chat: None, voice: Some(*voice), score: clip_audio::voice_score(voice.excess), people: 0 });
         }
     }
+    // Lo que se suma (los clips de la gente) solo si no cae sobre otro candidato
+    for other in extra {
+        if candidates.iter().all(|c| (c.t - other.t).abs() >= 40.0) {
+            candidates.push(*other);
+        }
+    }
+    candidates
+}
+
+/// Elige según `mode`: los fuertes, los muy fuertes o los N mejores, sin dos que muestren lo mismo.
+fn choose(mut candidates: Vec<Picked>, mode: &str) -> Vec<Picked> {
     let count = mode.parse::<usize>().ok();
     let minimum = match mode {
         "fuertes" => STRONG,
@@ -372,6 +479,41 @@ impl Job {
         get_json(&self.http, &url).await.map(|raw| parse_chat_page(&raw))
     }
 
+    /// Los clips que hizo la gente durante este vivo (si se pidió y Kick los da). Se miran los más vistos
+    /// del período del VOD y, si es reciente, también los más nuevos (en canales grandes hay cientos por hora).
+    async fn people_clips(&self, start: f64, end: f64) -> Vec<PeopleClip> {
+        let vod = &self.scan.vod;
+        if !self.scan.people || vod.live_id == 0 || vod.slug.is_empty() {
+            return Vec::new();
+        }
+        let mut found: Vec<PeopleClip> = Vec::new();
+        for (sort, time, pages) in clip_queries(now_secs() - start) {
+            let mut cursor = None::<String>;
+            for _ in 0..pages {
+                if self.cancelled() {
+                    return found;
+                }
+                let mut url = format!("https://kick.com/api/v2/channels/{}/clips?sort={sort}&time={time}", vod.slug);
+                if let Some(next) = &cursor {
+                    url.push_str(&format!("&cursor={}", crate::kick_account::encode(next)));
+                }
+                let Ok(raw) = get_json(&self.http, &url).await else { break };
+                let (mine, next, oldest) = parse_clips_page(&raw, vod.live_id);
+                for clip in mine {
+                    if start <= clip.created && clip.created <= end + 600.0 && !found.contains(&clip) {
+                        found.push(clip);
+                    }
+                }
+                // Por fecha vienen del más nuevo al más viejo: antes del vivo ya no hay nada
+                if next.is_none() || (sort == "date" && oldest.is_none_or(|o| o < start)) {
+                    break;
+                }
+                cursor = next;
+            }
+        }
+        found
+    }
+
     /// Mide el chat a lo largo de todo el VOD.
     async fn sample(&self, start: f64, end: f64) -> Vec<(f64, f64, usize)> {
         let step = MIN_STEP.max((end - start) / MAX_SAMPLES);
@@ -478,6 +620,16 @@ impl Job {
             reasons.push("voice".to_string());
             label.push(format!("voz +{:.0} dB", voice.excess));
         }
+        if picked.people > 0 {
+            reasons.push("people".to_string());
+            label.push(if picked.people == 1 { "1 clip de la gente".to_string() } else { format!("{} clips de la gente", picked.people) });
+        }
+        // Qué hizo el chat justo ahí: le pone nombre
+        let from = at + VOD_DELAY - 2.0;
+        let around = messages.iter().filter(|(t, _, _)| from <= *t && *t <= from + REACTION + 14.0);
+        if let Some(name) = crate::chat_mood::read(around.map(|(_, u, x)| (u.as_str(), x.as_str()))).label {
+            label.insert(0, name);
+        }
         let (before, after) = (before.min(at - start), after.min((end - at).max(2.0)));
         let chat: Vec<(f64, String, String)> = messages.into_iter().map(|(t, u, x)| (((t - VOD_DELAY) * 10.0).round() / 10.0, u, x)).filter(|m| at - before <= m.0 && m.0 <= at + after + REACTION).collect();
         let keep = chat.len().saturating_sub(60);
@@ -536,7 +688,7 @@ impl Job {
             }
         }
         .boxed();
-        let (samples, seconds) = tokio::join!(self.sample(start, end), listen);
+        let (samples, seconds, people) = tokio::join!(self.sample(start, end), listen, self.people_clips(start, end));
         let voice = voice_series(&seconds, start, end);
         if !voice.is_empty() {
             (self.emit)(ClipEvent::VodVoice(voice));
@@ -552,7 +704,7 @@ impl Job {
         self.status("Buscando los mejores momentos…", None);
         let chat_peaks = if chat_ok { find_peaks(&samples, &self.scan.sensitivity) } else { Vec::new() };
         let voice_peaks = clip_audio::find_voice_peaks(&seconds, &self.scan.sensitivity);
-        let picked = combine(&chat_peaks, &voice_peaks, &self.scan.mode);
+        let picked = combine_with(&chat_peaks, &voice_peaks, &people, &self.scan.mode);
         if picked.is_empty() {
             return Ok("No se encontraron momentos fuertes en este VOD.".to_string());
         }
@@ -643,6 +795,45 @@ mod tests {
         let vod = parse_vod(&item, None);
         assert_eq!((vod.uuid.as_str(), vod.title.as_str(), vod.duration, vod.channel_id, vod.name.as_str()), ("u1", "Hola", 60.0, 5, "Ana"));
         assert_eq!(vod.start, 1_791_403_972.0);
+    }
+
+    #[test]
+    fn lee_los_clips_de_la_gente() {
+        let raw = json!({ "clips": [
+            { "livestream_id": "77", "created_at": "2026-11-27T01:00:40Z", "duration": 30 },
+            { "livestream_id": "12", "created_at": "2026-11-27T00:59:00Z", "duration": 30 },
+            { "livestream_id": "77", "created_at": "2026-11-27T00:58:00Z", "duration": 999 },
+        ], "nextCursor": { "view": 0, "id": "clip_x" } });
+        let (mine, next, oldest) = parse_clips_page(&raw, 77);
+        assert_eq!(mine.len(), 2);
+        assert_eq!(mine[1].duration, 180.0);
+        assert_eq!(next.as_deref(), Some(r#"{"view":0,"id":"clip_x"}"#));
+        assert_eq!(oldest, mine.last().map(|c| c.created));
+        assert_eq!(parse_clips_page(&json!({ "clips": [], "nextCursor": null }), 77).1, None);
+        let item = json!({ "id": 140162304, "video": { "uuid": "u" }, "start_time": "2026-11-25 09:22:04" });
+        assert_eq!(parse_vod(&item, None).live_id, 140_162_304);
+    }
+
+    #[test]
+    fn pide_los_clips_segun_la_edad_del_vod() {
+        assert_eq!(clip_queries(3600.0), vec![("view", "day", 10), ("date", "all", CLIP_PAGES)]);
+        assert_eq!(clip_queries(3.0 * 86_400.0), vec![("view", "week", 10)]);
+        assert_eq!(clip_queries(90.0 * 86_400.0), vec![("view", "all", 10)]);
+    }
+
+    #[test]
+    fn los_clips_de_la_gente_suman_y_marcan_momentos() {
+        let clip = |created: f64| PeopleClip { created, duration: 30.0 };
+        // Un pico de chat con un clip de la gente encima sube de puntaje
+        let alone = combine(&[chat(1000.0, 4.0)], &[], "fuertes");
+        let helped = combine_with(&[chat(1000.0, 4.0)], &[], &[clip(alone[0].t + 40.0)], "fuertes");
+        assert_eq!(helped[0].people, 1);
+        assert!(helped[0].score > alone[0].score);
+        // Dos clips de la gente del mismo momento, sin pico: igual es un momento
+        let found = combine_with(&[], &[], &[clip(5000.0), clip(5020.0), clip(9000.0)], "fuertes");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].people, 2);
+        assert!((found[0].t - (5010.0 - CLIP_LAG - 15.0)).abs() < 1e-9);
     }
 
     #[test]

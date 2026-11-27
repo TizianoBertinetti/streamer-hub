@@ -69,6 +69,21 @@ async fn kick_vods() {
     assert!(playlist.status().is_success());
 }
 
+/// Los clips que hizo la gente de un vivo: que la página se lea y traiga clips de ese vivo.
+#[tokio::test]
+#[ignore]
+async fn kick_clips_de_la_gente() {
+    let slug = live_kick_channel().await;
+    let vods = hub::clip_vod::find_vods(&slug).await.unwrap();
+    let Some(vod) = vods.first() else { return };
+    let http = reqwest::Client::builder().user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)").build().unwrap();
+    let raw: serde_json::Value = http.get(format!("https://kick.com/api/v2/channels/{slug}/clips?sort=date&time=all")).send().await.unwrap().json().await.unwrap();
+    let (mine, next, oldest) = hub::clip_vod::parse_clips_page(&raw, vod.live_id);
+    println!("{slug}: vivo {} · {} clip(s) de este vivo · siguiente {next:?} · más viejo {oldest:?}", vod.live_id, mine.len());
+    assert!(vod.live_id > 0);
+    assert!(raw["clips"].as_array().is_some_and(|c| c.is_empty()) || oldest.is_some());
+}
+
 #[tokio::test]
 #[ignore]
 async fn twitch_chat() {
