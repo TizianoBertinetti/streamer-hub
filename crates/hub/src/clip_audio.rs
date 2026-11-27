@@ -67,11 +67,20 @@ pub fn loudness(data: Vec<u8>) -> Vec<(f64, f64)> {
 }
 
 /// Lo mismo, leyendo un archivo de la compu (para dibujar la onda del clip en el editor).
+/// Igual que `loudness_file`, pero cada décima de segundo: para encontrar los silencios entre frases.
+pub fn loudness_fine(path: &std::path::Path) -> Vec<(f64, f64)> {
+    loudness_with(path, &FILTER.replace("n=4000", "n=800"))
+}
+
 pub fn loudness_file(path: &std::path::Path) -> Vec<(f64, f64)> {
+    loudness_with(path, FILTER)
+}
+
+fn loudness_with(path: &std::path::Path, filter: &str) -> Vec<(f64, f64)> {
     Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
-        .args(["-vn", "-af", FILTER, "-f", "null", "-"])
+        .args(["-vn", "-af", filter, "-f", "null", "-"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(NO_WINDOW)

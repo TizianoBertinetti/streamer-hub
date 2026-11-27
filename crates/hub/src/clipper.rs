@@ -448,9 +448,16 @@ pub struct ExportJob {
     pub speeds: Vec<crate::clip_timeline::Segment>,
     /// Música de fondo: (archivo, volumen de 0 a 1). Baja sola cuando hay voz.
     pub music: Option<(PathBuf, f64)>,
+    /// Por dónde anda la cara (segundo del clip, centro en partes del ancho): el recorte la sigue.
+    pub follow: Vec<(f64, f64)>,
     pub model: String,
     pub language: String,
     pub upload: Option<UploadPlan>,
+}
+
+/// El camino de la cara guardado en la edición: `[[segundo, centro], …]`.
+pub fn track_of(value: &Value) -> Vec<(f64, f64)> {
+    value.as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?.clamp(0.0, 1.0)))).collect()
 }
 
 /// Tramos a quitar del medio: ordenados, sin pisarse y dentro del clip.
@@ -857,6 +864,7 @@ impl Clipper {
             let (title, description) = crate::youtube_upload::video_text(&clip, settings);
             UploadPlan { title, description, privacy: settings["privacy"].as_str().unwrap_or("private").to_string() }
         });
+        let follow = if edit["follow"] == true && layout == "crop" { track_of(&edit["track"]) } else { Vec::new() };
         Some(ExportJob {
             clip: id.to_string(),
             name,
@@ -881,7 +889,9 @@ impl Clipper {
             texts: json!({
                 "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"],
                 "words": editor["words"], "color": editor["color"], "font": editor["font"], "pop": editor["pop"], "notes": edit["notes"],
+                "chat": if edit["chat_overlay"] == true { clip["chat"].clone() } else { json!([]) }, "chat_place": editor["chat_place"],
             }),
+            follow,
             zooms: crate::clip_timeline::clean_ranges(&edit["zooms"], start, end, 1.0, 3.0),
             speeds: crate::clip_timeline::clean_ranges(&edit["speeds"], start, end, 0.5, 2.0),
             music: edit["music"]["file"].as_str().filter(|f| !f.is_empty()).map(|f| (PathBuf::from(f), edit["music"]["volume"].as_f64().unwrap_or(0.25).clamp(0.0, 1.0))),

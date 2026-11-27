@@ -226,6 +226,13 @@ fn base_filter(job: &ExportJob, w: i64, h: i64) -> String {
             format!("[0:v]split=2[c][g];[c]crop={cw}:{ch}:{cx}:{cy},scale={vw}:{top}:force_original_aspect_ratio=increase,crop={vw}:{top},setsar=1[top];[g]crop={gw}:{gh}:{gx}:{gy},scale={vw}:{},setsar=1[bottom];[top][bottom]vstack=inputs=2,format=yuv420p[v]", vh - top)
         }
         ("blur", _) => format!("[0:v]split=2[b][f];[b]scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},boxblur=10:2,scale={vw}:{vh},setsar=1[bg];[f]scale={vw}:-2,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]", vw / 4, vh / 4, vw / 4, vh / 4),
+        ("crop", _) if !job.follow.is_empty() => {
+            // Todo el alto, y la x sigue a la cara (en el tiempo del video ya cortado)
+            let (_, gy, gw, gh) = fit_crop(None, w, h, aspect);
+            let timeline = clip_timeline::segments(job.start, job.end, &job.cuts, &job.speeds);
+            let x = crate::clip_track::x_expression(&job.follow, &timeline, w, gw);
+            format!("[0:v]crop={gw}:{gh}:'{x}':{gy},scale={vw}:{vh},setsar=1,format=yuv420p[v]")
+        }
         ("crop" | "cam_top", _) => {
             let (gx, gy, gw, gh) = fit_crop(job.crop.or(job.game), w, h, aspect);
             format!("[0:v]crop={gw}:{gh}:{gx}:{gy},scale={vw}:{vh},setsar=1,format=yuv420p[v]")
@@ -370,7 +377,7 @@ fn write_ass(job: &ExportJob, info: Probe, folder: &Path) -> Result<Option<Strin
     if let Some(text) = job.subs_text.as_deref().filter(|_| !groups.is_empty()) {
         groups = clip_subs::apply_text(&groups, text);
     }
-    if groups.is_empty() && job.title.is_empty() && clip_subs::notes(&job.texts).is_empty() {
+    if groups.is_empty() && job.title.is_empty() && clip_subs::notes(&job.texts).is_empty() && clip_subs::chat_of(&job.texts).is_empty() {
         return Ok(None);
     }
     let (width, height) = output_size(&job.layout, info.width, info.height);
@@ -1045,6 +1052,19 @@ mod tests {
         export.name = "mudo".into();
         let dest = encode(&export, &AtomicBool::new(false), &|_, _| {}).expect("exportar sin audio original");
         assert!(probe(&dest).audio);
+        // Recorte que sigue la cara y el chat del momento encima
+        let follow = ExportJob {
+            name: "sigue".into(),
+            layout: "crop".into(),
+            src: src.clone(),
+            music: None,
+            title: String::new(),
+            texts: json!({ "chat": [{ "t": 2.5, "user": "ana", "text": "QUE JUGADA" }, { "t": 4.0, "user": "beto", "text": "jajaja" }], "chat_place": "top" }),
+            follow: vec![(1.0, 0.2), (5.0, 0.8), (9.0, 0.5)],
+            ..export.clone()
+        };
+        let dest = encode(&follow, &AtomicBool::new(false), &|_, _| {}).expect("exportar siguiendo la cara");
+        assert_eq!((probe(&dest).width, probe(&dest).height), (1080, 1920));
         let _ = std::fs::remove_dir_all(folder);
     }
 
