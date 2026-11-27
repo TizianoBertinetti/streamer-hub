@@ -594,7 +594,8 @@ fn backup_panel(form: &SettingsForm) -> BoxedWidget {
     body.push(line(8.0, vec![small_button("Abrir el registro de la app", Kind::Ghost, move || {
         let _ = std::process::Command::new("explorer").arg(&logs).spawn();
     })]));
-    let policy = form.config.backend_dir.join("..").join("POLITICA_DE_DATOS.md");
+    let inside = form.config.backend_dir.join("POLITICA_DE_DATOS.md");
+    let policy = if inside.is_file() { inside } else { form.config.backend_dir.join("..").join("POLITICA_DE_DATOS.md") };
     if policy.is_file() {
         body.push(line(8.0, vec![small_button("Qué datos guarda la app", Kind::Ghost, move || {
             let _ = std::process::Command::new("explorer").arg(policy.canonicalize().unwrap_or_else(|_| policy.clone())).spawn();

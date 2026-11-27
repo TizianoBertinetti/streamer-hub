@@ -1,4 +1,4 @@
-//! Los overlays que vienen dentro del `.exe`. Sin la app en Python al lado, se extraen la primera vez
+//! Lo que viene dentro del `.exe` (overlays, efectos y mod del Chaos Mod, política de datos). Se extrae la primera vez
 //! (y en cada versión nueva) a la carpeta de datos, y el servidor los sirve desde ahí.
 
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ mod tests {
     #[test]
     fn trae_los_overlays_sin_los_datos_del_usuario() {
         let names: Vec<&str> = embedded::FILES.iter().map(|(name, _)| *name).collect();
-        for needed in ["tools.json", "public_shared/overlay.css", "public/index.html", "public_alerts/index.html"] {
+        for needed in ["tools.json", "public_shared/overlay.css", "public/index.html", "public_alerts/index.html", "assets/chaos_effects.json", "assets/chaos_effects_rdr2.json", "assets/mods/rdr2/ChaosMod.asi", "POLITICA_DE_DATOS.md"] {
             assert!(names.contains(&needed), "falta {needed}");
         }
         for name in &names {

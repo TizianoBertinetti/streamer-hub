@@ -5,8 +5,8 @@
 //! como mucho 10 veces por segundo por más rápido que venga el chat.
 //!
 //! Variables de entorno (de prueba; lo normal es cargar los canales en Chat → Panel):
-//! - `HUB_BACKEND`: carpeta `backend` del Streamer Hub en Python (overlays, tools.json, config.json). Si no
-//!   está, la app usa los overlays que trae adentro.
+//! - `HUB_BACKEND`: otra carpeta `backend` (overlays, tools.json, assets), por ejemplo la de la app en Python
+//!   para probar. Si no está, la app usa lo que trae adentro: nunca busca la versión en Python sola.
 //! - `HUB_KICK`, `HUB_TWITCH`, `HUB_YOUTUBE`, `HUB_TIKTOK`: canal de cada plataforma al abrir la app.
 //! - `HUB_DATA_DIR`: carpeta de los ajustes (si no, `%APPDATA%\\Streamer Hub\\rust`).
 //! - `HUB_PORT_OFFSET`: corre los puertos (por ej. 100) para convivir con la app en Python.
@@ -525,21 +525,9 @@ impl Ui {
     }
 }
 
-/// La carpeta `backend` del proyecto en Python: HUB_BACKEND o, si no, buscándola hacia arriba.
+/// Otra carpeta `backend` pedida a propósito con HUB_BACKEND (si no, la app usa la que trae adentro).
 fn find_backend() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("HUB_BACKEND") {
-        return Some(PathBuf::from(dir));
-    }
-    let starts = [std::env::current_dir().ok(), std::env::current_exe().ok()];
-    for start in starts.into_iter().flatten() {
-        for dir in start.ancestors() {
-            let candidate = dir.join("streamer_hub").join("backend");
-            if candidate.join("tools.json").is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+    std::env::var_os("HUB_BACKEND").map(PathBuf::from)
 }
 
 /// Lee la carpeta del proyecto y los ajustes guardados.
