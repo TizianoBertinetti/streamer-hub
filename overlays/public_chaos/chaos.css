@@ -1,0 +1,150 @@
+/* Chaos Mod: barra centrada con las tres opciones lado a lado, como la votación del mod original.
+   Mismo sistema que el resto de los overlays (/shared/overlay.css): papel washi o laca negra,
+   tinta y sello bermellón. */
+
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body.preview { background: var(--lacquer-solid); }
+
+#zone {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    width: 1320px; padding: 28px 0; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+#zone.bottom { bottom: 0; }
+#zone.top    { top: 0; flex-direction: column-reverse; }
+
+/* Colores de gravedad: suave 軽, normal 中, fuerte 重, extremo 極 */
+.sev-suave   { --sev: var(--tokiwa); }
+.sev-normal  { --sev: var(--ai); }
+.sev-fuerte  { --sev: var(--kin); }
+.sev-extremo { --sev: var(--shu); }
+.sev-meta    { --sev: #6A4C7E; }
+
+.panel, .toast {
+    --card: var(--paper); --card-2: var(--paper-2); --card-line: var(--ink);
+    --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
+    background: var(--card); color: var(--text);
+    border: 2px solid var(--card-line);
+    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
+    font-family: var(--f-ui);
+}
+.lacquer .panel, .lacquer .toast {
+    --card: var(--lacquer-solid); --card-2: #26241F; --card-line: var(--lacquer-line);
+    --text: var(--kinari); --text-2: var(--kinari-2); --text-3: #7E776C;
+}
+.panel { display: none; width: 100%; }
+.panel.show { display: block; animation: slip-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.panel.hide { display: block; animation: slip-out 0.45s ease forwards; }
+
+.head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 14px; background: var(--card-2); border-bottom: 1px solid var(--card-line);
+}
+.head .tag-ink { background: var(--shu); color: var(--on-shu); }
+.head .info {
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px;
+    font-size: 13px; color: var(--text-2); white-space: nowrap;
+}
+.head .info b { color: var(--text); font-family: var(--f-display); font-size: 16px; }
+.head .info .rule { background: #6A4C7E; color: var(--on-shu); font-weight: 700; padding: 1px 7px 2px; }
+.head .info .next, .head .info .queue { color: var(--text-3); }
+.head .mode {
+    font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-2);
+}
+.head .clock { font-family: var(--f-display); font-size: 22px; line-height: 1; min-width: 58px; text-align: right; }
+.timebar { height: 6px; background: var(--card-2); border-bottom: 1px solid var(--card-line); }
+.timebar i { display: block; height: 100%; width: 0; background: var(--shu); transition: width 0.25s linear; }
+
+/* Las tres opciones, una al lado de la otra */
+.body { display: grid; grid-template-columns: repeat(3, 1fr); }
+.opt {
+    display: grid; grid-template-columns: 38px 1fr auto; grid-template-rows: auto auto;
+    column-gap: 10px; row-gap: 7px; align-items: center; padding: 11px 14px 12px;
+    min-width: 0;
+}
+.opt + .opt { border-left: 1px solid var(--card-line); }
+.opt .num {
+    grid-row: span 2; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+    background: var(--text); color: var(--card); font-family: var(--f-display); font-size: 22px;
+}
+.opt .name {
+    font-size: 16px; font-weight: 600; line-height: 1.2; min-width: 0; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.opt .sev {
+    font-family: var(--f-jp); font-size: 13px; font-weight: 700; color: var(--on-shu);
+    background: var(--sev); padding: 1px 5px 2px; justify-self: end;
+}
+.opt .bar {
+    grid-column: 2; height: 9px; background: var(--card-2); border: 1px solid var(--card-line); position: relative;
+}
+.opt .bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--sev); transition: width 0.3s ease; }
+.opt .pct {
+    grid-column: 3; font-family: var(--f-term); font-size: 12px; color: var(--text-2);
+    text-align: right; min-width: 62px;
+}
+.hidden-votes .opt .pct { font-family: var(--f-display); font-size: 16px; color: var(--text-3); }
+.opt.lost { opacity: 0.4; }
+.opt.win .num { background: var(--shu); color: var(--on-shu); }
+.opt.win .name { color: var(--shu); }
+.lacquer .opt.win .name { color: #E2735F; }
+.hidden-votes .opt .bar i { width: 0 !important; }
+
+.big {
+    grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 14px;
+    padding: 10px 0; font-family: var(--f-display); font-size: 26px;
+}
+.big .seal { width: 44px; height: 44px; font-size: 25px; }
+.big small { display: block; font-family: var(--f-ui); font-size: 12px; color: var(--text-2); }
+
+/* Efectos lanzados, encima de la barra (o abajo si la barra va arriba) */
+.toasts { display: flex; flex-direction: column-reverse; align-items: center; gap: 8px; }
+#zone.top .toasts { flex-direction: column; }
+.toast {
+    display: flex; align-items: center; gap: 10px; width: 520px; padding: 7px 12px 7px 7px;
+    animation: slip-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.toast.out { animation: slip-out 0.45s ease forwards; }
+.toast .seal { width: 36px; height: 36px; font-size: 20px; background: var(--sev); animation: stamp 0.45s ease-out; }
+.toast .seal::after { inset: 3px; border-width: 1px; }
+.toast .txt { min-width: 0; flex: 1; }
+.toast .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast .sub { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast .secs { font-family: var(--f-display); font-size: 18px; color: var(--text-2); }
+
+#hint {
+    display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
+    flex-direction: column; gap: 8px; color: var(--kinari-2); font-family: var(--f-display); font-size: 22px;
+}
+#hint .jp-caption { color: #7E776C; letter-spacing: 6px; }
+body.preview.idle #hint { display: flex; }
+
+/* Mínimo: sin ficha ni marcos. Texto claro con sombra (se lee sobre cualquier juego), el número de
+   cada opción, su barra y el tiempo; los efectos, una línea con el color de su gravedad. */
+.minimal .panel, .minimal .toast {
+    --card: transparent; --card-2: rgba(255, 255, 255, 0.18); --card-line: transparent;
+    --text: var(--kinari); --text-2: var(--kinari-2); --text-3: var(--kinari-2);
+    background: transparent; border: 0; box-shadow: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.6);
+}
+.minimal .head { background: transparent; border: 0; justify-content: center; padding: 0 0 4px; }
+.minimal .head .tag-ink, .minimal .head .mode, .minimal .head .info .next,
+.minimal .head .info .queue { display: none; }
+.minimal .head .info { flex: 0 1 auto; color: var(--kinari); }
+.minimal .head .clock { min-width: 0; }
+.minimal .timebar { height: 3px; border: 0; background: var(--card-2); }
+.minimal .body { gap: 18px; padding-top: 8px; }
+.minimal .opt { padding: 4px 0; grid-template-columns: 30px 1fr auto; }
+.minimal .opt + .opt { border-left: 0; }
+.minimal .opt .num {
+    width: 30px; height: 30px; font-size: 20px; background: transparent; color: var(--kinari);
+    border: 2px solid var(--sev);
+}
+.minimal .opt .sev { display: none; }
+.minimal .opt .bar { height: 4px; border: 0; background: var(--card-2); }
+.minimal .opt.win .num { background: var(--sev); border-color: var(--sev); }
+.minimal .opt.win .name { color: var(--kinari); }
+.minimal .toast { width: auto; max-width: 620px; padding: 2px 0; gap: 8px; }
+.minimal .toast .seal { width: 12px; height: 12px; font-size: 0; animation: none; }
+.minimal .toast .seal::after { display: none; }
+.minimal .toast .sub { display: none; }

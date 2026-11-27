@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chaos Mod de Uplifto</title>
+    <link rel="stylesheet" href="/shared/overlay.css">
+    <link rel="stylesheet" href="chaos.css">
+</head>
+<body>
+    <div id="hint">Chaos Mod: detenido</div>
+    <div id="zone" class="bottom">
+        <div class="toasts" id="toasts"></div>
+        <div class="panel" id="panel">
+            <div class="head">
+                <span class="tag-ink">Chaos</span>
+                
+                <div class="info" id="info"></div>
+                <span class="mode" id="mode"></span>
+                <span class="clock" id="clock">00:00</span>
+            </div>
+            <div class="timebar"><i id="timebar"></i></div>
+            <div class="body" id="body"></div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="chaos.js"></script>
+</body>
+</html>

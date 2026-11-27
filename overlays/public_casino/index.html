@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Casino de Uplifto</title>
+    <link rel="stylesheet" href="/shared/overlay.css">
+    <link rel="stylesheet" href="casino.css">
+</head>
+<body>
+    <div id="hint">Casino: esperando jugadas…</div>
+    <div id="zone" class="bottom-right">
+        <div class="table" id="table">
+            <div class="head">
+                <span class="tag-ink" id="game-name"></span>
+                <span class="jp-caption" id="game-jp"></span>
+                <span class="player" id="player"></span>
+            </div>
+            <div class="body" id="body"></div>
+            <div class="foot" id="foot"></div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="casino.js"></script>
+</body>
+</html>

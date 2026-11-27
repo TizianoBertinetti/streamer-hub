@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Extensible de Uplifto</title>
+    <link rel="stylesheet" href="/shared/overlay.css">
+    <style>
+        html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+        body.preview { background: var(--lacquer-solid); }
+        /* En la vista previa de la app la ficha va centrada y achicada para que entre entera */
+        body.preview #zone { inset: 0; padding: 12px 12px 56px; transform: none;
+                             display: flex; align-items: center; justify-content: center; }
+
+        #zone { position: fixed; padding: 36px; pointer-events: none; }
+        #zone.top-left     { top: 0; left: 0; }
+        #zone.top-right    { top: 0; right: 0; }
+        #zone.bottom-left  { bottom: 0; left: 0; }
+        #zone.bottom-right { bottom: 0; right: 0; }
+        #zone.top          { top: 0; left: 50%; transform: translateX(-50%); }
+        #zone.bottom       { bottom: 0; left: 50%; transform: translateX(-50%); }
+
+        /* Ficha: rótulo, contador grande y el último tiempo sumado */
+        .sa {
+            --card: var(--paper); --card-2: var(--paper-2); --card-line: var(--ink);
+            --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
+            display: none; position: relative; min-width: 300px;
+            background: var(--card); color: var(--text);
+            border: 2px solid var(--card-line); border-top: 6px solid var(--shu);
+            box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
+            padding: 10px 18px 12px;
+        }
+        .sa.lacquer {
+            --card: var(--lacquer-solid); --card-2: #26241F; --card-line: var(--lacquer-line);
+            --text: var(--kinari); --text-2: var(--kinari-2); --text-3: #7E776C;
+        }
+        .sa.lacquer .tag-ink { background: var(--kinari); color: var(--lacquer-solid); }
+        .sa.show { display: block; animation: slip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+        .sa .label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .sa .state { font-family: var(--f-ui); font-size: 12px; font-weight: 700; color: var(--shu); letter-spacing: 1px;
+                     text-transform: uppercase; }
+        .sa .time {
+            margin-top: 4px; font-family: var(--f-display); font-size: 64px; line-height: 1;
+            font-variant-numeric: tabular-nums; letter-spacing: 1px; white-space: nowrap;
+        }
+        .sa.paused .time, .sa.ended .time { color: var(--text-3); }
+
+        /* «+30 s · @usuario (follow)»: aparece debajo con cada evento y se va solo. Va fuera de la ficha:
+           la animación de entrada le deja un clip-path que recortaría lo que sobresale */
+        .box { position: relative; }
+        .added {
+            position: absolute; left: 0; right: 0; top: 100%;
+            display: none; align-items: baseline; gap: 10px;
+            background: var(--shu); color: var(--on-shu); padding: 6px 12px 7px;
+            font-family: var(--f-ui); font-size: 15px; white-space: nowrap; overflow: hidden;
+        }
+        .added b { font-family: var(--f-display); font-size: 22px; font-weight: 400; }
+        .added span { overflow: hidden; text-overflow: ellipsis; }
+        .added.show { display: flex; animation: slip-in 0.35s ease forwards, fade-out 0.6s ease 4.4s forwards; }
+        .added.minus { background: var(--ink-2); }
+
+        /* Mínimo: solo el tiempo, sin ficha. Texto claro con sombra para leerse sobre cualquier fondo */
+        .sa.minimal {
+            --text: var(--kinari); --text-3: var(--kinari-2);
+            min-width: 0; background: transparent; border: 0; box-shadow: none; padding: 8px 10px;
+            text-shadow: 0 2px 3px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
+        }
+        .sa.minimal .label { justify-content: flex-start; }
+        .sa.minimal .tag-ink { display: none; }
+        .sa.minimal .state { color: var(--kinari-2); }
+        .sa.minimal .time { margin-top: 0; }
+        .minimal-box .added {
+            background: transparent; color: var(--kinari); padding: 2px 0 0;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+        }
+        .minimal-box .added b { color: #E2735F; }
+        .minimal-box .added.minus b { color: var(--kinari-2); }
+
+        #hint {
+            display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
+            color: var(--kinari-2); font-family: var(--f-display); font-size: 22px;
+        }
+        body.preview.idle #hint { display: flex; }
+    </style>
+</head>
+<body class="idle">
+    <div id="hint">Extensible: sin empezar</div>
+    <div id="zone" class="top-right">
+        <div class="box">
+            <div class="sa" id="sa">
+                <div class="label"><span class="tag-ink" id="title">Extensible</span><span class="state" id="state"></span></div>
+                <div class="time" id="time">00:00</div>
+            </div>
+            <div class="added" id="added"><b id="added-amount"></b><span id="added-text"></span></div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="subathon.js"></script>
+</body>
+</html>

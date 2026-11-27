@@ -41,7 +41,7 @@ La interfaz usa [CreamUI](https://github.com/sammwyy/creamui) (fijado al commit 
 
 Todo esto pasa los tests, pero falta probarlo en uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de Kick, YouTube, Streamlabs y StreamElements, y el micrófono.
 
-Los overlays (`streamer_hub/backend/public_*`) se sirven **sin cambios**: el MultiChat original
+Los overlays (`overlays/public_*`, copiados tal cual de la versión en Python) se sirven **sin cambios**: el MultiChat original
 muestra el chat que manda este servidor.
 
 ## Errores del original que se corrigieron al portar
@@ -115,11 +115,10 @@ portugués hay diferencias de pronunciación, porque esta versión de `espeak-ng
 
 ## Compartir el exe
 
-`streamer_hub.exe` anda solo: trae adentro `tools.json` y los overlays (`backend/public_*`, unos 1,8 MB)
+`streamer_hub.exe` anda solo: trae adentro `overlays/tools.json` y los overlays (`overlays/public_*`, unos 0,8 MB)
 y la primera vez los extrae a `%APPDATA%\Streamer Hub\rust\backend`. No lleva los personajes, sus audios
 ni las imágenes propias de las alertas (son datos de cada usuario), ni el motor de Live2D, que se baja
-desde Personajes IA. Para compilarlo hace falta la carpeta `streamer_hub/backend` al lado (o
-`HUB_EMBED_BACKEND`).
+desde Personajes IA. Se compila solo con este repo; `HUB_EMBED_BACKEND` usa otra carpeta de overlays.
 
 Lo que el exe no trae: el motor de las voces neuronales, `edge-tts` y `faster-whisper` (ver abajo) y el
 mod de RDR2 del Chaos Mod.

@@ -1,0 +1,124 @@
+/* Casino del chat: una mesa chica para una esquina. Mismo sistema que el resto de los
+   overlays (/shared/overlay.css): papel washi o laca negra, tinta y sello bermellón. */
+
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body.preview { background: var(--lacquer-solid); }
+
+#zone { position: fixed; padding: 28px; pointer-events: none; }
+#zone.top-left     { top: 0; left: 0; }
+#zone.top-right    { top: 0; right: 0; }
+#zone.bottom-left  { bottom: 0; left: 0; }
+#zone.bottom-right { bottom: 0; right: 0; }
+
+.table {
+    --card: var(--paper); --card-2: var(--paper-2); --card-line: var(--ink);
+    --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
+    --felt: #2E4A3A;
+    display: none; width: 360px;
+    background: var(--card); color: var(--text);
+    border: 2px solid var(--card-line);
+    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
+    font-family: var(--f-ui);
+}
+.table.lacquer {
+    --card: var(--lacquer-solid); --card-2: #26241F; --card-line: var(--lacquer-line);
+    --text: var(--kinari); --text-2: var(--kinari-2); --text-3: #7E776C;
+}
+.table.show { display: block; animation: slip-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.table.hide { display: block; animation: slip-out 0.45s ease forwards; }
+
+.head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; background: var(--card-2); border-bottom: 3px double var(--card-line);
+}
+.head .tag-ink { background: var(--shu); color: var(--on-shu); }
+.head .player {
+    margin-left: auto; max-width: 150px; font-size: 13px; font-weight: 600; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.body { padding: 12px; }
+.foot {
+    display: flex; align-items: center; gap: 8px; min-height: 30px;
+    padding: 6px 12px 8px; border-top: 1px solid var(--card-line);
+    font-size: 13px; color: var(--text-2);
+}
+.foot .big { font-family: var(--f-display); font-size: 20px; color: var(--text); }
+.foot .queue { margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.foot .seal { width: 34px; height: 34px; font-size: 19px; animation: stamp 0.45s ease-out forwards; }
+.foot .seal::after { inset: 3px; border-width: 1px; }
+.foot .mono { font-family: var(--f-term); font-size: 12px; }
+
+/* ---------- Tragamonedas ---------- */
+.reels { display: flex; gap: 8px; justify-content: center; }
+.reel {
+    position: relative; width: 92px; height: 84px; overflow: hidden;
+    background: var(--card-2); border: 2px solid var(--card-line);
+}
+.strip { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+.sym {
+    height: 84px; display: flex; align-items: center; justify-content: center;
+    font-family: var(--f-jp); font-size: 46px; font-weight: 700; color: var(--text);
+}
+.sym.seven { color: var(--shu); }
+.sym img { max-width: 64px; max-height: 64px; }
+.reel.hit { border-color: var(--shu); box-shadow: inset 0 0 0 2px var(--shu); }
+
+/* ---------- Ruleta ---------- */
+.bets { list-style: none; display: flex; flex-direction: column; gap: 3px; min-height: 40px; }
+.bets li { display: flex; gap: 8px; font-size: 13px; }
+.bets li b { font-weight: 600; color: var(--text); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bets li span { color: var(--text-2); }
+.timebar { height: 4px; margin-top: 10px; background: var(--card-2); border: 1px solid var(--card-line); }
+.timebar i { display: block; height: 100%; background: var(--shu); transition: width 0.25s linear; }
+
+.wheel {
+    position: relative; height: 58px; overflow: hidden;
+    border: 2px solid var(--card-line); background: var(--card-2);
+}
+.wheel .track { position: absolute; top: 5px; left: 0; display: flex; gap: 4px; will-change: transform; }
+.num {
+    width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    font-family: var(--f-display); font-size: 20px; color: #FFF9F2;
+}
+.num.red { background: var(--shu); }
+.num.black { background: #23211D; outline: 1px solid #4A463F; outline-offset: -1px; }
+.num.green { background: var(--tokiwa); }
+.wheel .marker {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 0;
+    border-left: 2px solid var(--text); transform: translateX(-1px); z-index: 2;
+}
+.wheel .marker::before {
+    content: ""; position: absolute; top: 0; left: -7px;
+    border: 6px solid transparent; border-top-color: var(--text);
+}
+.winners { margin-top: 10px; font-size: 13px; color: var(--text-2); min-height: 18px; }
+.winners b { color: var(--text); font-weight: 600; }
+
+/* ---------- Blackjack ---------- */
+.hand { display: flex; align-items: center; gap: 10px; }
+.hand + .hand { margin-top: 10px; }
+.hand .who { width: 92px; font-size: 12px; color: var(--text-2); }
+.hand .who b { display: block; font-family: var(--f-display); font-size: 20px; color: var(--text); font-weight: 400; }
+.cards { display: flex; gap: 5px; flex-wrap: nowrap; }
+.pcard {
+    position: relative; width: 38px; height: 54px; flex-shrink: 0;
+    background: #FBF8F1; color: #23211D; border: 1.5px solid #23211D;
+    font-family: var(--f-display); font-size: 15px; line-height: 1;
+}
+.pcard.red { color: var(--shu); }
+.pcard .r { position: absolute; top: 3px; left: 4px; }
+.pcard .s { position: absolute; bottom: 4px; right: 4px; font-family: "Segoe UI Symbol", var(--f-ui); font-size: 18px; }
+.pcard.back { background: var(--shu); border-color: var(--shu-deep); }
+.pcard.back::after { content: ""; position: absolute; inset: 4px; border: 1.5px solid var(--on-shu); opacity: 0.85; }
+.pcard.new { animation: deal 0.35s ease-out; }
+@keyframes deal {
+    from { opacity: 0; transform: translate(-14px, -10px) rotate(-6deg); }
+    to   { opacity: 1; transform: none; }
+}
+
+#hint {
+    display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
+    flex-direction: column; gap: 8px; color: var(--kinari-2); font-family: var(--f-display); font-size: 22px;
+}
+#hint .jp-caption { color: #7E776C; letter-spacing: 6px; }
+body.preview.idle #hint { display: flex; }
