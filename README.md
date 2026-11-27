@@ -41,7 +41,7 @@ La interfaz usa [CreamUI](https://github.com/sammwyy/creamui) (fijado al commit 
 
 Todo esto pasa los tests, pero falta probarlo en uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de Kick, YouTube, Streamlabs y StreamElements, y el micrófono.
 
-Los overlays (`overlays/public_*`, copiados tal cual de la versión en Python) se sirven **sin cambios**: el MultiChat original
+Los overlays (`backend/public_*`, copiados tal cual de la versión en Python) se sirven **sin cambios**: el MultiChat original
 muestra el chat que manda este servidor.
 
 ## Errores del original que se corrigieron al portar
@@ -115,20 +115,25 @@ portugués hay diferencias de pronunciación, porque esta versión de `espeak-ng
 
 ## Compartir el exe
 
-`streamer_hub.exe` anda solo: trae adentro `overlays/tools.json` y los overlays (`overlays/public_*`, unos 0,8 MB)
-y la primera vez los extrae a `%APPDATA%\Streamer Hub\rust\backend`. No lleva los personajes, sus audios
-ni las imágenes propias de las alertas (son datos de cada usuario), ni el motor de Live2D, que se baja
-desde Personajes IA. Se compila solo con este repo; `HUB_EMBED_BACKEND` usa otra carpeta de overlays.
+`streamer_hub.exe` anda solo y no usa la versión en Python. Trae adentro lo que está en `backend/` de este
+repo (unos 1,7 MB): `tools.json`, los overlays (`public_*`), los efectos y el mod de RDR2 del Chaos Mod
+(`assets/`) y la política de datos. La primera vez (y con cada versión nueva) lo extrae a
+`%APPDATA%\Streamer Hub\rust\backend`. No lleva los personajes, sus audios ni las imágenes propias de las
+alertas (son datos de cada usuario), ni el motor de Live2D, que se baja desde Personajes IA. Se compila
+solo con este repo; `HUB_EMBED_BACKEND` usa otra carpeta.
 
-Lo que el exe no trae: el motor de las voces neuronales, `edge-tts` y `faster-whisper` (ver abajo) y el
-mod de RDR2 del Chaos Mod.
+El mod de RDR2 (`backend/assets/mods/rdr2/`) es un fork de [ChaosModRDR](https://github.com/clixff/ChaosModRDR)
+y conserva su licencia GPL-3.0.
+
+Lo que el exe no trae: el motor de las voces neuronales, `edge-tts` y `faster-whisper` (ver abajo).
 
 ## Probar
 
-Al lado de la app en Python, lee `tools.json`, `config.json` y los overlays de ella (sin escribirlos):
+Con `HUB_BACKEND` usa otra carpeta `backend` (por ejemplo, la de la app en Python, sin escribirla). Sin
+esa variable usa lo que trae adentro:
 
 ```powershell
-$env:HUB_BACKEND = "..\streamer_hub\backend"   # opcional: si no, la busca hacia arriba
+$env:HUB_BACKEND = "..\streamer_hub\backend"   # opcional: si no, la que trae adentro
 $env:HUB_KICK = "westcol"                      # opcional: si no, kickUsername de config.json
 $env:HUB_TWITCH = "summit1g"                   # opcional: si no, twitchUsername de config.json
 $env:HUB_YOUTUBE = "@LofiGirl"                 # opcional: si no, youtubeId de config.json

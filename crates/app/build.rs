@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 /// Lo que no viaja con el programa: datos del usuario y el motor de Live2D, que no se puede redistribuir.
 const SKIPPED_DIRS: [&str; 3] = ["chars", "speech", "custom"];
 const SKIPPED_FILES: [&str; 1] = ["live2dcubismcore.min.js"];
+const POLICY: &str = "POLITICA_DE_DATOS.md";
 
 fn walk(dir: &Path, base: &Path, files: &mut Vec<(String, PathBuf)>) {
     println!("cargo:rerun-if-changed={}", dir.display());
@@ -42,20 +43,26 @@ fn stamp(files: &[(String, PathBuf)]) -> u64 {
 fn embed_overlays() {
     println!("cargo:rerun-if-env-changed=HUB_EMBED_BACKEND");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    // Los overlays viven en `overlays/` del repo; HUB_EMBED_BACKEND usa otra carpeta (por ejemplo, para probar)
-    let backend = std::env::var("HUB_EMBED_BACKEND").map(PathBuf::from).unwrap_or_else(|_| manifest.join("../../overlays"));
+    // Todo vive en `backend/` del repo; HUB_EMBED_BACKEND usa otra carpeta (por ejemplo, para probar)
+    let backend = std::env::var("HUB_EMBED_BACKEND").map(PathBuf::from).unwrap_or_else(|_| manifest.join("../../backend"));
     let mut files = Vec::new();
     let tools = backend.join("tools.json");
     println!("cargo:rerun-if-changed={}", tools.display());
     if tools.is_file() {
         files.push(("tools.json".to_string(), tools));
-        let mut folders: Vec<_> = std::fs::read_dir(&backend).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("public"))).collect();
+        // Los overlays (`public*`), los efectos y el mod del Chaos Mod (`assets`) y la política de datos
+        let policy = backend.join(POLICY);
+        println!("cargo:rerun-if-changed={}", policy.display());
+        if policy.is_file() {
+            files.push((POLICY.to_string(), policy));
+        }
+        let mut folders: Vec<_> = std::fs::read_dir(&backend).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("public") || n == "assets")).collect();
         folders.sort();
         for folder in folders {
             walk(&folder, &backend, &mut files);
         }
     } else {
-        println!("cargo:warning=No encontré {}: el exe sale sin overlays", backend.display());
+        println!("cargo:warning=No encontré {}: el exe sale sin overlays", tools.display());
     }
     let mut code = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
     for (name, path) in &files {

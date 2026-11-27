@@ -1,0 +1,1952 @@
+[
+    {
+        "id": "spawn_soldier",
+        "name": "Soldado de compañero",
+        "name_en": "Spawn Soldier Companion",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_lenny",
+        "name": "Lenny de compañero",
+        "name_en": "Spawn Companion Lenny",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_jon",
+        "name": "Jon el borracho",
+        "name_en": "Spawn Drunkard Jon",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_chicken",
+        "name": "Gallina de compañera",
+        "name_en": "Spawn Chicken Companion",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "launch_player_up",
+        "name": "Volás por el aire",
+        "name_en": "Launch Player Up",
+        "category": "Física",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_hotchkiss_cannon",
+        "name": "Cañón Hotchkiss",
+        "name_en": "Spawn Hotchkiss cannon",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "kidnapping",
+        "name": "Los granjeros de cerdos te secuestran",
+        "name_en": "Pig Farmers Kidnap Player",
+        "category": "Jugador",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_horse",
+        "name": "Aparece un caballo",
+        "name_en": "Spawn Horse",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "teleport_everyithing",
+        "name": "Todo se teletransporta hacia vos",
+        "name_en": "Teleport Everything To Player",
+        "category": "Física",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_wagon",
+        "name": "Aparece una diligencia",
+        "name_en": "Spawn Coach",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_mule",
+        "name": "Aparece una mula",
+        "name_en": "Spawn Mule",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_donkey",
+        "name": "Aparece un burro",
+        "name_en": "Spawn Donkey",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_serial_killer",
+        "name": "Asesino serial",
+        "name_en": "Spawn Serial Killer",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "to_the_stars",
+        "name": "Hasta las estrellas",
+        "name_en": "To The Stars",
+        "category": "Física",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "snowstorm",
+        "name": "Tormenta de nieve",
+        "name_en": "Snowstorm",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "thunderstorm",
+        "name": "Tormenta eléctrica",
+        "name_en": "Thunderstorm",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "give_player_money",
+        "name": "Recibís 300 $",
+        "name_en": "Give 300$ to Player",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "bankruptcy",
+        "name": "Bancarrota",
+        "name_en": "Bankruptcy",
+        "category": "Jugador",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_vampire",
+        "name": "Vampiro",
+        "name_en": "Spawn Vampire",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "give_rifle",
+        "name": "Recibís un rifle",
+        "name_en": "Give a Rifle to Player",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "give_revolver",
+        "name": "Recibís un revólver",
+        "name_en": "Give a Revolver To Player",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "remove_all_weapons",
+        "name": "Perdés todas las armas",
+        "name_en": "Remove All Player Weapons",
+        "category": "Armas",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "no_ammo",
+        "name": "Sin munición",
+        "name_en": "No ammo",
+        "category": "Armas",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "drop_weapon",
+        "name": "Soltás el arma",
+        "name_en": "Drop current weapon",
+        "category": "Armas",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "heal_player",
+        "name": "Te curás",
+        "name_en": "Heal Player",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "almost_dead",
+        "name": "Casi muerto",
+        "name_en": "Almost Dead",
+        "category": "Jugador",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "restore_stamina",
+        "name": "Recuperás la resistencia",
+        "name_en": "Restore Player Stamina",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "flip_vehs",
+        "name": "Se dan vuelta todos los vehículos",
+        "name_en": "Flip All Vehicles",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "giant_peds",
+        "name": "Todos son gigantes",
+        "name_en": "All Peds Are Giants",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "peds_wanna_kill_player",
+        "name": "Todos te quieren matar",
+        "name_en": "Peds Wanna Kill Player",
+        "category": "NPCs",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_mini_donkey",
+        "name": "Burro miniatura",
+        "name_en": "Spawn Mini Donkey",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_giant_donkey",
+        "name": "Burro gigante",
+        "name_en": "Spawn Giant Donkey",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "ragdoll",
+        "name": "Te caés al piso",
+        "name_en": "Ragdoll",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "ragdoll_everyone",
+        "name": "Todos se caen al piso",
+        "name_en": "Ragdoll Everyone",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_giant_cop",
+        "name": "Policía gigante",
+        "name_en": "Spawn Giant Cop",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "launch_peds_up",
+        "name": "Los de alrededor vuelan por el aire",
+        "name_en": "Launch Nearby Peds Up",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "inverted_gravity",
+        "name": "Gravedad invertida",
+        "name_en": "Inverted Gravity",
+        "category": "Física",
+        "severity": "extremo",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "doomsday",
+        "name": "El fin del mundo",
+        "name_en": "Doomsday",
+        "category": "Física",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "give_random_weapon",
+        "name": "Arma al azar",
+        "name_en": "Give Random Weapon",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_drunk",
+        "name": "Borracho",
+        "name_en": "Player is Drunk",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_dwarf",
+        "name": "Enano furioso",
+        "name_en": "Spawn Angry Dwarf",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_skeleton",
+        "name": "Esqueleto furioso",
+        "name_en": "Spawn Angry Skeleton",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_bertram",
+        "name": "Bertram de compañero",
+        "name_en": "Spawn Companion Bertram",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "play_intro",
+        "name": "La intro del juego",
+        "name_en": "Play Game Intro",
+        "category": "Cámara y pantalla",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "set_random_weather",
+        "name": "Clima al azar",
+        "name_en": "Set Random Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_sunny_weather",
+        "name": "Día soleado",
+        "name_en": "Set Sunny Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_rainy_weather",
+        "name": "Lluvia",
+        "name_en": "Set Rainy Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "rapid_weather",
+        "name": "El clima cambia sin parar",
+        "name_en": "Rapid Weather Changing",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "set_time_morning",
+        "name": "Se hace de mañana",
+        "name_en": "Set Time to Morning",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_time_night",
+        "name": "Se hace de noche",
+        "name_en": "Set Time to Night",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_random_time",
+        "name": "Hora al azar",
+        "name_en": "Set Random Time of Day",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "clear_pursuit",
+        "name": "Se termina la persecución",
+        "name_en": "Stop Pursuit",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "increase_bounty",
+        "name": "Sube la recompensa por tu cabeza",
+        "name_en": "Increase Bounty for Player",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_frozen_couple",
+        "name": "Pareja congelada",
+        "name_en": "Spawn Frozen Couple",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "darthquake",
+        "name": "Terremoto",
+        "name_en": "Earthquake",
+        "category": "Física",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "remove_current_vehicle",
+        "name": "Desaparece tu vehículo",
+        "name_en": "Remove Current Vehicle",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "minecart_rain",
+        "name": "Lluvia de vagonetas",
+        "name_en": "Minecart Rain",
+        "category": "Física",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "give_lasso",
+        "name": "Recibís un lazo",
+        "name_en": "Give Lasso to Player",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "full_acceleration",
+        "name": "Aceleración a fondo",
+        "name_en": "Full Acceleration",
+        "category": "Caballos y carretas",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "invincible_everyone",
+        "name": "Todos son invencibles",
+        "name_en": "Everyone is Invincible",
+        "category": "NPCs",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "everyone_exits_vehs",
+        "name": "Todos se bajan de sus vehículos",
+        "name_en": "Everyone Exits Their Vehicles",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_to_random_veh",
+        "name": "Te subís a un vehículo al azar",
+        "name_en": "Set Player Into Random Vehicle",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "fov_120",
+        "name": "Campo de visión de 120",
+        "name_en": "FOV 120",
+        "category": "Cámara y pantalla",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_robot",
+        "name": "Robot de compañero",
+        "name_en": "Spawn Robot Companion",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_balloon",
+        "name": "Globo aerostático",
+        "name_en": "Spawn Hot Air Balloon",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "lasso_guy",
+        "name": "El tipo del lazo",
+        "name_en": "Spawn Lasso Guy",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "ignite_wagon",
+        "name": "Se prende fuego tu carreta",
+        "name_en": "Ignite Player's Wagon",
+        "category": "Caballos y carretas",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "ignite_nearby_wagons",
+        "name": "Se prenden fuego las carretas cercanas",
+        "name_en": "Ignite Nearby Wagons",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "ignite_player",
+        "name": "Te prendés fuego",
+        "name_en": "Ignite Player",
+        "category": "Jugador",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "ignite_nearby_peds",
+        "name": "Los de alrededor se prenden fuego",
+        "name_en": "Ignite Nearby Peds",
+        "category": "NPCs",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "lightning_once",
+        "name": "Cae un rayo cerca",
+        "name_en": "Lightning In a Few Meters",
+        "category": "Clima y tiempo",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "kickflip",
+        "name": "Kickflip",
+        "name_en": "Kickflip",
+        "category": "Física",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_canoe",
+        "name": "Aparece una canoa",
+        "name_en": "Spawn Canoe",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "horses_rain",
+        "name": "Lluvia de caballos",
+        "name_en": "Horses Rain",
+        "category": "Física",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "lightning_enemy",
+        "name": "Un rayo mata a un enemigo",
+        "name_en": "Kill Enemy with Lightning",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "lightning_weapons",
+        "name": "Armas de rayos",
+        "name_en": "Lightning Weapons",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "skyrim_intro",
+        "name": "Por fin despertaste",
+        "name_en": "You're Finally Awake",
+        "category": "Cámara y pantalla",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "cow_skin",
+        "name": "Sos una vaca",
+        "name_en": "Player Is a Cow",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "dwarf_skin",
+        "name": "Sos un enano",
+        "name_en": "Player Is a Dwarf",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "pig_skin",
+        "name": "Sos un cerdo",
+        "name_en": "Player Is a Pig",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "rat_skin",
+        "name": "Sos una rata",
+        "name_en": "Player Is a Rat",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "turtle_skin",
+        "name": "Sos una tortuga",
+        "name_en": "Player Is a Turtle",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "parrot_companion",
+        "name": "Loro de compañero",
+        "name_en": "Spawn Parrot Companion",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "honor_good",
+        "name": "Honor alto",
+        "name_en": "Set Good Honor",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "honor_bad",
+        "name": "Honor bajo",
+        "name_en": "Set Bad Honor",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "honor_reset",
+        "name": "Se reinicia tu honor",
+        "name_en": "Reset Player's Honor",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_shire_horse",
+        "name": "Caballo Shire",
+        "name_en": "Spawn Shire Horse",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "alt_tab",
+        "name": "Alt + Tab",
+        "name_en": "Alt + Tab",
+        "category": "Varios",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "player_sleep",
+        "name": "Necesito dormir",
+        "name_en": "I Need Some Sleep",
+        "category": "Jugador",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "player_minion",
+        "name": "Sos un minion",
+        "name_en": "Player Is Minion",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "tp_to_waypoint",
+        "name": "Teletransporte al marcador",
+        "name_en": "Teleport To Waypoint",
+        "category": "Teletransportes",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "remove_weapons_everyone",
+        "name": "Nadie tiene armas",
+        "name_en": "Remove Weapons From Everyone",
+        "category": "Armas",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "undead_nightmare",
+        "name": "Undead Nightmare",
+        "name_en": "Undead Nightmare",
+        "category": "NPCs",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "blood_trails",
+        "name": "Rastros de sangre",
+        "name_en": "Blood Trails",
+        "category": "Cámara y pantalla",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "detach_wheels",
+        "name": "Se salen las ruedas de tu carreta",
+        "name_en": "Detach Wheels From Player's Veh",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "explosive_weapons",
+        "name": "Armas explosivas",
+        "name_en": "Explosive Weapons",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "set_foggy_weather",
+        "name": "Niebla",
+        "name_en": "Set Foggy Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "ghost_town",
+        "name": "Pueblo fantasma",
+        "name_en": "Ghost Town",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_dog_companion",
+        "name": "Perro de compañero",
+        "name_en": "Spawn Dog Companion",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_cat_companion",
+        "name": "Gato de compañero",
+        "name_en": "Spawn Cat Companion",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_peds_into_player_veh",
+        "name": "La gente aparece en tu vehículo",
+        "name_en": "Teleport Peds Into Player's Veh",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "random_walk_style",
+        "name": "Forma de caminar al azar",
+        "name_en": "Set Random Walk Style",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "teleport_weapons",
+        "name": "Armas de teletransporte",
+        "name_en": "Teleportation Weapons",
+        "category": "Armas",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "give_sniper_rifle",
+        "name": "Recibís un rifle de francotirador",
+        "name_en": "Give a Sniper Rifle To Player",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "give_dynamite",
+        "name": "Recibís dinamita",
+        "name_en": "Give a Dynamite To Player",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "give_knives",
+        "name": "Recibís cuchillos arrojadizos",
+        "name_en": "Give Throwing Knives To Player",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_bear_companion",
+        "name": "Oso de compañero",
+        "name_en": "Spawn Bear Companion",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "tp_few_meters",
+        "name": "Teletransporte de unos metros",
+        "name_en": "Teleport Player a Few Meters",
+        "category": "Teletransportes",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "blacking_out",
+        "name": "Desmayo",
+        "name_en": "Blacking Out",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "random_clothes",
+        "name": "Ropa al azar",
+        "name_en": "Set Random Clothes",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_angry_corpse",
+        "name": "Cadáver furioso",
+        "name_en": "Spawn Angry Corpse",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "fast_players_wagon",
+        "name": "Nitro en tu carreta",
+        "name_en": "Set Nitro On Player's Wagon",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_angry_caveman",
+        "name": "Cavernícola furioso",
+        "name_en": "Spawn Angry Caveman",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_angry_twin",
+        "name": "Tu gemelo furioso",
+        "name_en": "Spawn Angry Twin",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "most_wanted",
+        "name": "El más buscado",
+        "name_en": "Most Wanted",
+        "category": "Jugador",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_ufo",
+        "name": "OVNI",
+        "name_en": "Spawn UFO",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "gravity_field",
+        "name": "Campo de gravedad",
+        "name_en": "Gravity Field",
+        "category": "Física",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "pig_weapons",
+        "name": "Armas de cerdos",
+        "name_en": "Pig Weapons",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_angry_cowboy",
+        "name": "Vaquero furioso",
+        "name_en": "Spawn Angry Cowboy",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_undead_boss",
+        "name": "Jefe zombi",
+        "name_en": "Spawn Undead Boss",
+        "category": "Spawns",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_greifer_micah",
+        "name": "Micah molesto",
+        "name_en": "Spawn Griefer Micah",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "winter_outfit",
+        "name": "Ropa de invierno",
+        "name_en": "Set Winter Outfit",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "gamespeed_02",
+        "name": "Juego a 0,2x",
+        "name_en": "x0.2 Gamespeed",
+        "category": "Clima y tiempo",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "gamespeed_05",
+        "name": "Juego a 0,5x",
+        "name_en": "x0.5 Gamespeed",
+        "category": "Clima y tiempo",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "super_jump",
+        "name": "Súper salto",
+        "name_en": "Super Jump",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "disable_left_right",
+        "name": "No te podés mover a los costados",
+        "name_en": "Disable Left & Right Movements",
+        "category": "Controles",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "disable_forward_backward",
+        "name": "No te podés mover adelante ni atrás",
+        "name_en": "Disable Forward & Backward Movements",
+        "category": "Controles",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "disable_movements",
+        "name": "No te podés mover",
+        "name_en": "Disable All Movements",
+        "category": "Controles",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "disable_sprint_jump",
+        "name": "Sin correr ni saltar",
+        "name_en": "Disable Sprint & Jump",
+        "category": "Controles",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "disable_attack",
+        "name": "Sin atacar",
+        "name_en": "Disable Attack Button",
+        "category": "Controles",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "disable_aiming",
+        "name": "Sin apuntar",
+        "name_en": "Disable Aiming",
+        "category": "Controles",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "random_wheels_detaching",
+        "name": "Se salen ruedas al azar",
+        "name_en": "Random Wheels Detaching",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "raining_pigs",
+        "name": "Lluvia de cerdos",
+        "name_en": "It's Raining Pigs",
+        "category": "Física",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "random_honor",
+        "name": "Cambio de honor al azar",
+        "name_en": "Random Honor Change",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "dutch_steals_veh",
+        "name": "Dutch te roba el vehículo",
+        "name_en": "Dutch Steals Player's Veh",
+        "category": "NPCs",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_predator",
+        "name": "Depredador",
+        "name_en": "Spawn Predator",
+        "category": "Spawns",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "invert_velocity",
+        "name": "Velocidad invertida y aumentada",
+        "name_en": "Invert And Increase Current Velocity",
+        "category": "Física",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "increase_velocity",
+        "name": "Más velocidad",
+        "name_en": "Increase Current Velocity",
+        "category": "Física",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "bunnyhop",
+        "name": "Saltitos",
+        "name_en": "Bunny Hop",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "eye_disorder",
+        "name": "Problema en los ojos",
+        "name_en": "Eye Disorder",
+        "category": "Cámara y pantalla",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "peds_bhop",
+        "name": "La gente no para de saltar",
+        "name_en": "Peds Can't Stop Bunny Hopping",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "peds_spin",
+        "name": "La gente gira",
+        "name_en": "Spinning Peds",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "bird_skin",
+        "name": "Sos un pájaro",
+        "name_en": "Player Is a Bird",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "body_swap",
+        "name": "Cambio de cuerpo",
+        "name_en": "Body Swap",
+        "category": "Jugador",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "clone_enemy",
+        "name": "Se clona un enemigo",
+        "name_en": "Clone Random Enemy",
+        "category": "NPCs",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "peds_follow_player",
+        "name": "La gente te sigue",
+        "name_en": "Peds Follow Player",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "peds_fleeing",
+        "name": "La gente huye",
+        "name_en": "Nearby Peds Are Fleeing",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "player_spin",
+        "name": "Girás",
+        "name_en": "Spin",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "rainbow",
+        "name": "Arcoíris",
+        "name_en": "Rainbow In The Sky",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "lose_weight",
+        "name": "Bajás de peso",
+        "name_en": "Player Loses Weight",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "gain_weight",
+        "name": "Subís de peso",
+        "name_en": "Player Gains Weight",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "random_hat",
+        "name": "Sombrero al azar",
+        "name_en": "Set Random Hat",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "heal_nearby_peds",
+        "name": "Se curan los de alrededor",
+        "name_en": "Heal Nearby Peds",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "revive_dead_peds",
+        "name": "Reviven los muertos",
+        "name_en": "Revive Dead Peds",
+        "category": "NPCs",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "gravity_gun",
+        "name": "Pistola de gravedad",
+        "name_en": "Gravity Gun",
+        "category": "Armas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_tommy",
+        "name": "Tommy furioso",
+        "name_en": "Spawn Angry Tommy",
+        "category": "Spawns",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "disable_dead_eye",
+        "name": "Sin Dead Eye",
+        "name_en": "Disable Dead Eye",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "party_time",
+        "name": "Hora de fiesta",
+        "name_en": "Party Time",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "random_velocity",
+        "name": "Velocidad al azar",
+        "name_en": "Set Random Velocity",
+        "category": "Física",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "explode_nearby_peds",
+        "name": "Explotan los de alrededor",
+        "name_en": "Explode Nearby Peds",
+        "category": "NPCs",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "nearby_ped_is_companion",
+        "name": "Alguien cercano es tu compañero",
+        "name_en": "Nearby Ped Is Player's Companion",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "everyone_ragdolls_when_shot",
+        "name": "Todos caen al recibir un tiro",
+        "name_en": "Everyone Ragdolls When Shot",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "nearby_ped_is_enemy",
+        "name": "Alguien cercano es tu enemigo",
+        "name_en": "Nearby Ped Is Player's Enemy",
+        "category": "NPCs",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "explosive_combat",
+        "name": "Combate explosivo",
+        "name_en": "Explosive Combat",
+        "category": "Armas",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "give_everyone_rifle",
+        "name": "Todos tienen rifle",
+        "name_en": "Give Everyone A Rifle",
+        "category": "NPCs",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "timelapse",
+        "name": "Timelapse",
+        "name_en": "Timelapse",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "no_hud",
+        "name": "Sin HUD",
+        "name_en": "No HUD",
+        "category": "Cámara y pantalla",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "first_person",
+        "name": "Primera persona",
+        "name_en": "First Person",
+        "category": "Cámara y pantalla",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "top_down_camera",
+        "name": "Cámara desde arriba",
+        "name_en": "Top Down Camera",
+        "category": "Cámara y pantalla",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "agitate_horse",
+        "name": "Tu caballo se altera",
+        "name_en": "Agitate Player's Horse",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_odriscolls",
+        "name": "Banda O'Driscoll",
+        "name_en": "Spawn O'Driscoll Boys",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "insane_gravity",
+        "name": "Gravedad demente",
+        "name_en": "Insane Gravity",
+        "category": "Física",
+        "severity": "extremo",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "upside_down_camera",
+        "name": "Cámara dada vuelta",
+        "name_en": "Upside Down Camera",
+        "category": "Cámara y pantalla",
+        "severity": "fuerte",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "one_hit_ko",
+        "name": "Morís de un golpe",
+        "name_en": "One Hit KO",
+        "category": "Jugador",
+        "severity": "extremo",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "bandito_kidnaps",
+        "name": "Un bandido te secuestra",
+        "name_en": "Bandito Kidnaps Player",
+        "category": "NPCs",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "tp_to_random",
+        "name": "Teletransporte al azar",
+        "name_en": "Teleport To Random Location",
+        "category": "Teletransportes",
+        "severity": "fuerte",
+        "rarity": "muy_raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "fake_teleport",
+        "name": "Teletransporte falso",
+        "name_en": "Fake Teleport",
+        "category": "Teletransportes",
+        "severity": "normal",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_random_veh",
+        "name": "Vehículo al azar",
+        "name_en": "Spawn Random Vehicle",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "horses_are_donkeys",
+        "name": "Todos los caballos son burros",
+        "name_en": "Every Horse Is A Donkey",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_twitch_viewer",
+        "name": "Aparece alguien del chat",
+        "name_en": "Spawn Random Twitch Viewer",
+        "category": "Spawns",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "spawn_twitch_viewer_enemy",
+        "name": "Alguien del chat te ataca",
+        "name_en": "Spawn Hostile Twitch Viewer",
+        "category": "Spawns",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "player_invisible",
+        "name": "Sos invisible",
+        "name_en": "Invisible Player",
+        "category": "Jugador",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "giant_player",
+        "name": "Sos un gigante",
+        "name_en": "Giant Player",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "tiny_player",
+        "name": "Sos diminuto",
+        "name_en": "Tiny Player",
+        "category": "Jugador",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "ignite_horse",
+        "name": "Tu caballo se prende fuego",
+        "name_en": "Ignite Horse",
+        "category": "Caballos y carretas",
+        "severity": "fuerte",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "giant_horse",
+        "name": "Caballo gigante",
+        "name_en": "Giant Horse",
+        "category": "Caballos y carretas",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "invisible_horse",
+        "name": "Caballo invisible",
+        "name_en": "Invisible Horse",
+        "category": "Caballos y carretas",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "set_hurricane_weather",
+        "name": "Huracán",
+        "name_en": "Set Hurricane Weather",
+        "category": "Clima y tiempo",
+        "severity": "normal",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_sandstorm_weather",
+        "name": "Tormenta de arena",
+        "name_en": "Set Sandstorm Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "set_hail_weather",
+        "name": "Granizo",
+        "name_en": "Set Hail Weather",
+        "category": "Clima y tiempo",
+        "severity": "suave",
+        "rarity": "raro",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "everyone_is_lenny",
+        "name": "Todos son Lenny",
+        "name_en": "Nearby Peds Are Lenny",
+        "category": "NPCs",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": true,
+        "enabled": true
+    },
+    {
+        "id": "shades_of_gray",
+        "name": "Escala de grises",
+        "name_en": "Shades Of Gray",
+        "category": "Cámara y pantalla",
+        "severity": "suave",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "potato_mode",
+        "name": "Modo papa",
+        "name_en": "Potato Mode",
+        "category": "Cámara y pantalla",
+        "severity": "normal",
+        "rarity": "comun",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "spawn_evil_micah",
+        "name": "Micah extremadamente molesto",
+        "name_en": "Spawn Extreme Griefer Micah",
+        "category": "Spawns",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    },
+    {
+        "id": "oilwagons_rain",
+        "name": "Lluvia de carretas de petróleo",
+        "name_en": "Oil Wagons Rain",
+        "category": "Física",
+        "severity": "extremo",
+        "rarity": "muy_raro",
+        "instant": false,
+        "enabled": true
+    }
+]

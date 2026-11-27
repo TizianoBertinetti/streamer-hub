@@ -84,7 +84,9 @@ impl ChaosPage {
     pub fn new(config: Arc<Config>, net: UnboundedSender<NetCommand>) -> Self {
         let defaults = default_settings();
         let settings = config.section("games.chaos", &defaults);
-        let assets = config.backend_dir.parent().map_or_else(PathBuf::new, |dir| dir.join("assets"));
+        // Los efectos y el mod vienen dentro del exe (`backend/assets`); en la versión en Python, al lado de backend
+        let inside = config.backend_dir.join("assets");
+        let assets = if inside.is_dir() { inside } else { config.backend_dir.parent().map_or_else(PathBuf::new, |dir| dir.join("assets")) };
         let engine = Rc::new(RefCell::new(Chaos::new(settings, assets)));
         let shared = engine.clone();
         let form = SectionForm::new(config, "games.chaos", &defaults, move |values| shared.borrow_mut().settings = values.clone());
