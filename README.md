@@ -24,11 +24,11 @@ La interfaz usa [CreamUI](https://github.com/sammwyy/creamui) (fijado al commit 
 | Guardado propio en `%APPDATA%\Streamer Hub\rust` | hecho (ver abajo) |
 | Alertas: ajustes del overlay, alertas de prueba, actividad, personalización por tipo de evento, sonidos e imágenes propios | hecho |
 | Streamlabs y StreamElements | hecho |
-| Relay oficial de Kick | hecho del lado de la app; el relay todavía no está publicado, igual que en la app en Python |
+| Relay oficial de Kick | hecho: el relay está en [`relay/`](relay/) (Cloudflare Workers + panel en Next.js) y publicado |
 | Resumen, Extensible, Ahora suena, Votaciones y metas, Puntos, Casino, Sorteos, Emotes, VideoShare, Canciones y Kick Plays, con portadas y emotes en la ventana | hecho |
 | Chaos Mod (GTA San Andreas y RDR2) | hecho |
 | Control Deck: botonera, hotkeys globales, OBS y reglas por evento | hecho |
-| Personajes IA: Gemini, OpenAI, voces, PNG, Live2D, micrófono y salida de audio propia | hecho; el micrófono necesita `faster-whisper` |
+| Personajes IA: Gemini, OpenAI, voces, PNG, Live2D, micrófono y salida de audio propia | hecho; el micrófono necesita el reconocimiento de voz (aparte) |
 | Clipper: canales de Kick, Mi stream, biblioteca, exportar, picos de voz, VODs, editor con reproductor, recorte y zonas arrastrando, atajos, gráficos, subtítulos y subida a YouTube | hecho |
 | Voces en línea y neuronales desde la ventana | hecho; las de Streamlabs no se portaron |
 | Chat: insignias, menciones, escribir y moderar, ventana flotante | hecho |
@@ -80,8 +80,11 @@ La voz que cada usuario elige con `!voz` queda guardada.
 | Neuronales (Piper) | directo desde Rust, con `espeak-ng` y ONNX Runtime | la voz bajada en `%APPDATA%\Streamer Hub\voces` y los archivos de `motor-voz` |
 | En línea (Microsoft) | el comando de `edge-tts` | `edge-tts` e internet; el texto de cada mensaje viaja a Microsoft |
 
-El reconocimiento de voz (micrófono de los Personajes IA y subtítulos del Clipper) usa el paquete opcional
-`faster-whisper` de Python: se instala desde Personajes IA → IA y chat.
+El reconocimiento de voz (micrófono de los Personajes IA y subtítulos del Clipper) usa
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT). No viene en el exe: desde Personajes IA → IA y
+chat se baja la versión oficial (`whisper-cli.exe` y sus DLL, unos 12 MB) y el modelo comprimido (small, 190 MB)
+a la carpeta que elija el usuario (por defecto `%APPDATA%\Streamer Hub\whisper`); la carpeta queda anotada en
+`whisper.json`. Si no está, usa `faster-whisper` de Python cuando ya estaba instalado.
 
 Las neuronales y en línea son opcionales: sin lo que necesitan la app anda con las voces de Windows y
 lo avisa en el registro. `edge-tts` se usa como paquete aparte a propósito: Microsoft cambia seguido
@@ -98,8 +101,8 @@ No usa Python. Busca estos archivos al lado del `.exe` o en `%APPDATA%\Streamer 
 El instalador todavía no los copia. Compilar necesita CMake y Visual Studio Build Tools (el generador
 está en `.cargo/config.toml`).
 
-`espeak-ng` es GPL-3 y queda enlazado dentro del `.exe`: antes de distribuir la app hay que resolver
-la licencia, porque este proyecto figura como MIT.
+`espeak-ng` es GPL-3 y queda enlazado dentro del `.exe`, así que el ejecutable compilado se distribuye
+bajo GPL-3 (ver [Licencia](#licencia)).
 
 Contra Piper en Python, con la misma voz y frase: mismos fonemas en 19 de 20 frases en español, misma
 duración (3,91 s contra 3,92 s) y tiempo de generación parecido (0,9 s contra 1,1 s). En inglés y
@@ -123,9 +126,10 @@ alertas (son datos de cada usuario), ni el motor de Live2D, que se baja desde Pe
 solo con este repo; `HUB_EMBED_BACKEND` usa otra carpeta.
 
 El mod de RDR2 (`backend/assets/mods/rdr2/`) es un fork de [ChaosModRDR](https://github.com/clixff/ChaosModRDR)
-y conserva su licencia GPL-3.0.
+y conserva su licencia GPL-3.0. Su código fuente está en
+[TizianoBertinetti/ChaosModRDR](https://github.com/TizianoBertinetti/ChaosModRDR) (rama `streamer-hub`).
 
-Lo que el exe no trae: el motor de las voces neuronales, `edge-tts` y `faster-whisper` (ver abajo).
+Lo que el exe no trae: el motor de las voces neuronales, `edge-tts` y el reconocimiento de voz (ver abajo).
 
 ## Probar
 
@@ -153,6 +157,9 @@ Tests: `cargo test --workspace`.
 - `crates/hub`: núcleo sin interfaz. `config` (tools.json/config.json), `origin`, `events`
   (los mismos nombres de campo que los overlays), `bus` (overlays + app), `server` (axum +
   socketioxide), `alerts`, `kick` + `kick_events`, `twitch`, `youtube`, `tiktok` + `tiktok_proto`, `tts` (reglas) + `tts_sapi` (voces de Windows) + `tts_piper` (neuronales) + `tts_external` (catálogo y voces en línea) + `tts_service`.
+- `relay/`: el relay de la API oficial de Kick (TypeScript, Cloudflare Workers y Durable Objects) y su
+  panel web en Next.js, con historial de streams y resúmenes con IA. Tiene su propio [README](relay/README.md).
+- `tools/generar_alerta.py`: genera `backend/public_alerts/sounds/alert.wav`, el sonido de alerta por defecto.
 - `crates/app`: la ventana. `theme` (paleta de uplifto_ui), `kit` (panel, encabezado, sello,
   estado), `tools` (índice 00–18), `main`.
 
@@ -164,3 +171,18 @@ Tests: `cargo test --workspace`.
   (sin lotes, 200 mensajes/s usaban el 91 % de un núcleo; con lotes, el 14 %).
 - La bandeja del sistema de CreamUI no existe en Windows: `win.rs` crea su propio ícono con la API de
   Windows y saca la ventana de la barra de tareas al minimizarla.
+
+## Plataformas sin API oficial
+
+Kick (chat por Pusher, cuando no se usa el relay), YouTube (sin API key) y TikTok (por Euler Stream) se leen
+igual que en sus páginas web, no por una API oficial. Pueden dejar de andar si la plataforma cambia algo, y
+sus términos de uso pueden no permitirlo: cada uno lo usa bajo su responsabilidad. Para Kick, el camino
+oficial es el relay de `relay/`.
+
+## Licencia
+
+El código de este repositorio es [MIT](LICENSE), con dos excepciones:
+
+- El mod de RDR2 (`backend/assets/mods/rdr2/`) es GPL-3.0; ver su [LEEME](backend/assets/mods/rdr2/LEEME.md).
+- `streamer_hub.exe` enlaza `espeak-ng` (GPL-3.0), así que el ejecutable compilado se distribuye bajo
+  GPL-3.0. Su código fuente es este repositorio.
