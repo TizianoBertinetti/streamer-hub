@@ -162,7 +162,7 @@ Tests: `cargo test --workspace`.
   (los mismos nombres de campo que los overlays), `bus` (overlays + app), `server` (axum +
   socketioxide), `alerts`, `kick` + `kick_events`, `twitch`, `youtube`, `tiktok` + `tiktok_proto`, `tts` (reglas) + `tts_sapi` (voces de Windows) + `tts_piper` (neuronales) + `tts_external` (catálogo y voces en línea) + `tts_service`.
 - `relay/`: el relay de la API oficial de Kick (TypeScript, Cloudflare Workers y Durable Objects) y su
-  panel web en Next.js, con historial de streams y resúmenes con IA. Tiene su propio [README](relay/README.md).
+  panel web en Next.js, con historial de streams y resúmenes con IA. Tiene su propio [README](relay/README.md) y [cómo se construyó](relay/docs/como-se-construyo.md), con especificaciones primero y un agente de IA.
 - `tools/generar_alerta.py`: genera `backend/public_alerts/sounds/alert.wav`, el sonido de alerta por defecto.
 - `crates/app`: la ventana. `theme` (paleta de uplifto_ui), `kit` (panel, encabezado, sello,
   estado), `tools` (índice 00–18), `main`.
