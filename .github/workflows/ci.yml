@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hub:
+    name: Streamer Hub (Rust, Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Las pruebas contra Kick, YouTube y TikTok reales están marcadas con #[ignore]
+      - run: cargo test --workspace
+
+  relay:
+    name: Relay oficial de Kick (TypeScript)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - run: npm ci
+      - name: Tipos de Cloudflare al día con los wrangler.jsonc
+        run: |
+          npm run typegen -w @relay-oficial/relay
+          npm run typegen -w @relay-oficial/panel
+          git diff --exit-code apps/relay/worker-configuration.d.ts apps/panel/cloudflare-env.d.ts
+      - run: npm run lint
+      - name: Build del panel (Next.js)
+        run: npm run build -w @relay-oficial/panel
+      - run: npm run typecheck
+      - run: npm test
