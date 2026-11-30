@@ -17,7 +17,7 @@ Kick ──webhooks firmados──▶ Worker ──▶ Durable Object (uno por c
   └── escribir / moderar ◀─────┘ (lista cerrada, solo en el canal propio)
 ```
 
-> **Estado:** en construcción. Lista la fase 0 de 6: monorepo, CI y especificaciones.
+> **Estado:** en construcción. Listas las fases 0 y 1 de 6: el relay ya está portado a TypeScript, con 30 tests.
 
 ## Cómo se construye
 
@@ -29,6 +29,7 @@ fecha; después se implementa con tests en el runtime real de Workers. Las regla
 |---|---|
 | [001-vision](specs/001-vision.md) | Problema, solución, alcance y riesgos |
 | [002-contrato-app](specs/002-contrato-app.md) | Rutas y mensajes que la app de escritorio ya usa: no se pueden romper |
+| [003-relay-typescript](specs/003-relay-typescript.md) | Port del relay a TypeScript y cinco arreglos de seguridad y robustez |
 
 ## Estructura
 
@@ -45,7 +46,7 @@ Necesita Node 20 o más nuevo.
 ```
 npm install
 npm run check      # lint + tipos + tests
-npm run dev -w @relay-oficial/relay
+npm run dev -w @relay-oficial/relay   # antes: copiar apps/relay/.dev.vars.example como .dev.vars
 ```
 
 ## Licencia

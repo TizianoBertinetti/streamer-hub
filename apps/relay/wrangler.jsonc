@@ -10,5 +10,15 @@
     // URL pública del Worker: también va en la app de Kick como Redirect URI (<esta>/callback)
     // y Webhook URL (<esta>/webhook)
     "PUBLIC_URL": "http://localhost:8787"
-  }
+  },
+  // Secretos: `wrangler secret put` en producción, `.dev.vars` en local
+  "secrets": { "required": ["KICK_CLIENT_ID", "KICK_CLIENT_SECRET"] },
+  "durable_objects": {
+    "bindings": [{ "name": "CANAL", "class_name": "Canal" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canal"] }],
+  "kv_namespaces": [
+    // Reemplazar el id por el que da `wrangler kv namespace create RELAY_KV`
+    { "binding": "RELAY_KV", "id": "00000000000000000000000000000000" }
+  ]
 }
