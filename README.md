@@ -17,7 +17,7 @@ Kick ──webhooks firmados──▶ Worker ──▶ Durable Object (uno por c
   └── escribir / moderar ◀─────┘ (lista cerrada, solo en el canal propio)
 ```
 
-> **Estado:** en construcción. Listas las fases 0 y 1 de 6: el relay ya está portado a TypeScript, con 30 tests.
+> **Estado:** en producción en `https://relay-oficial.tizianob.workers.dev` (fases 0 a 2 de 6). Probado de punta a punta con un canal real: login con Kick, webhooks firmados y chat por WebSocket.
 
 ## Cómo se construye
 
@@ -48,6 +48,19 @@ npm install
 npm run check      # lint + tipos + tests
 npm run dev -w @relay-oficial/relay   # antes: copiar apps/relay/.dev.vars.example como .dev.vars
 ```
+
+## Publicarlo
+
+Una sola vez, desde `apps/relay`:
+
+1. `npx wrangler login` y `npx wrangler kv namespace create RELAY_KV`; el `id` va en `wrangler.jsonc`.
+2. Primer deploy con claves provisorias (Cloudflare no acepta un Worker nuevo sin sus secretos):
+   `npx wrangler deploy --secrets-file <archivo con KICK_CLIENT_ID=… y KICK_CLIENT_SECRET=…>`.
+3. La URL que devuelve va en `PUBLIC_URL` (`wrangler.jsonc`); se vuelve a publicar con `npx wrangler deploy`.
+4. En [kick.com/settings/developer](https://kick.com/settings/developer), crear la app con Redirect URL `<URL>/callback`,
+   webhooks en `<URL>/webhook` y solo estos permisos: leer usuario, leer canal, leer puntos del canal, escribir en el chat,
+   suscribirse a eventos, moderar y moderar mensajes.
+5. `npx wrangler secret put KICK_CLIENT_ID` y `npx wrangler secret put KICK_CLIENT_SECRET` con las claves reales.
 
 ## Licencia
 
