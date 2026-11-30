@@ -21,10 +21,12 @@ jobs:
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property catalog_productLineVersion
-          $major = (& $vswhere -latest -products * -property installationVersion).Split('.')[0]
-          "CMAKE_GENERATOR=Visual Studio $major $vs" >> $env:GITHUB_ENV
-          "Generador: Visual Studio $major $vs"
+          $major = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion).Split('.')[0]
+          # El nombre exacto (p. ej. «Visual Studio 18 2026») sale de la lista de generadores de CMake
+          $gen = cmake --help | Select-String "^\*?\s*(Visual Studio $major \d{4})" | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -First 1
+          if (-not $gen) { throw "CMake no tiene generador para Visual Studio $major" }
+          "CMAKE_GENERATOR=$gen" >> $env:GITHUB_ENV
+          "Generador: $gen"
       # Las pruebas contra Kick, YouTube y TikTok reales están marcadas con #[ignore]
       - run: cargo test --workspace
 
