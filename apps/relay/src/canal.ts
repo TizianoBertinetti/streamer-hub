@@ -6,25 +6,44 @@ import {
     BUFFER_MAX,
     BUFFER_MS,
     pedidoPermitido,
+    RESUMENES_POR_DIA,
     type EstadoPanel,
+    type StreamPanel,
     WS_SESION_CERRADA,
     type PedidoKick,
     type RespuestaKick,
     type UsuarioKick,
 } from '@relay-oficial/shared';
+import { cifrar, descifrar, type Cifrado } from './cifrado';
+import { Historial } from './historial';
 import { api, desuscribir, renovarTokens, type Tokens } from './kick';
+import { resumir, validarClave } from './resumen';
 
 /** Cuánto se recuerdan los ids de webhooks ya reenviados (Kick puede reintentar el mismo). */
 const VISTOS_MS = 24 * 60 * 60 * 1000;
 
 export type ResultadoEvento = 'ok' | 'repetido' | 'sin-login';
 
+/** La clave de Anthropic del streamer, cifrada (specs/005). */
+interface ClaveIA {
+    cifrado: Cifrado;
+    final: string;
+    activo: boolean;
+}
+
+const DIA_MS = 24 * 60 * 60 * 1000;
+/** Espera antes de resumir un stream recién cerrado, y entre reintentos (1, 5 y 15 minutos). */
+const ESPERA_RESUMEN_MS = 5_000;
+const REINTENTOS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+
 export class Canal extends DurableObject<Env> {
     private readonly sql: SqlStorage;
+    private readonly historial: Historial;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         this.sql = ctx.storage.sql;
+        this.historial = new Historial(this.sql);
         this.crearTablas();
         // El ping de la app se contesta sin despertar al objeto
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
@@ -35,6 +54,7 @@ export class Canal extends DurableObject<Env> {
         this.sql.exec(
             'CREATE TABLE IF NOT EXISTS buffer (n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, mensaje TEXT NOT NULL)',
         );
+        this.historial.crearTablas();
     }
 
     /**
@@ -48,17 +68,107 @@ export class Canal extends DurableObject<Env> {
 
     /** Lo que muestra el panel (specs/004). */
     async estado(): Promise<EstadoPanel> {
-        const [user, tokens, suscripciones, ultimoEvento] = await Promise.all([
+        const [user, tokens, suscripciones, ultimoEvento, ia] = await Promise.all([
             this.usuario(),
             this.ctx.storage.get<Tokens>('tokens'),
             this.ctx.storage.get<string[]>('suscripciones'),
             this.ctx.storage.get<number>('ultimoEvento'),
+            this.ctx.storage.get<ClaveIA>('ia'),
         ]);
         return {
             user: user ?? null,
             kick: { conectado: Boolean(tokens), suscripciones: suscripciones?.length ?? 0 },
             ultimoEvento: ultimoEvento ?? null,
+            ia: {
+                clave: ia ? `…${ia.final}` : null,
+                activo: ia?.activo ?? false,
+                resumenesHoy: this.historial.resumenesDesde(Date.now() - DIA_MS),
+            },
         };
+    }
+
+    /** Los últimos streams, con estadísticas y resumen (specs/005). */
+    async streams(): Promise<StreamPanel[]> {
+        return this.historial.listar(20);
+    }
+
+    /** Guarda la clave de Anthropic del streamer, cifrada, después de validarla. */
+    async guardarClave(clave: string): Promise<{ ok: true; final: string } | { ok: false; error: string }> {
+        const user = await this.usuario();
+        if (!user) return { ok: false, error: 'sin login' };
+        const limpia = clave.trim();
+        if (!/^sk-ant-[\w-]{20,}$/.test(limpia)) return { ok: false, error: 'No parece una clave de la API de Anthropic' };
+        const valida = await validarClave(limpia);
+        if (!valida.ok) return { ok: false, error: valida.motivo };
+        const ia: ClaveIA = {
+            cifrado: await cifrar(this.env.CLAVE_MAESTRA, user.id, limpia),
+            final: limpia.slice(-4),
+            activo: true,
+        };
+        await this.ctx.storage.put('ia', ia);
+        return { ok: true, final: ia.final };
+    }
+
+    async borrarClave(): Promise<void> {
+        await this.ctx.storage.delete('ia');
+    }
+
+    async activarIA(activo: boolean): Promise<boolean> {
+        const ia = await this.ctx.storage.get<ClaveIA>('ia');
+        if (!ia) return false;
+        await this.ctx.storage.put('ia', { ...ia, activo });
+        return true;
+    }
+
+    private async programar(cuando: number): Promise<void> {
+        const actual = await this.ctx.storage.getAlarm();
+        if (actual === null || actual > cuando) await this.ctx.storage.setAlarm(cuando);
+    }
+
+    /** Resume los streams cerrados que esperan su resumen. */
+    override async alarm(): Promise<void> {
+        const ahora = Date.now();
+        for (const s of this.historial.pendientes(ahora)) await this.resumirStream(s.id, s.intentos, ahora);
+        const proximo = this.historial.proximoIntento();
+        if (proximo !== null) await this.programar(proximo);
+    }
+
+    private async resumirStream(id: number, intentos: number, ahora: number): Promise<void> {
+        const s = this.historial.stream(id);
+        const [user, ia] = await Promise.all([this.usuario(), this.ctx.storage.get<ClaveIA>('ia')]);
+        if (!s || s.fin === null || !user) return;
+        if (!ia?.activo) return this.historial.terminar(id, 'sin-ia', null, null, ahora);
+        if (s.mensajes === 0) return this.historial.terminar(id, 'sin-ia', null, 'No hubo chat para resumir', ahora);
+        if (this.historial.resumenesDesde(ahora - DIA_MS) >= RESUMENES_POR_DIA) {
+            return this.historial.terminar(id, 'sin-ia', null, `Ya se hicieron ${RESUMENES_POR_DIA} resúmenes hoy`, ahora);
+        }
+
+        const apiKey = await descifrar(this.env.CLAVE_MAESTRA, user.id, ia.cifrado);
+        const datos = {
+            inicio: s.inicio,
+            fin: s.fin,
+            mensajes: s.mensajes,
+            picoMinuto: s.pico_minuto,
+            follows: s.follows,
+            subs: s.subs,
+            regaladas: s.regaladas,
+            kicks: s.kicks,
+        };
+        const r = await resumir(apiKey, datos, this.historial.mensajes(id));
+        switch (r.tipo) {
+            case 'ok':
+                return this.historial.terminar(id, 'ok', r.resumen, null, ahora);
+            case 'reintentar': {
+                const espera = REINTENTOS_MS[intentos];
+                if (espera === undefined) return this.historial.terminar(id, 'error', null, r.motivo, ahora);
+                return this.historial.reintentarMasTarde(id, ahora + espera);
+            }
+            case 'clave-invalida':
+                await this.ctx.storage.put('ia', { ...ia, activo: false });
+                return this.historial.terminar(id, 'error', null, `${r.motivo}: cargá una nueva en el panel`, ahora);
+            case 'error':
+                return this.historial.terminar(id, 'error', null, r.motivo, ahora);
+        }
     }
 
     async usuario(): Promise<UsuarioKick | undefined> {
@@ -78,6 +188,7 @@ export class Canal extends DurableObject<Env> {
         this.sql.exec('INSERT INTO buffer (at, mensaje) VALUES (?, ?)', ahora, mensaje);
         this.sql.exec('DELETE FROM buffer WHERE at < ?', ahora - BUFFER_MS);
         this.sql.exec('DELETE FROM buffer WHERE n NOT IN (SELECT n FROM buffer ORDER BY n DESC LIMIT ?)', BUFFER_MAX);
+        if (this.historial.alEvento(type, data, ahora).tipo === 'cerrado') await this.programar(ahora + ESPERA_RESUMEN_MS);
 
         for (const ws of this.ctx.getWebSockets()) {
             try {
@@ -159,6 +270,7 @@ export class Canal extends DurableObject<Env> {
         } catch {
             // Si Kick falla, igual se olvida todo acá: sin login, sus webhooks se ignoran (A2)
         }
+        await this.ctx.storage.deleteAlarm();
         await this.ctx.storage.deleteAll();
         this.crearTablas();
         for (const ws of this.ctx.getWebSockets()) ws.close(WS_SESION_CERRADA, 'sesión cerrada');

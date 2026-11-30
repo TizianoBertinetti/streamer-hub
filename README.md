@@ -17,7 +17,8 @@ Kick ──webhooks firmados──▶ Worker ──▶ Durable Object (uno por c
   └── escribir / moderar ◀─────┘                └──WebSocket con ticket──▶ Panel (Next.js)
 ```
 
-> **Estado:** en producción (fases 0 a 3 de 6), probado de punta a punta con un canal real.
+> **Estado:** en producción (fases 0 a 4 de 6). Las fases 0 a 3 están probadas de punta a punta con un canal real;
+> el historial y los resúmenes con IA (fase 4) están publicados y con tests, pero **todavía sin probar con un directo real**.
 > Relay: `https://relay-oficial.tizianob.workers.dev` · Panel: `https://relay-oficial-panel.tizianob.workers.dev`
 
 ## Cómo se construye
@@ -32,6 +33,7 @@ fecha; después se implementa con tests en el runtime real de Workers. Las regla
 | [002-contrato-app](specs/002-contrato-app.md) | Rutas y mensajes que la app de escritorio ya usa: no se pueden romper |
 | [003-relay-typescript](specs/003-relay-typescript.md) | Port del relay a TypeScript y cinco arreglos de seguridad y robustez |
 | [004-panel](specs/004-panel.md) | Panel web: login con Kick, estado del canal y eventos en vivo |
+| [005-historial-ia](specs/005-historial-ia.md) | Historial de streams y resúmenes con Claude Haiku, con la clave de cada streamer cifrada |
 
 ## Estructura
 
@@ -64,6 +66,8 @@ Una sola vez, desde `apps/relay`:
    webhooks en `<URL>/webhook` y solo estos permisos: leer usuario, leer canal, leer puntos del canal, escribir en el chat,
    suscribirse a eventos, moderar y moderar mensajes.
 5. `npx wrangler secret put KICK_CLIENT_ID` y `npx wrangler secret put KICK_CLIENT_SECRET` con las claves reales.
+   Y la clave maestra que cifra las claves de Anthropic de cada streamer (32 bytes al azar, nunca a la vista):
+   `node -e "process.stdout.write(require('crypto').randomBytes(32).toString('base64'))" | npx wrangler secret put CLAVE_MAESTRA`
 6. El panel: `npm run deploy -w @relay-oficial/panel`. Le habla al relay por service binding, así que el relay tiene
    que estar publicado antes.
 

@@ -168,6 +168,23 @@ async function conSesion(request: Request, ruta: string, env: Env): Promise<Resp
             const ticket = await crearTicket(env.RELAY_KV, sesion.userId);
             return Response.json({ ticket, vence: Date.now() + VIDA_TICKET_S * 1000 } satisfies TicketWs);
         }
+        case 'GET /api/streams':
+            return Response.json(await stub.streams());
+        case 'POST /api/ia/clave': {
+            const cuerpo = await leerJson<{ clave?: unknown }>(request);
+            if (typeof cuerpo?.clave !== 'string') return Response.json({ ok: false, error: 'falta la clave' }, { status: 400 });
+            const r = await stub.guardarClave(cuerpo.clave);
+            return Response.json(r, { status: r.ok ? 200 : 400 });
+        }
+        case 'DELETE /api/ia/clave':
+            await stub.borrarClave();
+            return Response.json({ ok: true });
+        case 'POST /api/ia': {
+            const cuerpo = await leerJson<{ activo?: unknown }>(request);
+            if (typeof cuerpo?.activo !== 'boolean') return Response.json({ ok: false }, { status: 400 });
+            const ok = await stub.activarIA(cuerpo.activo);
+            return Response.json({ ok }, { status: ok ? 200 : 409 });
+        }
         case 'POST /api/salir':
             // El panel cierra sesión: solo su sesión; la app sigue conectada
             await borrarSesion(env.RELAY_KV, session);
@@ -177,7 +194,25 @@ async function conSesion(request: Request, ruta: string, env: Env): Promise<Resp
     }
 }
 
-const RUTAS_CON_SESION = new Set(['POST /kick', 'POST /logout', 'GET /api/estado', 'POST /api/ticket', 'POST /api/salir']);
+const RUTAS_CON_SESION = new Set([
+    'POST /kick',
+    'POST /logout',
+    'GET /api/estado',
+    'POST /api/ticket',
+    'POST /api/salir',
+    'GET /api/streams',
+    'POST /api/ia/clave',
+    'DELETE /api/ia/clave',
+    'POST /api/ia',
+]);
+
+async function leerJson<T>(request: Request): Promise<T | null> {
+    try {
+        return (await request.json()) as T;
+    } catch {
+        return null;
+    }
+}
 
 export default {
     async fetch(request, env): Promise<Response> {

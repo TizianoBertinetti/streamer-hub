@@ -87,6 +87,7 @@ export interface EstadoPanel {
     kick: { conectado: boolean; suscripciones: number };
     /** Hora del último evento recibido, en ms desde epoch, o null si no hubo. */
     ultimoEvento: number | null;
+    ia: EstadoIA;
 }
 
 /** Respuesta de `POST /api/ticket`: para abrir `/ws?ticket=…` desde el navegador. */
@@ -98,3 +99,42 @@ export interface TicketWs {
 
 /** Vida de un ticket del WebSocket, en segundos (el mínimo que acepta Workers KV). */
 export const VIDA_TICKET_S = 60;
+
+// --- Historial y resúmenes con IA (specs/005-historial-ia.md) ---
+
+export const TONOS = ['tranquilo', 'picante', 'festivo', 'tenso'] as const;
+
+export interface ResumenIA {
+    titulo: string;
+    resumen: string;
+    momentos: { minuto: number; descripcion: string }[];
+    temas: string[];
+    tono: (typeof TONOS)[number];
+}
+
+export type EstadoResumen = 'en-vivo' | 'pendiente' | 'ok' | 'error' | 'sin-ia';
+
+export interface StreamPanel {
+    id: number;
+    inicio: number;
+    fin: number | null;
+    mensajes: number;
+    picoMinuto: number;
+    follows: number;
+    subs: number;
+    regaladas: number;
+    kicks: number;
+    top: { usuario: string; mensajes: number }[];
+    estadoResumen: EstadoResumen;
+    motivo: string | null;
+    resumen: ResumenIA | null;
+}
+
+export interface EstadoIA {
+    /** Los últimos 4 caracteres de la clave guardada, o null. La clave nunca sale del relay. */
+    clave: string | null;
+    activo: boolean;
+    resumenesHoy: number;
+}
+
+export const RESUMENES_POR_DIA = 3;

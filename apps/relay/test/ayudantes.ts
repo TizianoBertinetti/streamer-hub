@@ -10,11 +10,50 @@ export interface PedidoAKick {
     body: string;
 }
 
+/** Cómo responde la API de Claude falsa. */
+export type ModoClaude = 'ok' | 'muchos-tokens' | 'clave-invalida' | 'limite' | 'rechazo';
+
 export interface KickFalso {
     pedidos: PedidoAKick[];
     pem: string;
     privada: CryptoKey;
     usuario: { user_id: number; name: string };
+    /** La API de Claude falsa vive en el mismo fetch: el modo se cambia entre pasos de un test. */
+    claude: { modo: ModoClaude; resumen: unknown };
+}
+
+export const RESUMEN_FALSO = {
+    titulo: 'Un directo tranquilo',
+    resumen: 'Se charló de todo un poco.',
+    momentos: [{ minuto: 1, descripcion: 'Llegó la primera sub' }],
+    temas: ['música', 'juegos', 'el clima'],
+    tono: 'tranquilo',
+};
+
+function errorDeAnthropic(status: number, tipo: string): Response {
+    return Response.json({ type: 'error', error: { type: tipo, message: tipo } }, { status });
+}
+
+function claudeFalso(kick: KickFalso, ruta: string, body: string): Response {
+    const { modo } = kick.claude;
+    if (modo === 'clave-invalida') return errorDeAnthropic(401, 'authentication_error');
+    if (ruta.endsWith('/v1/messages/count_tokens')) {
+        // En modo 'muchos-tokens', la primera medición se pasa del tope para forzar el recorte
+        const mediciones = kick.pedidos.filter((p) => p.url.endsWith('/count_tokens')).length;
+        return Response.json({ input_tokens: modo === 'muchos-tokens' && mediciones <= 2 ? 30_000 : 1_000 });
+    }
+    if (modo === 'limite') return errorDeAnthropic(429, 'rate_limit_error');
+    const pedido = JSON.parse(body) as { model: string };
+    return Response.json({
+        id: 'msg_falso',
+        type: 'message',
+        role: 'assistant',
+        model: pedido.model,
+        content: modo === 'rechazo' ? [] : [{ type: 'text', text: JSON.stringify(kick.claude.resumen) }],
+        stop_reason: modo === 'rechazo' ? 'refusal' : 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1_000, output_tokens: 200 },
+    });
 }
 
 export async function clavesRsa(): Promise<{ pem: string; privada: CryptoKey }> {
@@ -37,13 +76,14 @@ export async function firmar(privada: CryptoKey, id: string, ts: string, body: s
 /** Reemplaza `fetch` por un Kick falso. Devuelve su estado para inspeccionarlo. */
 export async function instalarKickFalso(usuario = { user_id: 77, name: 'uplifto' }): Promise<KickFalso> {
     const { pem, privada } = await clavesRsa();
-    const kick: KickFalso = { pedidos: [], pem, privada, usuario };
+    const kick: KickFalso = { pedidos: [], pem, privada, usuario, claude: { modo: 'ok', resumen: RESUMEN_FALSO } };
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (entrada, init) => {
         const req = new Request(entrada, init);
         const url = new URL(req.url);
         const body = req.body ? new TextDecoder().decode(await req.arrayBuffer()) : '';
         kick.pedidos.push({ method: req.method, url: req.url, body });
         const ruta = `${req.method} ${url.origin}${url.pathname}`;
+        if (url.origin === 'https://api.anthropic.com') return claudeFalso(kick, ruta, body);
         switch (ruta) {
             case 'POST https://id.kick.com/oauth/token':
                 return Response.json({ access_token: 'acc', refresh_token: 'ref', expires_in: 3600 });

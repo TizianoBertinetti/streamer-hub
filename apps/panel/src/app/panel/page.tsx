@@ -1,20 +1,24 @@
-import type { EstadoPanel } from '@relay-oficial/shared';
+import type { EstadoPanel, StreamPanel } from '@relay-oficial/shared';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { hace } from '@/lib/eventos';
-import { estado, relayUrl, SesionVencida } from '@/lib/relay';
+import { estado, relayUrl, SesionVencida, streams } from '@/lib/relay';
 import { COOKIE_SESION } from '@/lib/sesion';
 import { EventosEnVivo } from './EventosEnVivo';
+import { Historial } from './Historial';
+import { ResumenesIA } from './ResumenesIA';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Panel() {
+export default async function Panel({ searchParams }: { searchParams: Promise<{ ia?: string; motivo?: string }> }) {
     const session = (await cookies()).get(COOKIE_SESION)?.value;
     if (!session) redirect('/');
 
+    const { ia, motivo } = await searchParams;
     let datos: EstadoPanel;
+    let lista: StreamPanel[];
     try {
-        datos = await estado(session);
+        [datos, lista] = await Promise.all([estado(session), streams(session)]);
     } catch (e) {
         if (e instanceof SesionVencida) redirect('/salir-vencida');
         throw e;
@@ -62,6 +66,15 @@ export default async function Panel() {
 
             <section className="hoja">
                 <EventosEnVivo relayUrl={relayUrl()} />
+            </section>
+
+            <section className="hoja">
+                <h2>Historial</h2>
+                <Historial streams={lista} />
+            </section>
+
+            <section className="hoja">
+                <ResumenesIA ia={datos.ia} {...(ia ? { aviso: ia } : {})} {...(motivo ? { motivo } : {})} />
             </section>
         </main>
     );

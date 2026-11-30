@@ -65,6 +65,7 @@ describe('GET /api/estado', () => {
             user: { id: userId, name: 'uplifto' },
             kick: { conectado: true, suscripciones: 2 },
             ultimoEvento: null,
+            ia: { clave: null, activo: false, resumenesHoy: 0 },
         });
 
         await webhook(kick, { broadcaster: { user_id: userId }, content: 'hola' });
