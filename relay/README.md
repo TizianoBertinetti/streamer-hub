@@ -25,7 +25,8 @@ Kick ──webhooks firmados──▶ Worker ──▶ Durable Object (uno por c
 
 Con **especificación primero** y agentes de IA. Cada parte empieza como un documento en [`specs/`](specs/) con su
 fecha; después se implementa con tests en el runtime real de Workers. Las reglas para los agentes están en
-[`CLAUDE.md`](CLAUDE.md).
+[`CLAUDE.md`](CLAUDE.md). **[Cómo se construyó](docs/como-se-construyo.md)** cuenta qué decidí yo, qué hizo el agente,
+qué se encontró en el código viejo y qué hubo que corregir.
 
 | Especificación | Tema |
 |---|---|
