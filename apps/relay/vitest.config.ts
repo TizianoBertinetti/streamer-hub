@@ -9,6 +9,7 @@ export default defineConfig({
             miniflare: {
                 bindings: {
                     PUBLIC_URL: 'https://relay.test',
+                    PANEL_URL: 'https://panel.test',
                     KICK_CLIENT_ID: 'cliente',
                     KICK_CLIENT_SECRET: 'secreto',
                 },

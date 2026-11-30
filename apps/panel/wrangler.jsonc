@@ -1,0 +1,17 @@
+{
+  // Panel web de RelayOficial (Next.js con @opennextjs/cloudflare). specs/004-panel.md
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "relay-oficial-panel",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  // El panel le habla al relay por service binding: Cloudflare no deja que un Worker llame por URL
+  // a otro del mismo subdominio workers.dev (error 1042). RELAY_URL queda para el WebSocket del navegador.
+  "services": [{ "binding": "RELAY", "service": "relay-oficial" }],
+  "vars": {
+    // El relay al que habla el panel (servidor a servidor, y el WebSocket desde el navegador)
+    "RELAY_URL": "https://relay-oficial.tizianob.workers.dev"
+  }
+}

@@ -78,3 +78,23 @@ export function pedidoPermitido(method: string, path: string): boolean {
         (method === 'DELETE' && /^\/public\/v1\/chat\/[\w-]{1,64}$/.test(path))
     );
 }
+
+// --- API del panel (specs/004-panel.md). No es parte del contrato con la app. ---
+
+/** Respuesta de `GET /api/estado`. */
+export interface EstadoPanel {
+    user: UsuarioKick | null;
+    kick: { conectado: boolean; suscripciones: number };
+    /** Hora del último evento recibido, en ms desde epoch, o null si no hubo. */
+    ultimoEvento: number | null;
+}
+
+/** Respuesta de `POST /api/ticket`: para abrir `/ws?ticket=…` desde el navegador. */
+export interface TicketWs {
+    ticket: string;
+    /** Cuándo vence, en ms desde epoch. */
+    vence: number;
+}
+
+/** Vida de un ticket del WebSocket, en segundos (el mínimo que acepta Workers KV). */
+export const VIDA_TICKET_S = 60;

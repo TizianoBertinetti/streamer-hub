@@ -4,7 +4,7 @@
 // por webhook los eventos de su canal y se los pasa a su app por WebSocket. La clave secreta de la app de Kick
 // vive solo acá: Kick la pide para canjear y renovar los tokens.
 
-import { PAIR_RE, type PedidoKick, type RespuestaPair } from '@relay-oficial/shared';
+import { PAIR_RE, VIDA_TICKET_S, type PedidoKick, type RespuestaPair, type TicketWs } from '@relay-oficial/shared';
 import type { Canal } from './canal';
 import { pagina } from './html';
 import {
@@ -19,7 +19,7 @@ import {
     usuarioActual,
     verificarFirma,
 } from './kick';
-import { borrarSesion, guardarSesion, leerSesion, renovarSiHaceFalta } from './sesiones';
+import { borrarSesion, crearTicket, guardarSesion, leerSesion, renovarSiHaceFalta, usarTicket } from './sesiones';
 
 export { Canal } from './canal';
 
@@ -37,15 +37,24 @@ function bearer(request: Request): string {
     return auth.startsWith('Bearer ') ? auth.slice(7) : '';
 }
 
+interface EstadoLogin {
+    verifier: string;
+    pair: string;
+    vuelta?: 'app' | 'panel';
+}
+
 async function login(url: URL, env: Env): Promise<Response> {
     const pair = url.searchParams.get('pair') ?? '';
     if (!PAIR_RE.test(pair)) return pagina('Falta el código', 'Abrí el login desde Streamer Hub.', 400);
     if (!env.KICK_CLIENT_ID || !env.KICK_CLIENT_SECRET) {
         return pagina('El relay no está configurado', 'Faltan las claves de la app de Kick.', 503);
     }
+    // Solo se vuelve al panel si el relay lo tiene configurado: nunca a una URL que venga en el pedido
+    const vuelta = url.searchParams.get('vuelta') === 'panel' && env.PANEL_URL ? 'panel' : 'app';
     const { verifier, challenge } = await pkce();
     const state = tokenAlAzar(24);
-    await env.RELAY_KV.put(`state:${state}`, JSON.stringify({ verifier, pair }), { expirationTtl: DIEZ_MINUTOS });
+    const guardado: EstadoLogin = { verifier, pair, vuelta };
+    await env.RELAY_KV.put(`state:${state}`, JSON.stringify(guardado), { expirationTtl: DIEZ_MINUTOS });
     return Response.redirect(
         urlDeAutorizacion({ clientId: env.KICK_CLIENT_ID, redirectUri: `${env.PUBLIC_URL}/callback`, state, challenge }),
         302,
@@ -54,7 +63,7 @@ async function login(url: URL, env: Env): Promise<Response> {
 
 async function callback(url: URL, env: Env): Promise<Response> {
     const state = url.searchParams.get('state') ?? '';
-    const guardado = await env.RELAY_KV.get<{ verifier: string; pair: string }>(`state:${state}`, 'json');
+    const guardado = await env.RELAY_KV.get<EstadoLogin>(`state:${state}`, 'json');
     if (!guardado) return pagina('Se venció el login', 'Volvé a tocar «Conectar con Kick» en Streamer Hub.', 400);
     await env.RELAY_KV.delete(`state:${state}`);
     if (url.searchParams.get('error')) return pagina('No se conectó', 'Cancelaste el permiso en Kick.', 400);
@@ -75,6 +84,9 @@ async function callback(url: URL, env: Env): Promise<Response> {
     await guardarSesion(env.RELAY_KV, session, user.id);
     const resultado: RespuestaPair = { ok: true, session, user };
     await env.RELAY_KV.put(`pair:${guardado.pair}`, JSON.stringify(resultado), { expirationTtl: DIEZ_MINUTOS });
+    if (guardado.vuelta === 'panel') {
+        return Response.redirect(`${env.PANEL_URL}/entrar?pair=${encodeURIComponent(guardado.pair)}`, 302);
+    }
     return pagina('Listo', `Conectado como ${user.name || 'tu canal'}. Ya podés volver a Streamer Hub.`);
 }
 
@@ -112,31 +124,60 @@ async function webhook(request: Request, env: Env): Promise<Response> {
     return new Response('ok');
 }
 
-async function conSesion(request: Request, url: URL, env: Env): Promise<Response> {
-    const session = url.pathname === '/ws' ? url.searchParams.get('session') : bearer(request);
+const sinSesion = (): Response => new Response('sesión inválida', { status: 401 });
+
+async function webSocket(request: Request, url: URL, env: Env): Promise<Response> {
+    // El panel entra con un ticket de un solo uso; la app, con su sesión (specs/004)
+    const ticket = url.searchParams.get('ticket');
+    if (ticket !== null) {
+        const userId = await usarTicket(env.RELAY_KV, ticket);
+        return userId === null ? sinSesion() : canal(env, userId).fetch(request);
+    }
+    const session = url.searchParams.get('session');
     const sesion = await leerSesion(env.RELAY_KV, session);
-    if (!sesion || !session) return new Response('sesión inválida', { status: 401 });
+    if (!sesion || !session) return sinSesion();
+    await renovarSiHaceFalta(env.RELAY_KV, session, sesion);
+    return canal(env, sesion.userId).fetch(request);
+}
+
+async function conSesion(request: Request, ruta: string, env: Env): Promise<Response> {
+    const session = bearer(request);
+    const sesion = await leerSesion(env.RELAY_KV, session);
+    if (!sesion) return sinSesion();
     const stub = canal(env, sesion.userId);
 
-    if (url.pathname === '/ws') {
-        await renovarSiHaceFalta(env.RELAY_KV, session, sesion);
-        return stub.fetch(request);
-    }
-    if (url.pathname === '/kick') {
-        let pedido: PedidoKick;
-        try {
-            pedido = await request.json();
-        } catch {
-            return Response.json({ ok: false, error: 'json' }, { status: 400 });
+    switch (ruta) {
+        case 'POST /kick': {
+            let pedido: PedidoKick;
+            try {
+                pedido = await request.json();
+            } catch {
+                return Response.json({ ok: false, error: 'json' }, { status: 400 });
+            }
+            const { status, cuerpo } = await stub.pedirAKick(pedido);
+            return Response.json(cuerpo, { status });
         }
-        const { status, cuerpo } = await stub.pedirAKick(pedido);
-        return Response.json(cuerpo, { status });
+        case 'POST /logout':
+            // La app cierra sesión: se olvida el canal entero (contrato de la spec 002)
+            await borrarSesion(env.RELAY_KV, session);
+            await stub.olvidar();
+            return Response.json({ ok: true });
+        case 'GET /api/estado':
+            return Response.json(await stub.estado());
+        case 'POST /api/ticket': {
+            const ticket = await crearTicket(env.RELAY_KV, sesion.userId);
+            return Response.json({ ticket, vence: Date.now() + VIDA_TICKET_S * 1000 } satisfies TicketWs);
+        }
+        case 'POST /api/salir':
+            // El panel cierra sesión: solo su sesión; la app sigue conectada
+            await borrarSesion(env.RELAY_KV, session);
+            return Response.json({ ok: true });
+        default:
+            return new Response('no', { status: 404 });
     }
-    // POST /logout
-    await borrarSesion(env.RELAY_KV, session);
-    await stub.olvidar();
-    return Response.json({ ok: true });
 }
+
+const RUTAS_CON_SESION = new Set(['POST /kick', 'POST /logout', 'GET /api/estado', 'POST /api/ticket', 'POST /api/salir']);
 
 export default {
     async fetch(request, env): Promise<Response> {
@@ -150,9 +191,8 @@ export default {
             }
             if (ruta === 'POST /webhook') return await webhook(request, env);
             if (ruta === 'GET /health') return Response.json({ ok: true });
-            if (ruta === 'GET /ws' || ruta === 'POST /kick' || ruta === 'POST /logout') {
-                return await conSesion(request, url, env);
-            }
+            if (ruta === 'GET /ws') return await webSocket(request, url, env);
+            if (RUTAS_CON_SESION.has(ruta)) return await conSesion(request, ruta, env);
             return new Response('no', { status: 404 });
         } catch (e) {
             const detalle = e instanceof Error ? e.message : String(e);

@@ -6,6 +6,7 @@ import {
     BUFFER_MAX,
     BUFFER_MS,
     pedidoPermitido,
+    type EstadoPanel,
     WS_SESION_CERRADA,
     type PedidoKick,
     type RespuestaKick,
@@ -36,9 +37,28 @@ export class Canal extends DurableObject<Env> {
         );
     }
 
-    /** Después del login: tokens, usuario y las suscripciones que creó Kick. */
+    /**
+     * Después del login: tokens, usuario y las suscripciones que creó Kick. Los ids se unen con los que ya había,
+     * porque un segundo login (por ejemplo, desde el panel) no debe impedir que el logout los dé de baja (specs/004).
+     */
     async preparar(tokens: Tokens, user: UsuarioKick, suscripciones: string[]): Promise<void> {
-        await this.ctx.storage.put({ tokens, user, suscripciones });
+        const antes = (await this.ctx.storage.get<string[]>('suscripciones')) ?? [];
+        await this.ctx.storage.put({ tokens, user, suscripciones: [...new Set([...antes, ...suscripciones])] });
+    }
+
+    /** Lo que muestra el panel (specs/004). */
+    async estado(): Promise<EstadoPanel> {
+        const [user, tokens, suscripciones, ultimoEvento] = await Promise.all([
+            this.usuario(),
+            this.ctx.storage.get<Tokens>('tokens'),
+            this.ctx.storage.get<string[]>('suscripciones'),
+            this.ctx.storage.get<number>('ultimoEvento'),
+        ]);
+        return {
+            user: user ?? null,
+            kick: { conectado: Boolean(tokens), suscripciones: suscripciones?.length ?? 0 },
+            ultimoEvento: ultimoEvento ?? null,
+        };
     }
 
     async usuario(): Promise<UsuarioKick | undefined> {
@@ -54,6 +74,7 @@ export class Canal extends DurableObject<Env> {
         if (!nuevo) return 'repetido';
 
         const mensaje = JSON.stringify({ type, data, at: ahora });
+        await this.ctx.storage.put('ultimoEvento', ahora);
         this.sql.exec('INSERT INTO buffer (at, mensaje) VALUES (?, ?)', ahora, mensaje);
         this.sql.exec('DELETE FROM buffer WHERE at < ?', ahora - BUFFER_MS);
         this.sql.exec('DELETE FROM buffer WHERE n NOT IN (SELECT n FROM buffer ORDER BY n DESC LIMIT ?)', BUFFER_MAX);
