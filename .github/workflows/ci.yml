@@ -28,7 +28,8 @@ jobs:
           "CMAKE_GENERATOR=$gen" >> $env:GITHUB_ENV
           "Generador: $gen"
           # Los MSVC nuevos no aceptan los encabezados de compatibilidad de espeak-ng (ver msvc_compat.h)
-          "CFLAGS=/FI$env:GITHUB_WORKSPACE\.github\msvc_compat.h" >> $env:GITHUB_ENV
+          # (cl.exe lee la variable CL en cada llamada, también las que hace MSBuild)
+          "CL=/FI$env:GITHUB_WORKSPACE\.github\msvc_compat.h" >> $env:GITHUB_ENV
       # Las pruebas contra Kick, YouTube y TikTok reales están marcadas con #[ignore]
       - run: cargo test --workspace
 
