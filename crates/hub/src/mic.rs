@@ -281,7 +281,8 @@ pub enum MicOrder {
     Speaking(bool),
     /// Revisar si está instalado el reconocimiento de voz.
     Check,
-    Install,
+    /// Instalar whisper.cpp en esa carpeta (si falta) con ese modelo.
+    Install(std::path::PathBuf, String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -291,8 +292,10 @@ pub enum MicEvent {
     Level(f32),
     Heard(String),
     Log(String),
-    /// Si faster-whisper está instalado.
+    /// Si hay reconocimiento de voz instalado.
     Available(bool),
+    /// Cuánto va la instalación, de 0 a 1.
+    Installing(f64),
     Installed(Result<(), String>),
 }
 
@@ -424,14 +427,22 @@ pub fn spawn(whisper: Whisper, emit: impl Fn(MicEvent) + Send + Sync + 'static) 
                 }
                 Input::Order(MicOrder::Check) => {
                     let emit = emit.clone();
-                    runtime.spawn(async move { emit(MicEvent::Available(whisper::find_python().await.is_some())) });
+                    runtime.spawn(async move { emit(MicEvent::Available(whisper::available().await)) });
                     GateOut::Nothing
                 }
-                Input::Order(MicOrder::Install) => {
+                Input::Order(MicOrder::Install(dir, model)) => {
                     let emit = emit.clone();
                     runtime.spawn(async move {
-                        let result = whisper::install().await;
-                        emit(MicEvent::Available(whisper::find_python().await.is_some()));
+                        let (progress, shown) = (emit.clone(), std::sync::atomic::AtomicI64::new(-1));
+                        // Un aviso por cada 1 %: los pedazos de la bajada son muchos
+                        let result = whisper::install_engine(&dir, &model, move |f| {
+                            let percent = (f * 100.0) as i64;
+                            if shown.swap(percent, std::sync::atomic::Ordering::Relaxed) != percent {
+                                progress(MicEvent::Installing(f));
+                            }
+                        })
+                        .await;
+                        emit(MicEvent::Available(whisper::available().await));
                         emit(MicEvent::Installed(result));
                     });
                     GateOut::Nothing

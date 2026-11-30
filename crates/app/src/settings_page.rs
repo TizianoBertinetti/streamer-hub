@@ -9,7 +9,8 @@ use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
 use creamui_render::WindowHandle;
-use creamui_widgets::{ScrollController, SelectController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{SelectController, TextController};
 use hub::backup;
 use hub::config::{Accounts, ChatFilters, Config};
 use std::cell::RefCell;
@@ -174,7 +175,7 @@ pub struct SettingsForm {
     tray: Signal<bool>,
     boot_status: Status,
     backup_status: Status,
-    scroll: ScrollController,
+    scroll: SmoothScroll,
     net: UnboundedSender<NetCommand>,
 }
 
@@ -219,7 +220,7 @@ impl SettingsForm {
             tray: Signal::new(settings["tray"].as_bool().unwrap_or(false)),
             boot_status: Signal::new(None),
             backup_status: Signal::new(None),
-            scroll: ScrollController::default(),
+            scroll: SmoothScroll::default(),
             net,
             config,
         }

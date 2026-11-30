@@ -9,7 +9,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, TextController};
 use hub::alerts::{Alert, AlertInput};
 use hub::casino::{self, Casino};
 use hub::config::Config;
@@ -43,7 +44,7 @@ pub struct PointsPage {
     casino_form: SectionForm,
     net: UnboundedSender<NetCommand>,
     tab: Signal<usize>,
-    scrolls: [ScrollController; 3],
+    scrolls: [SmoothScroll; 3],
     points_log: Signal<Vec<String>>,
     giveaway_log: Signal<Vec<String>>,
     casino_log: Signal<Vec<String>>,
@@ -93,7 +94,7 @@ impl PointsPage {
             casino_form,
             net,
             tab: Signal::new(0),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             points_log: Signal::new(Vec::new()),
             giveaway_log: Signal::new(Vec::new()),
             casino_log: Signal::new(Vec::new()),

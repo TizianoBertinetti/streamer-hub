@@ -10,7 +10,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, TextController};
 use hub::commands::{default_settings, make_command, Draft, make_timer, Commands, Lookup, MAX_COMMANDS, MAX_TIMERS, SECTION, VARIABLES};
 use hub::config::Config;
 use hub::kick_account::AccountOrder;
@@ -35,7 +36,7 @@ pub struct CommandsPage {
     form: SectionForm,
     net: UnboundedSender<NetCommand>,
     tab: Signal<usize>,
-    scrolls: [ScrollController; 2],
+    scrolls: [SmoothScroll; 2],
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
     // Editor de comandos
@@ -79,7 +80,7 @@ impl CommandsPage {
             form,
             net,
             tab: Signal::new(0),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
             selected: Signal::new(None),

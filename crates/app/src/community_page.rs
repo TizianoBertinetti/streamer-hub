@@ -9,8 +9,9 @@ use crate::Ui;
 use creamui_core::layout::{Dimension, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Styled as _};
 use creamui_reactive::Signal;
+use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::{column, fixed, row};
-use creamui_widgets::{AutoScrollController, RawButton, RawView, ScrollController, SelectController, TextController};
+use creamui_widgets::{AutoScrollController, RawButton, RawView, SelectController, TextController};
 use hub::community::{default_settings, layout_of, Community, BOARDS, ELEMENTS, GOAL_KINDS, POLL_MAX_OPTIONS, POSITIONS, PRED_MAX_OPTIONS};
 use hub::config::Config;
 use serde_json::{json, Value};
@@ -39,7 +40,7 @@ pub struct CommunityPage {
     tab: Signal<usize>,
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
-    scrolls: [ScrollController; 4],
+    scrolls: [SmoothScroll; 4],
     since_save: Rc<Cell<u32>>,
     poll_question: TextController,
     poll_options: Vec<TextController>,
@@ -81,7 +82,7 @@ impl CommunityPage {
             tab: Signal::new(0),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             since_save: Rc::new(Cell::new(0)),
             poll_question: TextController::default(),
             poll_options: (0..POLL_MAX_OPTIONS).map(|_| TextController::default()).collect(),

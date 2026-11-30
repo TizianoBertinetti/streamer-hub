@@ -9,8 +9,9 @@ use crate::Ui;
 use creamui_core::layout::{AlignItems, Dimension, JustifyContent, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, StateStyle, Styled as _};
 use creamui_reactive::Signal;
+use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::{column, row};
-use creamui_widgets::{AutoScrollController, RawButton, RawView, ScrollController, SelectController, TextController};
+use creamui_widgets::{AutoScrollController, RawButton, RawView, SelectController, TextController};
 use hub::alerts::AlertInput;
 use hub::config::Config;
 use hub::deck::{beep, default_settings, Action, Deck, Order, Saved, ACTIONS, DECK_PAGES, DECK_PER_PAGE, EVENT_NAMES, MAX_CHAIN, PLATFORM_NAMES};
@@ -125,7 +126,7 @@ pub struct DeckPage {
     net: UnboundedSender<NetCommand>,
     tab: Signal<usize>,
     key_page: Signal<usize>,
-    scrolls: [ScrollController; 3],
+    scrolls: [SmoothScroll; 3],
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
     version: Signal<u64>,
@@ -154,7 +155,7 @@ impl DeckPage {
             net,
             tab: Signal::new(0),
             key_page: Signal::new(0),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
             version: Signal::new(0),

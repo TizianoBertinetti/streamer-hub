@@ -367,7 +367,7 @@ pub(super) fn subtitles_prefs(page: &ClipperPage) -> BoxedWidget {
             form.check_in("Todo en mayúsculas", "editor", "upper"),
             field("Reconocimiento", form.choice_in("editor", "model", &MODELS)),
             field("Idioma", form.choice_in("editor", "language", &LANGUAGES)),
-            note("Usa faster-whisper en tu compu: se instala desde Personajes IA → IA y chat. Sin él, los clips salen sin subtítulos."),
+            note("Usa whisper.cpp en tu compu. No viene con el programa: se instala aparte desde Personajes IA → IA y chat. Sin él, los clips salen sin subtítulos."),
         ],
     )
 }

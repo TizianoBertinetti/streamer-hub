@@ -31,8 +31,8 @@ const AUTH_URL: &str = "https://id.kick.com/oauth/authorize";
 const TOKEN_URL: &str = "https://id.kick.com/oauth/token";
 const API: &str = "https://api.kick.com/public/v1";
 const FILE: &str = "kick_account.json";
-/// La dirección del relay publicado. Vacía: todavía no hay relay (igual que en la app en Python).
-pub const RELAY_URL: &str = "";
+/// La dirección del relay publicado (repo RelayOficial). Se puede pisar con `kick_relay.url` en los ajustes.
+pub const RELAY_URL: &str = "https://relay-oficial.tizianob.workers.dev";
 const LOGIN_SECONDS: u64 = 300;
 const GIFT_WINDOW: f64 = 15.0;
 

@@ -9,7 +9,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::{BoxedWidget, Styled as _};
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, TextController};
 use hub::config::Config;
 use hub::subathon::{default_settings, fmt_amount, fmt_time, Subathon};
 use hub::summary::now_secs;
@@ -38,7 +39,7 @@ pub struct SubathonPage {
     tab: Signal<usize>,
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
-    scrolls: [ScrollController; 3],
+    scrolls: [SmoothScroll; 3],
     manual: TextController,
     reward_title: TextController,
     reward_seconds: TextController,
@@ -65,7 +66,7 @@ impl SubathonPage {
             tab: Signal::new(0),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             manual: TextController::new("5"),
             reward_title: TextController::default(),
             reward_seconds: TextController::new("60"),

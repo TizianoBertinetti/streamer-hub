@@ -9,7 +9,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, TextController};
 use hub::config::Config;
 use hub::emotes::{default_settings, kind_name, parse_7tv_link, EmoteLibrary, EmoteTracker, Source, SourceResult, CACHE_FILE};
 use hub::summary::{local_time, now_secs};
@@ -46,7 +47,7 @@ pub struct EmotesPage {
     form: SectionForm,
     net: UnboundedSender<NetCommand>,
     tab: Signal<usize>,
-    scrolls: [ScrollController; 2],
+    scrolls: [SmoothScroll; 2],
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
     blocked: TextController,
@@ -75,7 +76,7 @@ impl EmotesPage {
             form,
             net,
             tab: Signal::new(0),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
             blocked: TextController::new(blocked.join(", ")),

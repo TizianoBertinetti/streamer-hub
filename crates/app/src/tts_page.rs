@@ -8,7 +8,7 @@ use crate::Ui;
 use creamui_core::layout::{Dimension, Size as LayoutSize, Style};
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{ScrollView, SelectController, TextController};
+use creamui_widgets::{SelectController, TextController};
 use hub::tts::{
     clean_setting, clean_voice_command, parse_replacements, replacements_text, short_voice_name, split_list, NEURAL_PREFIX, ONLINE_PREFIX,
 };
@@ -206,7 +206,7 @@ fn voices_panel(ui: &Ui, state: &TtsState) -> BoxedWidget {
         .collect();
     let list = if rows.is_empty() { vec![text("Buscando voces instaladas…", pal().ink, 13.0, 30.0)] } else { rows };
     let style = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..Default::default() };
-    let content = Box::new(ScrollView::controlled(style, ui.scrolls[4].clone()).with_children(list));
+    let content = Box::new(ui.scrolls[4].view(style, list));
     panel("Voces disponibles", vec![list_box(150.0, content), note("Tildá las voces que se pueden usar desde el chat y elegí una para editarla.")])
 }
 
@@ -305,7 +305,7 @@ fn queue_panel(ui: &Ui, state: &TtsState) -> BoxedWidget {
         })
         .collect();
     let style = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..Default::default() };
-    let queue = Box::new(ScrollView::controlled(style, ui.scrolls[5].clone()).with_children(rows));
+    let queue = Box::new(ui.scrolls[5].view(style, rows));
     let send = |command: TtsCommand| {
         let control = ui.tts_control.clone();
         move || control.send(command.clone())

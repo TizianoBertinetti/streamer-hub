@@ -9,7 +9,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::{BoxedWidget, Styled as _};
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, SelectController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, SelectController, TextController};
 use hub::chaos::link::LinkEvent;
 use hub::chaos::{
     self, check_rdr2, default_settings, has_rdr2_bundle, install_rdr2, modifier_name, phase_name, rarity_name, read_mod_config, severity_name, write_mod_values, write_rdr2_config, Chaos, ModConfig, EVENT_ACTIONS,
@@ -51,7 +52,7 @@ pub struct ChaosPage {
     form: SectionForm,
     net: UnboundedSender<NetCommand>,
     tab: Signal<usize>,
-    scrolls: [ScrollController; 4],
+    scrolls: [SmoothScroll; 4],
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
     version: Signal<u64>,
@@ -96,7 +97,7 @@ impl ChaosPage {
             form,
             net,
             tab: Signal::new(0),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
             version: Signal::new(0),

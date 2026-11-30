@@ -46,7 +46,7 @@ pub enum NeuralEvent {
     Done(Result<String, String>),
 }
 
-async fn download_file(url: &str, dest: &Path, progress: &impl Fn(f64)) -> Result<(), String> {
+pub(crate) async fn download_file(url: &str, dest: &Path, progress: &impl Fn(f64)) -> Result<(), String> {
     let response = reqwest::get(url).await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
     let total = response.content_length().unwrap_or(0) as f64;
     let part = dest.with_extension("part");
