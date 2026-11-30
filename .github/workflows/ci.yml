@@ -29,9 +29,17 @@ jobs:
           "Generador: $gen"
           # espeak-ng no compila con el compilador de VS 2026: si está el de VS 2022 (v143), se usa ese
           $vsDir = & $vswhere -latest -products * -property installationPath
-          $toolsets = Get-ChildItem "$vsDir\MSBuild\Microsoft\VC\*\Platforms\x64\PlatformToolsets" -Directory | Select-Object -ExpandProperty Name -Unique
+          $toolsets = Get-ChildItem "$vsDir\MSBuild\Microsoft\VC\*\Platforms\x64\PlatformToolsets\*" -Directory | Select-Object -ExpandProperty Name -Unique
           "Toolsets: $($toolsets -join ', ')"
-          if ($major -ne '17' -and $toolsets -contains 'v143') { "CMAKE_GENERATOR_TOOLSET=v143" >> $env:GITHUB_ENV; "Toolset: v143" }
+          if ($major -ne '17') {
+            if ($toolsets -notcontains 'v143') {
+              "Instalando el compilador de VS 2022 (v143)"
+              $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vs_installer.exe"
+              Start-Process $installer -ArgumentList "modify --installPath `"$vsDir`" --add Microsoft.VisualStudio.Component.VC.v143.x86.x64 --quiet --norestart --nocache" -Wait -NoNewWindow
+            }
+            "CMAKE_GENERATOR_TOOLSET=v143" >> $env:GITHUB_ENV
+            "Toolset: v143"
+          }
       # Las pruebas contra Kick, YouTube y TikTok reales están marcadas con #[ignore]
       - run: cargo test --workspace
 
