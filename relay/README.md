@@ -1,11 +1,11 @@
 # RelayOficial
 
-[![CI](https://github.com/TizianoBertinetti/RelayOficial/actions/workflows/ci.yml/badge.svg)](https://github.com/TizianoBertinetti/RelayOficial/actions/workflows/ci.yml)
+[![CI](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/ci.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-estricto-3178C6?logo=typescript&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20Durable%20Objects-F38020?logo=cloudflare&logoColor=white)
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue)
 
-**El puente entre la API oficial de Kick y [Streamer Hub](https://github.com/TizianoBertinetti/streamer-hub).**
+**El puente entre la API oficial de Kick y [Streamer Hub](../README.md).** Vive en la carpeta `relay/` del repo de Streamer Hub; los comandos de abajo se corren desde acá.
 
 Kick manda los eventos de un canal (chat, follows, subs, regalos, KICKs, canjes) solo por webhook a una URL
 pública, y pide la clave secreta de la app para el login. Ninguna de las dos cosas puede vivir en la PC de cada
