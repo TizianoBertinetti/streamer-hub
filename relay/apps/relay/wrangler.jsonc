@@ -1,0 +1,26 @@
+{
+  // Relay oficial de Kick para Streamer Hub. Cómo publicarlo: README.md de la raíz.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "relay-oficial",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    // URL pública del Worker: también va en la app de Kick como Redirect URI (<esta>/callback)
+    // y Webhook URL (<esta>/webhook)
+    "PUBLIC_URL": "https://relay-oficial.tizianob.workers.dev",
+    // El panel web: el login con `vuelta=panel` termina en <esta>/entrar (specs/004)
+    "PANEL_URL": "https://relay-oficial-panel.tizianob.workers.dev"
+  },
+  // Secretos: `wrangler secret put` en producción, `.dev.vars` en local
+  "secrets": { "required": ["KICK_CLIENT_ID", "KICK_CLIENT_SECRET", "CLAVE_MAESTRA"] },
+  "durable_objects": {
+    "bindings": [{ "name": "CANAL", "class_name": "Canal" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canal"] }],
+  "kv_namespaces": [
+    // Creado con `wrangler kv namespace create RELAY_KV`
+    { "binding": "RELAY_KV", "id": "82570e4619cb43aca273714f2c2f4a9e" }
+  ]
+}
