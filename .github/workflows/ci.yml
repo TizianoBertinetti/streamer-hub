@@ -16,6 +16,15 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # .cargo/config.toml fija el Visual Studio de la PC de desarrollo; acá se usa el que tenga la máquina
+      - name: Generador de CMake para el Visual Studio instalado
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property catalog_productLineVersion
+          $major = (& $vswhere -latest -products * -property installationVersion).Split('.')[0]
+          "CMAKE_GENERATOR=Visual Studio $major $vs" >> $env:GITHUB_ENV
+          "Generador: Visual Studio $major $vs"
       # Las pruebas contra Kick, YouTube y TikTok reales están marcadas con #[ignore]
       - run: cargo test --workspace
 
