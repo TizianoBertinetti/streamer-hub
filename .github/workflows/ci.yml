@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Tipos de Cloudflare al día con wrangler.jsonc
+        run: |
+          npm run typegen -w @relay-oficial/relay
+          git diff --exit-code apps/relay/worker-configuration.d.ts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test

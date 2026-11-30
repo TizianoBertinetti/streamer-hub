@@ -1,0 +1,80 @@
+// Contrato entre el relay y Streamer Hub (specs/002-contrato-app.md).
+// Cambiar algo acá rompe la app de escritorio: hacerlo solo junto con un cambio en la app.
+
+/** Código que genera la app para unir el login del navegador con su sesión. */
+export const PAIR_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+/** Eventos de Kick que el relay pide para cada canal (todos versión 1). */
+export const EVENTOS_KICK = [
+    'chat.message.sent',
+    'channel.followed',
+    'channel.subscription.new',
+    'channel.subscription.renewal',
+    'channel.subscription.gifts',
+    'kicks.gifted',
+    'channel.reward.redemption.updated',
+    'livestream.status.updated',
+] as const;
+
+export type EventoKick = (typeof EVENTOS_KICK)[number];
+
+/** Permisos de OAuth que pide el relay. */
+export const SCOPES_KICK = [
+    'user:read',
+    'channel:read',
+    'events:subscribe',
+    'chat:write',
+    'moderation:ban',
+    'moderation:chat_message:manage',
+    'channel:rewards:read',
+] as const;
+
+export interface UsuarioKick {
+    id: number;
+    name: string;
+}
+
+/** Respuesta de `GET /pair/<X>`. */
+export type RespuestaPair =
+    | { ok: false; pending?: true }
+    | { ok: true; session: string; user: UsuarioKick };
+
+/** Primer mensaje del WebSocket. */
+export interface MensajeHola {
+    type: 'relay.hello';
+    data: { user: Partial<UsuarioKick> };
+}
+
+/** Un evento de Kick reenviado a la app. `at` es la hora de llegada al relay, en ms desde epoch. */
+export interface MensajeEvento {
+    type: string;
+    data: unknown;
+    at: number;
+}
+
+export type MensajeWs = MensajeHola | MensajeEvento;
+
+/** Lo que la app puede pedirle a Kick por `POST /kick`. */
+export interface PedidoKick {
+    method: string;
+    path: string;
+    body?: Record<string, unknown>;
+}
+
+export type RespuestaKick = { ok: true; data: unknown } | { ok: false; error: string };
+
+/** Código de cierre del WebSocket cuando la sesión se cerró. */
+export const WS_SESION_CERRADA = 4001;
+
+/** Ventana y tamaño del buffer de reconexión. */
+export const BUFFER_MS = 2 * 60 * 1000;
+export const BUFFER_MAX = 50;
+
+/** Operaciones permitidas por `POST /kick`: solo escribir y moderar en el canal propio. */
+export function pedidoPermitido(method: string, path: string): boolean {
+    return (
+        (method === 'POST' && path === '/public/v1/chat') ||
+        ((method === 'POST' || method === 'DELETE') && path === '/public/v1/moderation/bans') ||
+        (method === 'DELETE' && /^\/public\/v1\/chat\/[\w-]{1,64}$/.test(path))
+    );
+}
