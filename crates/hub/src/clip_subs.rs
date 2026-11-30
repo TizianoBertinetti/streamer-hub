@@ -4,7 +4,8 @@
 use crate::whisper::Word;
 use serde_json::Value;
 
-pub const MODELS: [(&str, &str); 2] = [("small", "Rápido (small, ~500 MB)"), ("medium", "Más preciso (medium, ~1.5 GB)")];
+/// Los modelos de reconocimiento (comprimidos para whisper.cpp: 190, 540 y 570 MB).
+pub const MODELS: [(&str, &str); 3] = [("small", "Rápido"), ("medium", "Preciso"), ("large-v3-turbo", "El mejor")];
 pub const LANGUAGES: [(&str, &str); 4] = [("", "Detectar solo"), ("es", "Español"), ("en", "Inglés"), ("pt", "Portugués")];
 pub const STYLES: [(&str, &str); 3] = [("karaoke", "Palabra resaltada"), ("classic", "Blanco con borde"), ("box", "Caja oscura")];
 /// Color de la palabra resaltada: (clave, nombre, color .ass, rojo, verde, azul). En .ass van al revés (BGR).

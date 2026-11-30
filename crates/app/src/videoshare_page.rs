@@ -9,7 +9,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, TextController};
 use hub::config::Config;
 use hub::nowplaying::Track;
 use hub::summary::{local_time, now_secs};
@@ -90,7 +91,7 @@ pub struct VideoPage {
     songs: Channel,
     net: UnboundedSender<NetCommand>,
     tab: Signal<usize>,
-    scrolls: [ScrollController; 3],
+    scrolls: [SmoothScroll; 3],
     limit_inputs: Rc<RefCell<HashMap<&'static str, TextController>>>,
 }
 
@@ -99,7 +100,7 @@ impl VideoPage {
         let video = Channel::new(&config, "videoshare", "video", &default_settings(), None);
         let songs = Channel::new(&config, "songs", "music", &default_songs(), Some(video.engine.clone()));
         video.engine.borrow_mut().mix = Some(songs.form.peek());
-        VideoPage { video, songs, net, tab: Signal::new(0), scrolls: std::array::from_fn(|_| ScrollController::default()), limit_inputs: Rc::new(RefCell::new(HashMap::new())) }
+        VideoPage { video, songs, net, tab: Signal::new(0), scrolls: std::array::from_fn(|_| SmoothScroll::default()), limit_inputs: Rc::new(RefCell::new(HashMap::new())) }
     }
 
     /// Si acepta pedidos por chat.

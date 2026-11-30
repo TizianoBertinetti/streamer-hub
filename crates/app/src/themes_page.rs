@@ -10,8 +10,9 @@ use creamui_core::layout::{Dimension, Style};
 use creamui_core::{BoxedWidget, StateStyle, Styled as _};
 use creamui_reactive::Signal;
 use creamui_theme::Color;
+use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::{fixed, row};
-use creamui_widgets::{RawButton, RawView, ScrollController, SelectController, TextController};
+use creamui_widgets::{RawButton, RawView, SelectController, TextController};
 use hub::config::Config;
 use hub::overlay_theme::{clean_accent, clean_css, default_settings, find_preset, normalize, read_file, rgb, to_file, Preset, DEFAULT_PRESET, FONTS, KEYS, PRESETS, SECTION};
 use serde_json::{json, Value};
@@ -43,7 +44,7 @@ pub struct ThemesPage {
     accent: TextController,
     status: Signal<Option<(bool, String)>>,
     picked: Arc<Mutex<Option<Picked>>>,
-    scroll: ScrollController,
+    scroll: SmoothScroll,
 }
 
 impl ThemesPage {
@@ -65,7 +66,7 @@ impl ThemesPage {
             preview_select: SelectController::new(first),
             status: Signal::new(None),
             picked: Arc::new(Mutex::new(None)),
-            scroll: ScrollController::default(),
+            scroll: SmoothScroll::default(),
         }
     }
 

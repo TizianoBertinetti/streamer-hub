@@ -5,7 +5,7 @@ use crate::kit::*;
 use crate::pages::scroll_page;
 use crate::theme::*;
 use creamui_core::{BoxedWidget, Styled as _};
-use creamui_widgets::ScrollController;
+use crate::smooth::SmoothScroll;
 
 /// Un bloque de una hoja de ayuda.
 pub enum Doc {
@@ -36,7 +36,7 @@ pub fn has_help(key: &str) -> bool {
     sheet(key).is_some()
 }
 
-pub fn page(key: &str, scroll: &ScrollController) -> BoxedWidget {
+pub fn page(key: &str, scroll: &SmoothScroll) -> BoxedWidget {
     let mut body = Vec::new();
     for doc in sheet(key).unwrap_or_default() {
         block(doc, &mut body);

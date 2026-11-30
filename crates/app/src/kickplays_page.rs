@@ -10,7 +10,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, SelectController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, SelectController, TextController};
 use hub::config::Config;
 use hub::kickplays::{default_settings, parse_keys, preset, KickPlays, WindowsKeyboard, BROWSERS, PRESET_NAMES};
 use hub::summary::{local_time, now_secs};
@@ -35,7 +36,7 @@ pub struct KickPlaysPage {
     pub engine: Rc<RefCell<KickPlays>>,
     form: SectionForm,
     net: UnboundedSender<NetCommand>,
-    scroll: ScrollController,
+    scroll: SmoothScroll,
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
     last: Signal<Option<String>>,
@@ -77,7 +78,7 @@ impl KickPlaysPage {
             engine,
             form,
             net,
-            scroll: ScrollController::default(),
+            scroll: SmoothScroll::default(),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
             last: Signal::new(None),

@@ -9,7 +9,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, SelectController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, SelectController, TextController};
 use hub::aichar::{self, default_settings, public_dir, AiChar, AiEvent, Job, CUBISM_LICENSE_URL};
 use hub::aichar_llm::{GEMINI_MODELS, OPENAI_MODELS, PROVIDERS};
 use hub::config::Config;
@@ -71,7 +72,7 @@ pub struct AiCharPage {
     root: PathBuf,
     legacy: PathBuf,
     tab: Signal<usize>,
-    scrolls: [ScrollController; 3],
+    scrolls: [SmoothScroll; 3],
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
     talk: Signal<Vec<String>>,
@@ -94,6 +95,10 @@ pub struct AiCharPage {
     mic_error: Signal<Option<String>>,
     whisper: Signal<Option<bool>>,
     whisper_status: Notice,
+    /// Dónde instalar whisper.cpp.
+    whisper_dir: Signal<PathBuf>,
+    /// El modelo que se va a instalar.
+    whisper_pick: Signal<usize>,
     devices: Signal<(Vec<String>, Vec<String>)>,
     device_mail: Arc<Mutex<Option<(Vec<String>, Vec<String>)>>>,
     mic_device: SelectController,
@@ -102,7 +107,6 @@ pub struct AiCharPage {
 }
 
 const MIC_MODES: [(&str, &str); 3] = [("off", "Apagado"), ("push", "Pulsar para hablar"), ("always", "Siempre escuchando")];
-const WHISPER_MODELS: [(&str, &str); 2] = [("small", "Rápido (small, ~500 MB)"), ("medium", "Más preciso (medium, ~1.5 GB)")];
 const LANGUAGES: [(&str, &str); 4] = [("", "Detectar solo"), ("es", "Español"), ("en", "Inglés"), ("pt", "Portugués")];
 
 fn revealed(values: &Value) -> Value {
@@ -139,7 +143,7 @@ impl AiCharPage {
             root,
             legacy,
             tab: Signal::new(0),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
             talk: Signal::new(Vec::new()),
@@ -162,6 +166,8 @@ impl AiCharPage {
             mic_error: Signal::new(None),
             whisper: Signal::new(None),
             whisper_status: Signal::new(None),
+            whisper_dir: Signal::new(hub::whisper::default_dir()),
+            whisper_pick: Signal::new(0),
             devices: Signal::new((Vec::new(), Vec::new())),
             device_mail: Arc::new(Mutex::new(None)),
             mic_device: SelectController::new(0),
@@ -228,6 +234,7 @@ impl AiCharPage {
                 self.log.update(|list| list.push(line));
             }
             MicEvent::Available(found) => self.whisper.set(Some(found)),
+            MicEvent::Installing(f) => self.whisper_status.set(Some((true, format!("Bajando el reconocimiento de voz… {:.0} %", f * 100.0)))),
             MicEvent::Installed(Ok(())) => self.whisper_status.set(Some((true, "○ Reconocimiento de voz instalado.".to_string()))),
             MicEvent::Installed(Err(e)) => self.whisper_status.set(Some((false, format!("× No se pudo instalar: {e}")))),
         }
@@ -604,7 +611,7 @@ fn mic_settings_panel(page: &AiCharPage) -> BoxedWidget {
     );
     let mut body = vec![
         field("Micrófono", device),
-        field("Reconocimiento", choose("model", &WHISPER_MODELS)),
+        field("Reconocimiento", choose("model", &hub::clip_subs::MODELS)),
         field("Idioma", choose("language", &LANGUAGES)),
         field("Sensibilidad", threshold),
         note("Siempre escuchando: más bajo te escucha aunque hables bajito (y también el ruido)."),
@@ -612,23 +619,82 @@ fn mic_settings_panel(page: &AiCharPage) -> BoxedWidget {
         flag("No escuchar mientras habla un personaje", "mute_while_speaking", true),
         field("Salida de la voz", output),
     ];
-    match page.whisper.get() {
-        Some(true) => body.push(status_text(true, "○ Reconocimiento de voz instalado.")),
-        Some(false) => {
-            let (net, status) = (page.net.clone(), page.whisper_status.clone());
-            body.push(status_text(false, "△ Para el micrófono falta instalar faster-whisper (una vez)."));
-            body.push(line(8.0, vec![button("Instalar reconocimiento de voz", Kind::Normal, move || {
-                status.set(Some((true, "Instalando faster-whisper… puede tardar unos minutos.".to_string())));
-                let _ = net.send(NetCommand::Mic(MicOrder::Install));
-            })]));
+    match (page.whisper.get(), hub::whisper::engine_dir()) {
+        (Some(true), Some(dir)) => {
+            body.push(status_text(true, format!("○ Reconocimiento de voz instalado en {}", dir.display())));
+            body.extend(whisper_models(page, &dir));
         }
-        None => {}
+        (Some(true), None) => body.extend(install_whisper(page, status_text(true, "○ Usa faster-whisper de Python. Con whisper.cpp no hace falta Python."))),
+        (Some(false), _) => body.extend(install_whisper(page, status_text(false, "△ Falta instalar el reconocimiento de voz (una vez)."))),
+        (None, _) => {}
     }
     if let Some((ok, text)) = page.whisper_status.get() {
         body.push(status_text(ok, text));
     }
-    body.push(note("Se usa faster-whisper en tu compu (sin internet ni costo); es el mismo que los subtítulos del Clipper. La primera vez baja el modelo."));
+    body.push(note("Pasa la voz a texto en tu compu (sin internet ni costo) con whisper.cpp; es el mismo que los subtítulos del Clipper. No viene con el programa: se instala aparte, en la carpeta que elijas. Rápido alcanza para casi todo; Preciso y El mejor se equivocan menos pero tardan más. Un modelo que no esté bajado se baja la primera vez que lo usás."));
     panel_with("Micrófono y audio", vec![update], false, body)
+}
+
+/// Nombre y peso de cada modelo.
+fn model_title(index: usize) -> String {
+    let (key, name) = hub::clip_subs::MODELS[index];
+    format!("{name} · {} MB", hub::whisper::model_mb(key))
+}
+
+/// Pide bajar un modelo (y el programa, si falta) y lo deja elegido para el micrófono.
+fn download_model(page: &AiCharPage, dir: PathBuf, index: usize) {
+    let key = hub::clip_subs::MODELS[index].0;
+    page.whisper_status.set(Some((true, "Bajando el reconocimiento de voz…".to_string())));
+    page.set_mic("model", json!(key));
+    let _ = page.net.send(NetCommand::Mic(MicOrder::Install(dir, key.to_string())));
+}
+
+/// Los modelos, cuáles están bajados, y bajar o borrar cada uno.
+fn whisper_models(page: &AiCharPage, dir: &std::path::Path) -> Vec<BoxedWidget> {
+    let mut rows = Vec::new();
+    for (index, (key, _)) in hub::clip_subs::MODELS.iter().enumerate() {
+        let (owner, folder) = (page.clone(), dir.to_path_buf());
+        let action = if hub::whisper::has_model(dir, key) {
+            let state = label("Bajado", pal().ok_ink, 12.0);
+            let erase = small_button("Borrar", Kind::Ghost, move || {
+                let text = match hub::whisper::remove_model(&folder, key) {
+                    Ok(()) => (true, format!("○ Borré {}.", model_title(index))),
+                    Err(e) => (false, format!("× No se pudo borrar: {e}")),
+                };
+                owner.whisper_status.set(Some(text));
+            });
+            field_line(8.0, vec![Box::new(state), erase])
+        } else {
+            field_line(8.0, vec![small_button("Bajar", Kind::Normal, move || download_model(&owner, folder.clone(), index))])
+        };
+        rows.push(field(&model_title(index), action));
+    }
+    rows
+}
+
+/// Elegir la carpeta y el modelo, e instalar whisper.cpp.
+fn install_whisper(page: &AiCharPage, headline: BoxedWidget) -> Vec<BoxedWidget> {
+    let dir = page.whisper_dir.get();
+    let pick = page.whisper_pick.get();
+    let titles: Vec<String> = (0..hub::clip_subs::MODELS.len()).map(model_title).collect();
+    let labels: Vec<&str> = titles.iter().map(String::as_str).collect();
+    let picker_model = page.whisper_pick.clone();
+    let models = segmented(&labels, pick, move |i| picker_model.set(i));
+    let picker = page.whisper_dir.clone();
+    let choose = small_button("Elegir otra carpeta", Kind::Ghost, move || {
+        if let Some(folder) = rfd::FileDialog::new().set_title("Carpeta para el reconocimiento de voz").pick_folder() {
+            picker.set(folder.join("whisper"));
+        }
+    });
+    let (owner, target) = (page.clone(), dir.clone());
+    let total = hub::whisper::ENGINE_MB + hub::whisper::model_mb(hub::clip_subs::MODELS[pick].0);
+    vec![
+        headline,
+        paragraph("Versión a instalar (después podés bajar las otras):", pal().ink_2, 12.0),
+        line(0.0, vec![models]),
+        paragraph(format!("Se instala en {} (unos {total} MB)", dir.display()), pal().ink_2, 12.0),
+        line(8.0, vec![button("Instalar reconocimiento de voz", Kind::Normal, move || download_model(&owner, target.clone(), pick)), choose]),
+    ]
 }
 
 fn panel_tab(ui: &Ui, page: &AiCharPage) -> BoxedWidget {

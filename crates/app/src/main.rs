@@ -36,6 +36,7 @@ mod points_page;
 mod preview_page;
 mod section_form;
 mod settings_page;
+mod smooth;
 mod subathon_page;
 mod summary_page;
 mod theme;
@@ -52,8 +53,9 @@ use creamui_core::layout::{AlignItems, Dimension, JustifyContent, Size as Layout
 use creamui_core::{BoxedWidget, Size, StateStyle, Styled as _};
 use creamui_reactive::Signal;
 use creamui_render::{AppBuilder, WindowOptions};
+use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::{column, fixed, row};
-use creamui_widgets::{AutoScrollController, RawButton, RawView, ScrollController, ScrollView};
+use creamui_widgets::{AutoScrollController, RawButton, RawView};
 use hub::alerts::Alert;
 use hub::config::Accounts;
 use hub::tts_service::{self, TtsCommand, TtsControl, TtsState};
@@ -96,7 +98,7 @@ pub struct Ui {
     pub log_scroll: AutoScrollController,
     pub tts_log_scroll: AutoScrollController,
     /// Inicio, Chat, Texto a voz, índice lateral, lista de voces y cola.
-    pub scrolls: [ScrollController; 6],
+    pub scrolls: [SmoothScroll; 6],
     pub tts: Signal<TtsState>,
     pub tts_log: Signal<Vec<String>>,
     pub tts_selected: Signal<Option<usize>>,
@@ -134,7 +136,7 @@ pub struct Ui {
     pub settings: Result<settings_page::SettingsForm, String>,
     /// La herramienta que tiene abierta la ayuda.
     pub help: Signal<Option<usize>>,
-    pub help_scroll: ScrollController,
+    pub help_scroll: SmoothScroll,
     /// La herramienta que muestra su vista previa al costado.
     pub preview: Signal<Option<usize>>,
     pub preview_sound: Signal<bool>,
@@ -156,7 +158,7 @@ impl Ui {
             scroll: AutoScrollController::new(),
             log_scroll: AutoScrollController::new(),
             tts_log_scroll: AutoScrollController::new(),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             tts: Signal::new(TtsState::default()),
             tts_log: Signal::new(Vec::new()),
             tts_selected: Signal::new(None),
@@ -190,7 +192,7 @@ impl Ui {
             width: Rc::new(Cell::new(0.0)),
             settings,
             help: Signal::new(None),
-            help_scroll: ScrollController::default(),
+            help_scroll: SmoothScroll::default(),
             preview: Signal::new(None),
             preview_sound: Signal::new(false),
             web: webview::WebPane::new(),
@@ -877,7 +879,7 @@ fn sidebar(ui: &Ui) -> BoxedWidget {
         }
     }
     let list_style = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..Default::default() };
-    let list = ScrollView::controlled(list_style, ui.scrolls[3].clone()).with_children(items);
+    let list = ui.scrolls[3].view(list_style, items);
 
     let name = ui.settings.as_ref().map(|form| form.profile()).unwrap_or_default();
     let (shown, handle) = if name.is_empty() {
@@ -1005,15 +1007,23 @@ fn content(ui: &Ui, tool: &tools::Tool) -> BoxedWidget {
     let index = ui.tool.get();
     let help_open = ui.help.get() == Some(index) && help_page::has_help(tool.key);
     let preview_open = !help_open && ui.preview.get() == Some(index) && preview_page::has_preview(tool.key);
+    // Con la vista previa al lado o la ventana angosta, las columnas van una abajo de la otra
+    let width = ui.width.get() - SIDEBAR_WIDTH;
+    let narrow = width < STACK_BELOW;
     let body = if help_open {
         help_page::page(tool.key, &ui.help_scroll)
     } else if preview_open {
         set_stacked(true);
+        set_content_width(width / 2.0, true);
         let body = tool_body(ui, tool);
         set_stacked(false);
         with_preview(ui, tool.key, body)
     } else {
-        tool_body(ui, tool)
+        set_stacked(narrow);
+        set_content_width(width, narrow);
+        let body = tool_body(ui, tool);
+        set_stacked(false);
+        body
     };
     let header = tool_header(tool.number, tool.title, tool.description, header_actions(ui, tool, help_open, preview_open));
     let mut page = vec![header];

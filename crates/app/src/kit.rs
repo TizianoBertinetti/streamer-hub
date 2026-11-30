@@ -3,7 +3,7 @@
 
 use crate::theme::*;
 use creamui_core::layout::{
-    AlignItems, Dimension, JustifyContent, LengthPercentage, LengthPercentageAuto, Position, Rect, Size as LayoutSize, Style,
+    AlignItems, Dimension, FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto, Position, Rect, Size as LayoutSize, Style,
 };
 use creamui_core::{BoxedWidget, StateStyle, Styled as _, TextAlign};
 use creamui_theme::Color;
@@ -15,10 +15,35 @@ use std::rc::Rc;
 thread_local! {
     /// Con la vista previa abierta no entran dos columnas: van una abajo de la otra.
     static STACKED: Cell<bool> = const { Cell::new(false) };
+    /// Cuántas letras entran en una lista desplegable de un formulario (depende del ancho de la ventana).
+    static SELECT_CHARS: Cell<usize> = const { Cell::new(usize::MAX) };
 }
 
 pub fn set_stacked(stacked: bool) {
     STACKED.with(|cell| cell.set(stacked));
+}
+
+/// Debajo de este ancho de contenido las dos columnas no entran: van una abajo de la otra.
+pub const STACK_BELOW: f32 = 820.0;
+
+/// Ajusta las medidas al ancho del contenido (la ventana sin la barra lateral). Las listas desplegables no
+/// cortan su texto: si no entra, pasa a otro renglón y queda tapado, así que se acorta antes.
+pub fn set_content_width(width: f32, stacked: bool) {
+    let page = width - 2.0 * PAGE_MARGIN;
+    let column = if stacked { page } else { (page - GAP) / 2.0 };
+    // Relleno del panel, rótulo, separación y la flecha de la lista
+    let room = column - 24.0 - 170.0 - 12.0 - 48.0;
+    let chars = (room / (6.8 * fs(1.0))).floor().max(8.0) as usize;
+    SELECT_CHARS.with(|cell| cell.set(chars));
+}
+
+/// Acorta un texto a `max` letras con «…».
+pub fn elide(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", cut.trim_end())
 }
 
 pub const GAP: f32 = 16.0;
@@ -127,6 +152,8 @@ pub fn line(gap: f32, children: Vec<BoxedWidget>) -> BoxedWidget {
         size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Auto },
         align_items: Some(AlignItems::Center),
         flex_shrink: 0.0,
+        // Lo que no entra pasa a la fila de abajo en vez de salirse del panel
+        flex_wrap: FlexWrap::Wrap,
         ..row(gap)
     };
     Box::new(RawView::new(style).with_children(children))
@@ -145,6 +172,7 @@ pub fn field_line(gap: f32, children: Vec<BoxedWidget>) -> BoxedWidget {
         flex_shrink: 1.0,
         size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Auto },
         align_items: Some(AlignItems::Center),
+        flex_wrap: FlexWrap::Wrap,
         ..row(gap)
     };
     Box::new(RawView::new(style).with_children(children))
@@ -423,13 +451,27 @@ pub fn index_tabs(labels: &[&str], active: usize, on_select: impl Fn(usize) + Cl
     Box::new(tabs)
 }
 
+/// Medidas de un control de 30 de alto que ocupa el ancho que haya: en una fila crece desde 0 (y no
+/// empuja a los de al lado); apilado, se estira a todo el ancho en vez de quedar en 0.
+fn grow_style(base: Style, grows: bool, width: Dimension) -> Style {
+    if !grows {
+        return Style { size: LayoutSize { width, height: Dimension::Length(30.0) }, ..base };
+    }
+    Style {
+        size: LayoutSize { width: Dimension::Auto, height: Dimension::Length(30.0) },
+        min_size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Length(30.0) },
+        flex_basis: Dimension::Length(0.0),
+        align_self: Some(AlignItems::Stretch),
+        ..base
+    }
+}
+
 fn field(controller: &TextController, placeholder: &str, width: Dimension) -> TextInput {
     let grows = matches!(width, Dimension::Percent(_));
     let style = Style {
-        size: LayoutSize { width: if grows { Dimension::Length(0.0) } else { width }, height: Dimension::Length(30.0) },
         flex_grow: if grows { 1.0 } else { 0.0 },
         flex_shrink: if grows { 1.0 } else { 0.0 },
-        ..TextInput::default_style()
+        ..grow_style(TextInput::default_style(), grows, width)
     };
     TextInput::controlled_with_style(pad(style, 0.0, 8.0, 0.0, 8.0), controller)
         .placeholder(placeholder)
@@ -506,14 +548,18 @@ pub fn check_box(checked: bool, on_toggle: impl Fn() + 'static) -> BoxedWidget {
 pub fn check(name: &str, checked: bool, on_toggle: impl Fn() + 'static) -> BoxedWidget {
     let on_toggle = Rc::new(on_toggle);
     let on_label = on_toggle.clone();
-    let style = Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(8.0) };
-    let text = RawButton::new(Style { flex_shrink: 0.0, ..Default::default() }, move || on_label()).child(Box::new(label(name, pal().ink, 13.0)));
+    // Si no entra, el texto sigue en otro renglón en vez de salirse del panel
+    let narrow = LayoutSize { width: Dimension::Length(0.0), height: Dimension::Auto };
+    let style = Style { align_items: Some(AlignItems::Center), flex_shrink: 1.0, min_size: narrow, ..row(8.0) };
+    let words = RawText::new(name.to_string(), pal().ink, fs(13.0)).text_align(TextAlign::Start).font_family(F_UI).layout(Style { flex_shrink: 1.0, min_size: narrow, ..Default::default() });
+    let text = RawButton::new(Style { flex_shrink: 1.0, min_size: narrow, ..Default::default() }, move || on_label()).child(Box::new(words));
     Box::new(RawView::new(style).child(check_box(checked, move || on_toggle())).child(Box::new(text)))
 }
 
 /// Selector de opciones lado a lado, como Claro / Oscuro.
 pub fn segmented(options: &[&str], active: usize, on_select: impl Fn(usize) + Clone + 'static) -> BoxedWidget {
-    let style = Style { flex_shrink: 0.0, ..row(0.0) };
+    // Si no entra, las opciones siguen abajo en vez de salirse del panel
+    let style = Style { flex_shrink: 1.0, flex_wrap: FlexWrap::Wrap, min_size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Auto }, ..row(0.0) };
     let mut group = RawView::new(style).background(pal().field).border(pal().line_strong, 1.0).corner_radius(2.0);
     for (index, name) in options.iter().enumerate() {
         let selected = index == active;
@@ -544,13 +590,10 @@ pub fn segmented(options: &[&str], active: usize, on_select: impl Fn(usize) + Cl
 
 /// Lista desplegable que ocupa el ancho disponible.
 pub fn select(options: &[String], controller: &SelectController, on_select: impl Fn(usize) + 'static) -> BoxedWidget {
-    let names: Vec<&str> = options.iter().map(String::as_str).collect();
-    let style = Style {
-        flex_grow: 1.0,
-        flex_shrink: 1.0,
-        size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Length(30.0) },
-        ..Default::default()
-    };
+    let max = SELECT_CHARS.with(Cell::get);
+    let shown: Vec<String> = options.iter().map(|name| elide(name, max)).collect();
+    let names: Vec<&str> = shown.iter().map(String::as_str).collect();
+    let style = Style { flex_grow: 1.0, flex_shrink: 1.0, ..grow_style(Style::default(), true, Dimension::Auto) };
     Box::new(Select::controlled(&names, controller.clone()).on_select(on_select).layout(style))
 }
 
@@ -573,7 +616,8 @@ pub fn name_cell(name: BoxedWidget, width: f32) -> BoxedWidget {
 
 /// Fila de formulario: rótulo a la izquierda y campo a la derecha.
 pub fn form_row(name: BoxedWidget, width: f32, field: BoxedWidget) -> BoxedWidget {
-    line(12.0, vec![name_cell(name, width), field])
+    // El campo ocupa lo que deja el rótulo: si es más ancho, se acomoda adentro en vez de bajar de renglón
+    line(12.0, vec![name_cell(name, width), field_line(0.0, vec![field])])
 }
 
 /// Link de solo lectura y su botón Copiar, para sumar a una fila.
@@ -734,4 +778,16 @@ pub fn tool_card(number: &str, title: &str, description: &str, badge: BoxedWidge
 /// Resultado de una acción: verde si salió bien, rojo si no.
 pub fn status_text(ok: bool, content: impl Into<String>) -> BoxedWidget {
     paragraph(content, if ok { pal().ok_ink } else { pal().err_ink }, 12.0)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::elide;
+
+    #[test]
+    fn acorta_lo_que_no_entra_en_la_lista() {
+        assert_eq!(elide("El predeterminado de Windows", 40), "El predeterminado de Windows");
+        assert_eq!(elide("CABLE Output (VB-Audio Virtual Cable)", 14), "CABLE Output…");
+        assert_eq!(elide("ñandú", 3), "ña…");
+    }
 }

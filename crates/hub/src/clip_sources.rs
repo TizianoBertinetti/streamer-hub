@@ -760,7 +760,7 @@ impl Links {
                 let clip = job.clip.clone();
                 let layout = job.layout.clone();
                 let upload = job.upload.take();
-                if job.subs && job.words.is_empty() && crate::whisper::find_python().await.is_some() {
+                if job.subs && job.words.is_empty() && crate::whisper::available().await {
                     worker(ClipEvent::Progress { clip: clip.clone(), fraction: 0.0, text: "Transcribiendo…".to_string() });
                     let result = transcribe(&listener, &job.src, &job.model, &job.language).await;
                     if let Ok(words) = &result {

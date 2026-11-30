@@ -8,8 +8,9 @@ use creamui_core::{BoxedWidget, Styled as _, TextAlign};
 use creamui_image::{Image, ImageData, ImageFit};
 use creamui_render::WindowOptions;
 use creamui_theme::Color;
+use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::{column, fixed, row};
-use creamui_widgets::{AutoScrollController, RawText, RawView, ScrollController, ScrollView};
+use creamui_widgets::{AutoScrollController, RawText, RawView, ScrollView};
 use hub::chat_style::{Badge, ChatStyle, Mentions};
 use hub::alerts::Alert;
 use hub::tts_service::TtsState;
@@ -124,7 +125,7 @@ fn status_rows(ui: &Ui) -> Vec<BoxedWidget> {
 }
 
 /// Contenido desplazable, con los márgenes de página.
-pub fn scroll_page(scroll: &ScrollController, children: Vec<BoxedWidget>) -> BoxedWidget {
+pub fn scroll_page(scroll: &SmoothScroll, children: Vec<BoxedWidget>) -> BoxedWidget {
     let style = Style {
         flex_grow: 1.0,
         flex_shrink: 1.0,
@@ -138,7 +139,7 @@ pub fn scroll_page(scroll: &ScrollController, children: Vec<BoxedWidget>) -> Box
         18.0,
         PAGE_MARGIN,
     );
-    Box::new(ScrollView::controlled(style, scroll.clone()).with_children(vec![Box::new(RawView::new(inner).with_children(children))]))
+    Box::new(scroll.view(style, vec![Box::new(RawView::new(inner).with_children(children))]))
 }
 
 /// Contenido que ocupa todo el alto, sin desplazar la página.
@@ -288,7 +289,7 @@ fn badge_view(ui: &Ui, badge: &Badge) -> Option<BoxedWidget> {
 fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style, ink: Color) -> BoxedWidget {
     let lookup = |word: &str| ui.emotes.as_ref().and_then(|page| page.url_of(word));
     let pieces = chat_text::pieces(message, m.native_emotes.as_ref(), lookup);
-    let text = |content: String| RawText::new(content, ink, fs(13.0)).text_align(TextAlign::Start).font_family(F_UI);
+    let text = |content: String| RawText::new(content, ink, fs(CHAT_SIZE)).text_align(TextAlign::Start).font_family(F_UI).bold(true);
     if !pieces.iter().any(|p| matches!(p, chat_text::Piece::Emote { .. })) {
         return Box::new(text(chat_text::readable(message)).layout(body));
     }
@@ -297,7 +298,7 @@ fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style, ink: Color
         match piece {
             chat_text::Piece::Text(content) => parts.extend(content.split_whitespace().map(|word| Box::new(text(word.to_string())) as BoxedWidget)),
             chat_text::Piece::Emote { name, url } => parts.push(match ui.images.url(&url) {
-                Some(data) => crate::images::picture(data, 22.0, 22.0, ImageFit::Contain),
+                Some(data) => crate::images::picture(data, 28.0, 28.0, ImageFit::Contain),
                 None => Box::new(text(format!(":{name}:"))),
             }),
         }
@@ -306,9 +307,12 @@ fn message_view(ui: &Ui, m: &ChatMessage, message: &str, body: Style, ink: Color
     Box::new(RawView::new(Style { gap: LayoutSize { width: LengthPercentage::Length(4.0), height: LengthPercentage::Length(2.0) }, ..wrap }).with_children(parts))
 }
 
-fn chat_row(ui: &Ui, m: &ChatMessage, style_of: &ChatStyle, mentions: &Mentions) -> BoxedWidget {
+/// Tamaño del texto del chat, como el overlay de OBS.
+const CHAT_SIZE: f32 = 17.0;
+
+fn chat_row(ui: &Ui, m: &ChatMessage, style_of: &ChatStyle, mentions: &Mentions, many: bool) -> BoxedWidget {
     // Como en Kick: el mensaje sigue justo después del nombre
-    let style = pad(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(6.0) }, 1.0, 0.0, 1.0, 0.0);
+    let style = pad(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(8.0) }, 3.0, 0.0, 3.0, 0.0);
     let user = Style { flex_shrink: 0.0, ..Default::default() };
     let body = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Auto }, ..Default::default() };
     let message = match &m.reward_title {
@@ -318,12 +322,16 @@ fn chat_row(ui: &Ui, m: &ChatMessage, style_of: &ChatStyle, mentions: &Mentions)
     // El chat va sobre fondo oscuro; la mención resaltada, sobre uno claro
     let hit = mentions.hits(m);
     let badges: Vec<BoxedWidget> = style_of.badges(&m.badges).iter().filter_map(|b| badge_view(ui, b)).collect();
-    let mut view = RawView::new(style).child(platform_icon(m.platform, 16.0));
+    // El logo de la plataforma solo hace falta si llegan mensajes de más de una
+    let mut view = RawView::new(style);
+    if many {
+        view = view.child(platform_icon(m.platform, 18.0));
+    }
     if !badges.is_empty() {
         view = view.child(Box::new(RawView::new(Style { align_items: Some(AlignItems::Center), flex_shrink: 0.0, ..row(3.0) }).with_children(badges)));
     }
     let view = view
-        .child(Box::new(RawText::new(format!("{}:", m.username), parse_hex(&m.color), fs(13.0)).text_align(TextAlign::Start).font_family(F_UI).bold(true).layout(user)))
+        .child(Box::new(RawText::new(m.username.clone(), parse_hex(&m.color), fs(CHAT_SIZE)).text_align(TextAlign::Start).font_family(F_UI).bold(true).layout(user)))
         .child(message_view(ui, m, &message, body, if hit { pal().ink } else { pal().console_ink }));
     if hit {
         Box::new(view.background(pal().hover).border(pal().shu, 1.0))
@@ -337,12 +345,14 @@ fn chat_rows(ui: &Ui) -> Vec<BoxedWidget> {
     let filters = ui.settings.as_ref().ok().map(settings_page::SettingsForm::filters);
     let style = ui.chatmod.as_ref().map(|page| page.style.get()).unwrap_or_default();
     let mentions = ui.chatmod.as_ref().map_or_else(|| Mentions::new(&[]), |page| page.mentions());
+    let status = ui.status.get();
+    let many = Platform::ALL.iter().filter(|p| status.is_connected(**p)).count() > 1;
     ui.chat
         .get()
         .iter()
         .filter(|r| !matches!((r, &filters), (Row::Chat(m), Some(f)) if f.hides(m)))
         .map(|r| match r {
-            Row::Chat(m) => chat_row(ui, m, &style, &mentions),
+            Row::Chat(m) => chat_row(ui, m, &style, &mentions, many),
             Row::Alert(a) => alert_row(a),
         })
         .collect()

@@ -11,7 +11,8 @@ use creamui_core::layout::{Dimension, Size as LayoutSize, Style};
 use creamui_core::BoxedWidget;
 use creamui_image::ImageFit;
 use creamui_reactive::Signal;
-use creamui_widgets::{ScrollController, ScrollView, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::TextController;
 use hub::chat_style::{self, ChatStyle, Mentions, BADGE_EXT, BADGE_ROLES};
 use hub::config::Config;
 use hub::kick_account::{AccountEvent, AccountOrder, AccountState, MAX_MESSAGE, REDIRECT};
@@ -51,8 +52,8 @@ pub struct ChatModPage {
     picked: Signal<Option<Item>>,
     confirm_ban: Signal<bool>,
     broadcaster: Signal<bool>,
-    scroll: ScrollController,
-    list_scroll: ScrollController,
+    scroll: SmoothScroll,
+    list_scroll: SmoothScroll,
     pub style: Signal<ChatStyle>,
     mentions: Signal<Mentions>,
     mention: TextController,
@@ -77,8 +78,8 @@ impl ChatModPage {
             picked: Signal::new(None),
             confirm_ban: Signal::new(false),
             broadcaster: Signal::new(false),
-            scroll: ScrollController::default(),
-            list_scroll: ScrollController::default(),
+            scroll: SmoothScroll::default(),
+            list_scroll: SmoothScroll::default(),
             style: Signal::new(config.chat_style()),
             mentions: Signal::new(Mentions::new(&config.mention_words())),
             mention: TextController::new(config.mention_keyword()),
@@ -324,7 +325,7 @@ fn moderate_panel(page: &ChatModPage, state: &AccountState) -> BoxedWidget {
         })
         .collect();
     let style = Style { size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Percent(1.0) }, ..Default::default() };
-    let list = list_box(300.0, Box::new(ScrollView::controlled(style, page.list_scroll.clone()).with_children(rows)));
+    let list = list_box(300.0, Box::new(page.list_scroll.view(style, rows)));
     let mut body = vec![paragraph("Elegí un mensaje del chat de Kick para actuar sobre quien lo escribió.", pal().ink_2, 13.0), list];
     match picked.filter(|_| state.connected() && page.broadcaster.get()) {
         Some(item) if page.confirm_ban.get() => {

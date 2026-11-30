@@ -63,20 +63,15 @@ impl ChatStyle {
                 }
                 continue;
             }
-            let kind = badge["type"].as_str().unwrap_or("");
-            // Las de Kick, con sus íconos de siempre (como el overlay)
-            if matches!(kind, "broadcaster" | "moderator" | "vip") {
-                out.push(Badge::Icon(kind.to_string()));
+            // Streamer, mod y VIP llevan los mismos íconos en todas las plataformas
+            if matches!(role, "broadcaster" | "moderator" | "vip") {
+                if !used.contains(&role) {
+                    out.push(Badge::Icon(role.to_string()));
+                    used.push(role);
+                }
                 continue;
             }
-            let text = match (role, kind) {
-                ("broadcaster", _) | (_, "broadcaster_twitch") => Some("STREAMER"),
-                ("moderator", _) => Some("MOD"),
-                ("vip", _) => Some("VIP"),
-                ("subscriber", _) => Some("SUB"),
-                (_, "owner_youtube") => Some("OWNER"),
-                _ => None,
-            };
+            let text = (role == "subscriber").then_some("SUB");
             match (text, badge["image_url"].as_str()) {
                 (Some(text), _) => out.push(Badge::Text(text)),
                 (None, Some(url)) if url.starts_with("https://") => out.push(Badge::Image(url.to_string())),
@@ -90,7 +85,7 @@ impl ChatStyle {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Badge {
     Text(&'static str),
-    /// Streamer, mod o VIP de Kick: `broadcaster`, `moderator` o `vip`.
+    /// Streamer, mod o VIP, de cualquier plataforma: `broadcaster`, `moderator` o `vip`.
     Icon(String),
     /// Una imagen de internet.
     Image(String),
@@ -107,7 +102,7 @@ fn role_of(badge: &Value) -> &'static str {
         return "subscriber";
     }
     match badge["type"].as_str().unwrap_or("") {
-        "broadcaster" => "broadcaster",
+        "broadcaster" | "broadcaster_twitch" | "owner_youtube" => "broadcaster",
         "moderator" | "moderator_tiktok" | "moderator_twitch" | "moderator_youtube" => "moderator",
         "vip" | "vip_twitch" => "vip",
         "subscriber" | "subscriber_twitch" | "subscriber_youtube" | "subscriber_tiktok" => "subscriber",
@@ -220,6 +215,13 @@ mod tests {
         assert_eq!(style.badges(&badges), [Badge::Text("SUB"), Badge::Icon("moderator".into())]);
         let all = ChatStyle { only_chosen: false, ..ChatStyle::default() };
         assert_eq!(all.badges(&badges).len(), 3);
+    }
+
+    #[test]
+    fn mod_y_vip_usan_el_mismo_icono_en_todas_las_plataformas() {
+        let badges = [json!({ "type": "moderator_twitch" }), json!({ "type": "vip_twitch" }), json!({ "type": "owner_youtube" }), json!({ "type": "moderator_tiktok" })];
+        let icons = ["moderator", "vip", "broadcaster"].map(|r| Badge::Icon(r.into()));
+        assert_eq!(ChatStyle::default().badges(&badges), icons);
     }
 
     #[test]

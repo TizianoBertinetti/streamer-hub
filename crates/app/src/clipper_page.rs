@@ -14,7 +14,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::{BoxedWidget, Styled as _};
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, SelectController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, SelectController, TextController};
 use hub::clip_sources::{clean_slug, has_ffmpeg, LAYOUTS, QUALITIES};
 use hub::clipper::{default_settings, reason_name, REASONS, thresholds, ChatDetector, ClipEvent, Clipper, Order, SourceState, OWN, SENSITIVITIES};
 use hub::config::Config;
@@ -41,7 +42,7 @@ pub struct ClipperPage {
     config: Arc<Config>,
     net: UnboundedSender<NetCommand>,
     tab: Signal<usize>,
-    scrolls: [ScrollController; 5],
+    scrolls: [SmoothScroll; 5],
     extra: tools::Extra,
     editor: editor::Editor,
     log: Signal<Vec<String>>,
@@ -100,7 +101,7 @@ impl ClipperPage {
             config,
             net,
             tab: Signal::new(0),
-            scrolls: std::array::from_fn(|_| ScrollController::default()),
+            scrolls: std::array::from_fn(|_| SmoothScroll::default()),
             extra: tools::Extra::new(),
             editor: editor::Editor::new(),
             log: Signal::new(Vec::new()),

@@ -7,8 +7,9 @@ use crate::Ui;
 use creamui_core::layout::{AlignItems, Dimension, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Styled as _};
 use creamui_reactive::Signal;
+use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::row;
-use creamui_widgets::{RawView, ScrollController};
+use creamui_widgets::RawView;
 use hub::summary::{event_line, local_time, now_secs, platform_name, span_text, SessionStats};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,7 +26,7 @@ pub struct SummaryPage {
     status: Signal<Option<(bool, String)>>,
     /// Lo que deja el hilo del diálogo de guardar.
     mailbox: Mailbox,
-    scroll: ScrollController,
+    scroll: SmoothScroll,
 }
 
 impl SummaryPage {
@@ -34,7 +35,7 @@ impl SummaryPage {
             stats: Rc::new(RefCell::new(SessionStats::new(now_secs()))),
             status: Signal::new(None),
             mailbox: Arc::new(Mutex::new(None)),
-            scroll: ScrollController::default(),
+            scroll: SmoothScroll::default(),
         }
     }
 }

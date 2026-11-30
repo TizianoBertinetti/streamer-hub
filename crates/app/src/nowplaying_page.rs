@@ -9,8 +9,9 @@ use crate::Ui;
 use creamui_core::layout::{AlignItems, Dimension, JustifyContent, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Styled as _};
 use creamui_reactive::Signal;
+use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::{column, fixed, row};
-use creamui_widgets::{AutoScrollController, RawView, ScrollController};
+use creamui_widgets::{AutoScrollController, RawView};
 use hub::config::Config;
 use hub::nowplaying::{app_name, default_settings, pick_session, status_name, NowPlaying, Session};
 use hub::summary::{local_time, now_secs};
@@ -43,7 +44,7 @@ pub struct NowPlayingPage {
     net: UnboundedSender<NetCommand>,
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
-    scroll: ScrollController,
+    scroll: SmoothScroll,
     status: Signal<Option<(bool, String)>>,
 }
 
@@ -65,7 +66,7 @@ impl NowPlayingPage {
             net,
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
-            scroll: ScrollController::default(),
+            scroll: SmoothScroll::default(),
             status: Signal::new(None),
         }
     }

@@ -9,7 +9,8 @@ use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
 use creamui_reactive::Signal;
-use creamui_widgets::{AutoScrollController, ScrollController, SelectController, TextController};
+use crate::smooth::SmoothScroll;
+use creamui_widgets::{AutoScrollController, SelectController, TextController};
 use hub::alert_sources::{SourceEvent, SourceOrder, SOURCES};
 use hub::alerts::{clean_alert_setting, clean_alert_type, sample_event};
 use hub::config::Config;
@@ -64,8 +65,8 @@ pub struct AlertsForm {
     settings: Signal<Value>,
     status: Signal<Option<String>>,
     tab: Signal<usize>,
-    scroll: ScrollController,
-    custom_scroll: ScrollController,
+    scroll: SmoothScroll,
+    custom_scroll: SmoothScroll,
     duration: TextController,
     scale: TextController,
     signature: TextController,
@@ -86,7 +87,7 @@ pub struct AlertsForm {
     tokens: [TextController; 2],
     donations: Signal<Vec<String>>,
     donations_scroll: AutoScrollController,
-    import_scroll: ScrollController,
+    import_scroll: SmoothScroll,
     media_pick: Arc<Mutex<Option<(Media, PathBuf)>>>,
 }
 
@@ -130,12 +131,12 @@ impl AlertsForm {
             tokens: [TextController::default(), TextController::default()],
             donations: Signal::new(Vec::new()),
             donations_scroll: AutoScrollController::new(),
-            import_scroll: ScrollController::default(),
+            import_scroll: SmoothScroll::default(),
             media_pick: Arc::new(Mutex::new(None)),
             status: Signal::new(None),
             tab: Signal::new(0),
-            scroll: ScrollController::default(),
-            custom_scroll: ScrollController::default(),
+            scroll: SmoothScroll::default(),
+            custom_scroll: SmoothScroll::default(),
             settings: Signal::new(settings),
             config,
             net,

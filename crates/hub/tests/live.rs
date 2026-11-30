@@ -181,3 +181,25 @@ async fn sockets_de_alertas() {
         assert!(result.is_ok());
     }
 }
+
+/// Instala whisper.cpp en una carpeta de prueba y pasa a texto una frase dicha por la voz de Windows.
+#[tokio::test]
+#[ignore]
+async fn whisper_cpp_instala_y_transcribe() {
+    let root = std::env::temp_dir().join(format!("hub_whisper_{}", std::process::id()));
+    std::env::set_var("HUB_DATA_DIR", root.join("datos"));
+    std::fs::create_dir_all(root.join("datos")).unwrap();
+    let dir = root.join("motor");
+    hub::whisper::install_engine(&dir, "small", |_| {}).await.expect("instalar");
+    assert_eq!(hub::whisper::engine_dir(), Some(dir.clone()));
+    let wav = root.join("frase.wav");
+    hub::tts_sapi::save_to_file("", "Hola chat, bienvenidos al directo de hoy.", 100, 0, &wav).unwrap();
+    let audio = root.join("frase.f32");
+    let done = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(&wav).args(["-ac", "1", "-ar", "16000", "-f", "f32le"]).arg(&audio).status().unwrap();
+    assert!(done.success());
+    let heard = hub::whisper::Whisper::default().transcribe(&audio, "small", "es", true).await.expect("transcribir");
+    println!("{heard:?}");
+    assert!(heard.text.to_lowercase().contains("bienvenidos"), "{}", heard.text);
+    assert!(heard.words.len() >= 5 && heard.words.windows(2).all(|w| w[0].s <= w[1].s));
+    let _ = std::fs::remove_dir_all(&root);
+}
