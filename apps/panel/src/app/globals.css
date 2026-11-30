@@ -1,0 +1,212 @@
+/* Estilo de Streamer Hub: papel y tinta, acento bermellón */
+:root {
+    --papel: #f3efe6;
+    --papel-claro: #faf8f3;
+    --tinta: #1f1d1a;
+    --tinta-suave: #5d574d;
+    --borde: #d6cfc1;
+    --bermellon: #c8412b;
+    --verde: #3d7a4a;
+    --serif: Georgia, 'Times New Roman', serif;
+    --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --papel: #1b1916;
+        --papel-claro: #23211d;
+        --tinta: #ece6da;
+        --tinta-suave: #a59d8f;
+        --borde: #3a362f;
+        --bermellon: #e0634b;
+        --verde: #6fb07c;
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--papel);
+    color: var(--tinta);
+    font: 16px/1.5 var(--sans);
+}
+
+main {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 48px 24px 64px;
+}
+
+h1,
+h2 {
+    font-family: var(--serif);
+    font-weight: 600;
+    margin: 0 0 8px;
+}
+
+h1 {
+    font-size: 30px;
+}
+
+h2 {
+    font-size: 19px;
+}
+
+h1::before,
+h2::before {
+    content: '';
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    background: var(--bermellon);
+    margin-right: 12px;
+    vertical-align: middle;
+}
+
+p {
+    margin: 0 0 12px;
+}
+
+.suave {
+    color: var(--tinta-suave);
+}
+
+.hoja {
+    background: var(--papel-claro);
+    border: 1px solid var(--borde);
+    padding: 22px 26px;
+    margin-bottom: 20px;
+}
+
+.boton {
+    display: inline-block;
+    font: 600 15px var(--sans);
+    background: var(--tinta);
+    color: var(--papel-claro);
+    border: 0;
+    padding: 11px 20px;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.boton:hover {
+    background: var(--bermellon);
+}
+
+.boton:focus-visible {
+    outline: 3px solid var(--bermellon);
+    outline-offset: 2px;
+}
+
+.boton.secundario {
+    background: transparent;
+    color: var(--tinta);
+    border: 1px solid var(--borde);
+}
+
+.cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 28px;
+}
+
+.grilla {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+}
+
+.dato strong {
+    display: block;
+    font: 600 22px var(--serif);
+}
+
+.punto {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 8px;
+    background: var(--tinta-suave);
+}
+
+.punto.vivo {
+    background: var(--verde);
+}
+
+.punto.error {
+    background: var(--bermellon);
+}
+
+.aviso {
+    border-left: 3px solid var(--bermellon);
+    padding: 8px 14px;
+    background: var(--papel-claro);
+    margin-bottom: 20px;
+}
+
+.eventos {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 460px;
+    overflow-y: auto;
+}
+
+.eventos li {
+    display: grid;
+    grid-template-columns: 74px 1fr auto;
+    gap: 12px;
+    align-items: baseline;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--borde);
+}
+
+.eventos li:last-child {
+    border-bottom: 0;
+}
+
+.etiqueta {
+    font: 600 11px var(--sans);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--tinta-suave);
+}
+
+.etiqueta.chat {
+    color: var(--tinta-suave);
+}
+
+.etiqueta.follow,
+.etiqueta.sub,
+.etiqueta.regalo,
+.etiqueta.kicks,
+.etiqueta.canje {
+    color: var(--bermellon);
+}
+
+.eventos .quien {
+    font-weight: 600;
+    margin-right: 6px;
+}
+
+.eventos time {
+    font-size: 13px;
+    color: var(--tinta-suave);
+    white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+    .eventos li {
+        grid-template-columns: 1fr auto;
+    }
+
+    .etiqueta {
+        grid-column: 1 / -1;
+    }
+}

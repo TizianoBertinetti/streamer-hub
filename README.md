@@ -13,11 +13,12 @@ streamer. RelayOficial se publica una sola vez y sirve a todos:
 
 ```
 Kick ──webhooks firmados──▶ Worker ──▶ Durable Object (uno por canal) ──WebSocket──▶ Streamer Hub
-  ▲                            │
-  └── escribir / moderar ◀─────┘ (lista cerrada, solo en el canal propio)
+  ▲                            │                │
+  └── escribir / moderar ◀─────┘                └──WebSocket con ticket──▶ Panel (Next.js)
 ```
 
-> **Estado:** en producción en `https://relay-oficial.tizianob.workers.dev` (fases 0 a 2 de 6). Probado de punta a punta con un canal real: login con Kick, webhooks firmados y chat por WebSocket.
+> **Estado:** en producción (fases 0 a 3 de 6), probado de punta a punta con un canal real.
+> Relay: `https://relay-oficial.tizianob.workers.dev` · Panel: `https://relay-oficial-panel.tizianob.workers.dev`
 
 ## Cómo se construye
 
@@ -30,12 +31,14 @@ fecha; después se implementa con tests en el runtime real de Workers. Las regla
 | [001-vision](specs/001-vision.md) | Problema, solución, alcance y riesgos |
 | [002-contrato-app](specs/002-contrato-app.md) | Rutas y mensajes que la app de escritorio ya usa: no se pueden romper |
 | [003-relay-typescript](specs/003-relay-typescript.md) | Port del relay a TypeScript y cinco arreglos de seguridad y robustez |
+| [004-panel](specs/004-panel.md) | Panel web: login con Kick, estado del canal y eventos en vivo |
 
 ## Estructura
 
 | Carpeta | Qué hay |
 |---|---|
 | `apps/relay` | El Worker y el Durable Object por canal |
+| `apps/panel` | El panel en Next.js, publicado en Cloudflare con OpenNext |
 | `packages/shared` | Tipos del contrato, compartidos por el relay, el panel y los tests |
 | `specs` | Especificaciones |
 
@@ -61,6 +64,8 @@ Una sola vez, desde `apps/relay`:
    webhooks en `<URL>/webhook` y solo estos permisos: leer usuario, leer canal, leer puntos del canal, escribir en el chat,
    suscribirse a eventos, moderar y moderar mensajes.
 5. `npx wrangler secret put KICK_CLIENT_ID` y `npx wrangler secret put KICK_CLIENT_SECRET` con las claves reales.
+6. El panel: `npm run deploy -w @relay-oficial/panel`. Le habla al relay por service binding, así que el relay tiene
+   que estar publicado antes.
 
 ## Licencia
 

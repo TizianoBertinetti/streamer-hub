@@ -34,7 +34,9 @@ async function abrirWs(session: string, since = 0) {
     if (!ws) throw new Error('sin WebSocket');
     const recibidos: string[] = [];
     let cierre: number | null = null;
-    ws.addEventListener('message', (e) => recibidos.push(String(e.data)));
+    ws.addEventListener('message', (e) => {
+        recibidos.push(String(e.data));
+    });
     ws.addEventListener('close', (e) => {
         cierre = e.code;
     });

@@ -4,3 +4,5 @@ KICK_CLIENT_ID=
 KICK_CLIENT_SECRET=
 # En local, el relay corre acá (pisa el PUBLIC_URL de producción de wrangler.jsonc)
 PUBLIC_URL=http://localhost:8787
+# Y el panel, en local (npm run dev -w @relay-oficial/panel)
+PANEL_URL=http://localhost:3000
