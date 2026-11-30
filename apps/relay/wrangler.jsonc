@@ -14,7 +14,7 @@
     "PANEL_URL": "https://relay-oficial-panel.tizianob.workers.dev"
   },
   // Secretos: `wrangler secret put` en producción, `.dev.vars` en local
-  "secrets": { "required": ["KICK_CLIENT_ID", "KICK_CLIENT_SECRET"] },
+  "secrets": { "required": ["KICK_CLIENT_ID", "KICK_CLIENT_SECRET", "CLAVE_MAESTRA"] },
   "durable_objects": {
     "bindings": [{ "name": "CANAL", "class_name": "Canal" }]
   },
