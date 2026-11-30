@@ -129,6 +129,10 @@ El mod de RDR2 (`backend/assets/mods/rdr2/`) es un fork de [ChaosModRDR](https:/
 y conserva su licencia GPL-3.0. Su código fuente está en
 [TizianoBertinetti/ChaosModRDR](https://github.com/TizianoBertinetti/ChaosModRDR) (rama `streamer-hub`).
 
+Para GTA San Andreas el Hub usa, sin cambios, el
+[Trilogy Chaos Mod](https://github.com/gta-chaos-mod/Trilogy-ASI-Script) (`TrilogyChaosMod.SA.asi`): no viene
+en el exe, cada uno lo instala aparte, y el Hub se conecta a su WebSocket en lugar de la KickChaosGUI.
+
 Lo que el exe no trae: el motor de las voces neuronales, `edge-tts` y el reconocimiento de voz (ver abajo).
 
 ## Probar
