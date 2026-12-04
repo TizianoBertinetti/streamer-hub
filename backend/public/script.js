@@ -1,94 +1,70 @@
+// MultiChat para OBS (docs/specs/001-chat-nuevo.md).
+// Todo texto del chat entra con textContent. Los mensajes que llegan juntos se dibujan una vez por cuadro.
 const socket = io();
-const MAX_MESSAGES = 100;  // tope de mensajes en el DOM (OBS y navegador)
-const chatContainer = document.getElementById('chat-container');
+const chat = document.getElementById('chat-container');
+const params = new URLSearchParams(location.search);
 
-// isOBS debe definirse PRIMERO antes de cualquier uso
-const isOBS = navigator.userAgent.includes("OBS");
+// En OBS, y en la vista previa de la app, el chat se dibuja como en el stream; en un navegador se puede scrollear
+const preview = params.get('preview') === '1';
+const isOBS = navigator.userAgent.includes('OBS') || preview;
+document.body.classList.toggle('browser-mode', !isOBS);
+if (preview) document.body.dataset.bg = ['light', 'dark'].includes(params.get('bg')) ? params.get('bg') : 'none';
 
-let activePlatforms = { kick: false, tiktok: false, twitch: false, youtube: false };
-let emotes = {};  // nombre -> url (7TV, los carga la app: Emotes → 7TV)
-let welcomeShown = false;
+// ---- Apariencia (la manda la app: evento chat_look) ----
+let look = {
+    keep: 'fade', seconds: 20, fade_ms: 500, max: 100, size: 100, gap: 6, box_opacity: 60,
+    alert_seconds: 10, reply_chars: 80, layout: 'inline', outline: 'thick', background: 'none',
+    enter: 'slide', direction: 'bottom', font: 'default',
+    show_platform: true, show_badges: true, show_reply: true, alerts: true,
+    parts: ['platform', 'badges', 'name', 'text'],
+};
+const FONTS = {
+    sans: '"Segoe UI", system-ui, sans-serif',
+    serif: 'Georgia, "Yu Mincho", serif',
+    mono: 'Consolas, "MS Gothic", monospace',
+};
 
-// Modo navegador secundario
-if (!isOBS) {
-    document.body.classList.add("browser-mode");
+// Lo que cambia cómo se arma cada mensaje: si cambia, se vuelven a armar los que están en pantalla
+const SHAPE = ['parts', 'layout', 'show_platform', 'show_badges', 'show_reply', 'reply_chars'];
+
+function applyLook(next) {
+    const before = SHAPE.map(key => JSON.stringify(look[key])).join();
+    if (next && typeof next === 'object') look = { ...look, ...next };
+    if (SHAPE.map(key => JSON.stringify(look[key])).join() !== before) rebuild();
+    const root = document.documentElement.style;
+    root.setProperty('--k', String(look.size / 100));
+    root.setProperty('--gap', `${look.gap}px`);
+    root.setProperty('--box', String(look.box_opacity / 100));
+    root.setProperty('--fade', `${look.fade_ms}ms`);
+    if (FONTS[look.font]) root.setProperty('--chat-font', FONTS[look.font]);
+    else root.removeProperty('--chat-font');
+    const body = document.body.dataset;
+    body.outline = look.outline;
+    body.background = look.background;
+    body.enter = look.enter;
+    body.direction = look.direction;
+    body.layout = look.layout;
+    trim();
 }
+socket.on('chat_look', applyLook);
 
-// ---- SANITIZACIÓN Y ESCAPADO XSS ----
-function escapeHtml(str) {
-    if (str === null || str === undefined) return '';
-    return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-}
-
-function sanitizeColor(color, defaultColor = '#ffffff') {
-    if (typeof color !== 'string') return defaultColor;
-    const trimmed = color.trim();
-    if (/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed)) {
-        return trimmed;
-    }
-    if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i.test(trimmed)) {
-        return trimmed;
-    }
-    if (/^hsla?\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i.test(trimmed)) {
-        return trimmed;
-    }
-    if (/^[a-zA-Z]{3,20}$/.test(trimmed)) {
-        return trimmed;
-    }
-    return defaultColor;
-}
-
-// ---- CONFIGURACIÓN ----
-let mentionWords = [];   // palabras que resaltan un mensaje (Ajustes del MultiChat en la app)
-
-function escapeRegExp(string) {
-    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// Lo que se escribe en "Resaltar menciones de"; si está vacío, los nombres de las cuentas
-function mentionWordsFrom(cfg) {
-    const raw = String(cfg.mentionKeyword || '').trim()
-        || [cfg.kickUsername, cfg.twitchUsername, cfg.tiktokUsername].filter(Boolean).join(',');
-    return [...new Set(raw.split(',').map(w => w.trim().replace(/^@/, '').toLowerCase()).filter(Boolean))];
-}
-
-function isMention(message) {
-    if (!mentionWords.length || typeof message !== 'string') return false;
-    return mentionWords.some(w => new RegExp(`(^|\\s)@?${escapeRegExp(w)}([^\\w]|$)`, 'i').test(message));
-}
-
-// Filtros: qué mensajes no se dibujan. Solo se ocultan en pantalla: los comandos siguen andando.
+// ---- Configuración que comparten la app y el overlay (filtros, menciones, insignias) ----
+let mentionWords = [];
 let filters = { hideCommands: false, users: [], words: [] };
-
-function filtersFrom(cfg) {
-    const f = cfg.chatFilters || {};
-    const list = (s) => String(s || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-    return {
-        hideCommands: !!f.hideCommands,
-        users: list(f.hiddenUsers).map(u => u.replace(/^@/, '')),
-        words: list(f.hiddenWords),
-    };
-}
-
-function isHidden(data) {
-    const text = String(data.message || '');
-    if (filters.hideCommands && data.type !== 'reward' && /^\s*!/.test(text)) return true;
-    if (filters.users.includes(String(data.username || '').toLowerCase())) return true;
-    const low = text.toLowerCase();
-    return filters.words.some(w => low.includes(w));
-}
-
-// Insignias: niveles sí/no, respetar las que cada usuario eligió mostrar e imágenes propias por rol
 let badgeStyle = { showLevels: true, onlyChosenBadges: true, customBadges: {} };
 
-function badgeStyleFrom(cfg) {
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const list = (s) => String(s || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+
+function readConfig(cfg) {
+    const raw = String(cfg.mentionKeyword || '').trim()
+        || [cfg.kickUsername, cfg.twitchUsername, cfg.tiktokUsername].filter(Boolean).join(',');
+    mentionWords = [...new Set(raw.split(',').map(w => w.trim().replace(/^@/, '').toLowerCase()).filter(Boolean))]
+        .map(w => new RegExp(`(^|\\s)@?${escapeRegExp(w)}([^\\w]|$)`, 'i'));
+    const f = cfg.chatFilters || {};
+    filters = { hideCommands: !!f.hideCommands, users: list(f.hiddenUsers).map(u => u.replace(/^@/, '')), words: list(f.hiddenWords) };
     const s = cfg.chatStyle || {};
-    return {
+    badgeStyle = {
         showLevels: s.showLevels !== false,
         onlyChosenBadges: s.onlyChosenBadges !== false,
         customBadges: (s.customBadges && typeof s.customBadges === 'object') ? s.customBadges : {},
@@ -98,245 +74,381 @@ function badgeStyleFrom(cfg) {
 async function loadConfig() {
     try {
         const response = await fetch('/api/config');
-        if (response.ok) {
-            const data = await response.json();
-            mentionWords = mentionWordsFrom(data);
-            filters = filtersFrom(data);
-            badgeStyle = badgeStyleFrom(data);
-        }
+        if (response.ok) readConfig(await response.json());
     } catch (e) {
-        console.error("Error cargando configuración:", e);
+        console.error('Error cargando configuración:', e);
     }
 }
+socket.on('config_changed', loadConfig);
 
-// ---- EMOTES ----
-// Los de 7TV vienen de la app (sección Emotes); los de Twitch y YouTube llegan en cada
-// mensaje (nativeEmotes) y los de Kick dentro del texto como [emote:ID:nombre].
+const isMention = (text) => typeof text === 'string' && mentionWords.some(re => re.test(text));
+
+function isHidden(data) {
+    const text = String(data.message || '');
+    if (filters.hideCommands && data.type !== 'reward' && /^\s*!/.test(text)) return true;
+    if (filters.users.includes(String(data.username || '').toLowerCase())) return true;
+    const low = text.toLowerCase();
+    return filters.words.some(w => low.includes(w));
+}
+
+// ---- Emotes: 7TV de la app; Twitch y YouTube en cada mensaje; Kick dentro del texto como [emote:ID:nombre] ----
+let emotes = {};
 async function loadEmotes() {
     try {
         const response = await fetch('/api/emotes');
         if (response.ok) emotes = await response.json();
     } catch (e) {
-        console.error("Error cargando emotes:", e);
+        console.error('Error cargando emotes:', e);
     }
 }
 socket.on('emotes_updated', loadEmotes);
 
 const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const KICK_EMOTE = /\[emote:(\d+):([^\]\s]+)\]/g;
 
 function emoteImg(url, name) {
-    return `<img src="${escapeHtml(url)}" class="emote" alt="${escapeHtml(name)}" />`;
+    const img = document.createElement('img');
+    img.className = 'emote';
+    img.alt = name;
+    img.decoding = 'async';
+    img.src = url;
+    return img;
 }
 
-// ---- PARSEAR MENSAJE ----
-function parseMessage(message, nativeEmotes) {
-    if (!message) return '';
+// Arma el texto con sus emotes en un fragmento, sin pasar el chat por innerHTML
+function messageNodes(message, nativeEmotes) {
+    const out = document.createDocumentFragment();
     const native = (nativeEmotes && typeof nativeEmotes === 'object') ? nativeEmotes : {};
-    return String(message).split(/(\[emote:\d+:[^\]\s]+\])/g).map(part => {
-        const kick = part.match(/^\[emote:(\d+):([^\]\s]+)\]$/);
-        if (kick) return emoteImg(`https://files.kick.com/emotes/${kick[1]}/fullsize`, kick[2]);
-        return part.split(' ').map(word => {
-            if (hasOwn(emotes, word)) return emoteImg(emotes[word], word);
-            if (hasOwn(native, word) && /^https:\/\//.test(native[word])) return emoteImg(native[word], word);
-            return escapeHtml(word);
-        }).join(' ');
-    }).join('').trim();
+    let text = '';
+    const flush = () => { if (text) { out.append(text); text = ''; } };
+    const words = (part) => part.split(/(\s+)/).forEach(word => {
+        const url = hasOwn(emotes, word) ? emotes[word] : (hasOwn(native, word) ? native[word] : null);
+        if (url && /^https:\/\//.test(url)) { flush(); out.append(emoteImg(url, word)); }
+        else text += word;
+    });
+    let last = 0;
+    for (const m of String(message).matchAll(KICK_EMOTE)) {
+        words(message.slice(last, m.index));
+        flush();
+        out.append(emoteImg(`https://files.kick.com/emotes/${m[1]}/fullsize`, m[2]));
+        last = m.index + m[0].length;
+    }
+    words(String(message).slice(last));
+    flush();
+    return out;
 }
 
-// ---- BADGES ----
-// Rol de cada insignia, igual en las cuatro plataformas (para las imágenes propias)
+const readable = (message) => String(message || '').replace(KICK_EMOTE, ':$2:');
+
+// ---- Insignias ----
 const BADGE_ROLE = {
     broadcaster: 'broadcaster', broadcaster_twitch: 'broadcaster', owner_youtube: 'broadcaster',
     moderator: 'moderator', moderator_tiktok: 'moderator', moderator_twitch: 'moderator', moderator_youtube: 'moderator',
     vip: 'vip', vip_twitch: 'vip',
     subscriber: 'subscriber', subscriber_twitch: 'subscriber', subscriber_youtube: 'subscriber', subscriber_tiktok: 'subscriber',
 };
+const badgeRole = (b) => b.badge_type === 'subscriber' ? 'subscriber' : (BADGE_ROLE[b.type] || '');
+const isLevelBadge = (b) => b.name === 'level' || !!(b.metadata && b.metadata.level != null);
 
-function badgeRole(badge) {
-    if (badge.badge_type === 'subscriber') return 'subscriber';
-    return BADGE_ROLE[badge.type] || '';
-}
-
-const isLevelBadge = (badge) => badge.name === 'level' || !!(badge.metadata && badge.metadata.level != null);
-
-// Qué insignias se dibujan: Kick manda también las que el usuario tiene ocultas (selected: false)
-function visibleBadges(badges) {
-    return badges.filter(b => b && typeof b === 'object'
-        && !(badgeStyle.onlyChosenBadges && b.selected === false)
-        && !(!badgeStyle.showLevels && isLevelBadge(b)));
-}
-
-function customBadgeHtml(role) {
-    const src = badgeStyle.customBadges[role];
-    if (!src || !/^custom\/[\w.-]+$/.test(src)) return '';
-    return `<img src="${escapeHtml(src)}" class="badge-img" alt="${escapeHtml(role)}" style="height:18px;vertical-align:middle;margin-right:4px;" />`;
-}
-
-function getBadgesHtml(badges) {
-    if (!Array.isArray(badges) || badges.length === 0) return '';
-    let html = '';
-    const shown = new Set();   // una sola imagen propia por rol (Kick puede repetir el de sub)
-    visibleBadges(badges).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).forEach(badge => {
-        const role = badgeRole(badge);
-        const custom = role && customBadgeHtml(role);
-        if (custom) {
-            if (!shown.has(role)) html += custom;
-            shown.add(role);
-        } else if (badge.type === 'broadcaster') {
-            html += `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="background:#FF2C56;border-radius:3px;vertical-align:middle;margin-right:4px;padding:2px;"><path d="M17 10.5V7C17 6.45 16.55 6 16 6H4C3.45 6 3 6.45 3 7V17C3 17.55 3.45 18 4 18H16C16.55 18 17 17.55 17 17V13.5L21 17.5V6.5L17 10.5Z" fill="#FFF"/></svg>`;
-        } else if (badge.type === 'moderator') {
-            html += `<svg width="18" height="18" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:4px;"><rect x="1" y="1" width="18" height="18" fill="#000" rx="1.5"/><path fill="#00E7DF" fill-rule="evenodd" clip-rule="evenodd" d="M17.88 1C18.5 1 19 1.5 19 2.13v15.75c0 .62-.5 1.12-1.12 1.12H2.13C1.5 19 1 18.5 1 17.88V2.13C1 1.5 1.5 1 2.13 1zm-7.76 1.68a.56.56 0 0 0-.8 0L5.7 6.31a.56.56 0 0 0 0 .8l.98.97c.22.21.57.21.8 0l.04-.05 1.32 1.33-5.83 5.83a1.25 1.25 0 0 0 1.77 1.77l5.83-5.84 1.33 1.33-.05.04a.56.56 0 0 0 0 .8l.97.97c.22.22.58.22.8 0l3.62-3.62a.56.56 0 0 0 0-.8l-.97-.97a.56.56 0 0 0-.8 0l-.04.04-1.32-1.32a1.25 1.25 0 0 0-1.77-1.77L11.05 4.5l.05-.05a.56.56 0 0 0 0-.8z"/></svg>`;
-        } else if (badge.type === 'vip') {
-            html += `<svg width="18" height="18" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:4px;"><rect x="1" y="1" width="18" height="18" fill="#000" rx="1.5"/><path fill="#FBB800" fill-rule="evenodd" clip-rule="evenodd" d="M17.88 1C18.5 1 19 1.5 19 2.13v15.75c0 .62-.5 1.12-1.12 1.12H2.13C1.5 19 1 18.5 1 17.88V2.13C1 1.5 1.5 1 2.13 1zm-7.9 2.81a.6.6 0 0 0-.53.32L6.53 9.45 3 7.69a.6.6 0 0 0-.64.07.6.6 0 0 0-.22.62l1.44 6.75q.04.22.21.36a.6.6 0 0 0 .4.13h11.58a.6.6 0 0 0 .38-.13.6.6 0 0 0 .22-.36l1.49-6.75a.6.6 0 0 0-.22-.64.6.6 0 0 0-.65-.06l-3.56 1.77-2.92-5.32a1 1 0 0 0-.23-.23 1 1 0 0 0-.3-.09"/></svg>`;
-        } else if (badge.badge_type === 'subscriber' || badge.type === 'subscriber' || badge.type === 'subscriber_twitch' || badge.type === 'subscriber_youtube' || badge.type === 'subscriber_tiktok') {
-            html += `<span class="badge b-sub">SUB</span>`;
-        } else if (badge.image_url) {
-            html += `<img src="${escapeHtml(badge.image_url)}" class="badge-img" alt="${escapeHtml(badge.name || '')}" style="height:18px;vertical-align:middle;margin-right:4px;" />`;
-        } else if (badge.type === 'moderator_tiktok') {
-            html += `<span class="badge b-mod">MOD</span>`;
-        } else if (badge.type === 'broadcaster_twitch') {
-            html += `<span class="badge b-streamer">STREAMER</span>`;
-        } else if (badge.type === 'moderator_twitch') {
-            html += `<span class="badge b-mod">MOD</span>`;
-        } else if (badge.type === 'vip_twitch') {
-            html += `<span class="badge b-vip">VIP</span>`;
-        } else if (badge.type === 'moderator_youtube') {
-            html += `<span class="badge b-mod">MOD</span>`;
-        } else if (badge.type === 'owner_youtube') {
-            html += `<span class="badge b-owner">OWNER</span>`;
-        }
-    });
-    return html;
-}
-
-// ---- SOCKET: ESTADO DE PLATAFORMAS ----
-socket.on('platform_status', (status) => {
-    activePlatforms = status;
-    const activeCount = ['kick', 'tiktok', 'twitch', 'youtube'].filter(p => activePlatforms[p]).length;
-
-    document.querySelectorAll('.platform-icon').forEach(icon => {
-        if (activeCount > 1) icon.classList.remove('hidden');
-        else icon.classList.add('hidden');
-    });
-
-    if (!welcomeShown) {
-        welcomeShown = true;
-        const msg = document.createElement('div');
-        msg.classList.add('chat-welcome', 'animate-slide-in');
-        msg.innerHTML = `<span class="seal">U</span><span>MultiChat conectado, esperando mensajes…</span>`;
-        chatContainer.appendChild(msg);
-        if (isOBS) {
-            setTimeout(() => {
-                msg.classList.add('fade-out');
-                setTimeout(() => msg.remove(), 1000);
-            }, 10000);
-        }
+// Los íconos de Kick: texto fijo de este archivo, nunca del chat
+const ICONS = {
+    broadcaster: '<svg class="badge-icon" style="background:#FF2C56;padding:2px" viewBox="0 0 24 24"><path d="M17 10.5V7C17 6.45 16.55 6 16 6H4C3.45 6 3 6.45 3 7V17C3 17.55 3.45 18 4 18H16C16.55 18 17 17.55 17 17V13.5L21 17.5V6.5L17 10.5Z" fill="#FFF"/></svg>',
+    moderator: '<svg class="badge-icon" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" fill="#000" rx="1.5"/><path fill="#00E7DF" fill-rule="evenodd" d="M17.88 1C18.5 1 19 1.5 19 2.13v15.75c0 .62-.5 1.12-1.12 1.12H2.13C1.5 19 1 18.5 1 17.88V2.13C1 1.5 1.5 1 2.13 1zm-7.76 1.68a.56.56 0 0 0-.8 0L5.7 6.31a.56.56 0 0 0 0 .8l.98.97c.22.21.57.21.8 0l.04-.05 1.32 1.33-5.83 5.83a1.25 1.25 0 0 0 1.77 1.77l5.83-5.84 1.33 1.33-.05.04a.56.56 0 0 0 0 .8l.97.97c.22.22.58.22.8 0l3.62-3.62a.56.56 0 0 0 0-.8l-.97-.97a.56.56 0 0 0-.8 0l-.04.04-1.32-1.32a1.25 1.25 0 0 0-1.77-1.77L11.05 4.5l.05-.05a.56.56 0 0 0 0-.8z"/></svg>',
+    vip: '<svg class="badge-icon" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" fill="#000" rx="1.5"/><path fill="#FBB800" fill-rule="evenodd" d="M17.88 1C18.5 1 19 1.5 19 2.13v15.75c0 .62-.5 1.12-1.12 1.12H2.13C1.5 19 1 18.5 1 17.88V2.13C1 1.5 1.5 1 2.13 1zm-7.9 2.81a.6.6 0 0 0-.53.32L6.53 9.45 3 7.69a.6.6 0 0 0-.64.07.6.6 0 0 0-.22.62l1.44 6.75q.04.22.21.36a.6.6 0 0 0 .4.13h11.58a.6.6 0 0 0 .38-.13.6.6 0 0 0 .22-.36l1.49-6.75a.6.6 0 0 0-.22-.64.6.6 0 0 0-.65-.06l-3.56 1.77-2.92-5.32a1 1 0 0 0-.23-.23 1 1 0 0 0-.3-.09"/></svg>',
+};
+const iconTemplates = {};
+function icon(name) {
+    if (!iconTemplates[name]) {
+        const t = document.createElement('template');
+        t.innerHTML = ICONS[name];
+        iconTemplates[name] = t.content.firstChild;
     }
+    return iconTemplates[name].cloneNode(true);
+}
+
+const TEXT_BADGE = {
+    moderator_tiktok: ['MOD', 'b-mod'], moderator_twitch: ['MOD', 'b-mod'], moderator_youtube: ['MOD', 'b-mod'],
+    broadcaster_twitch: ['STREAMER', 'b-streamer'], vip_twitch: ['VIP', 'b-vip'], owner_youtube: ['OWNER', 'b-owner'],
+};
+
+function textBadge(text, kind) {
+    const span = document.createElement('span');
+    span.className = `badge ${kind}`;
+    span.textContent = text;
+    return span;
+}
+
+function badgeImg(src, alt) {
+    const img = document.createElement('img');
+    img.className = 'badge-img';
+    img.alt = alt;
+    img.src = src;
+    return img;
+}
+
+function badgeNodes(badges) {
+    const out = [];
+    if (!Array.isArray(badges)) return out;
+    const used = new Set();   // una sola imagen propia por rol (Kick puede repetir la de sub)
+    badges
+        .filter(b => b && typeof b === 'object'
+            && !(badgeStyle.onlyChosenBadges && b.selected === false)
+            && !(!badgeStyle.showLevels && isLevelBadge(b)))
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+        .forEach(b => {
+            const role = badgeRole(b);
+            const custom = role && badgeStyle.customBadges[role];
+            if (custom && /^custom\/[\w.-]+$/.test(custom)) {
+                if (!used.has(role)) out.push(badgeImg(custom, role));
+                used.add(role);
+            } else if (ICONS[b.type]) out.push(icon(b.type));
+            else if (role === 'subscriber') out.push(textBadge('SUB', 'b-sub'));
+            else if (typeof b.image_url === 'string' && /^https:\/\//.test(b.image_url)) out.push(badgeImg(b.image_url, b.name || ''));
+            else if (TEXT_BADGE[b.type]) out.push(textBadge(...TEXT_BADGE[b.type]));
+        });
+    return out;
+}
+
+// ---- Plataformas ----
+let manyPlatforms = false;
+const PLATFORMS = { kick: 'Kick', tiktok: 'TikTok', twitch: 'Twitch', youtube: 'YouTube' };
+socket.on('platform_status', (status) => {
+    if (preview) return;
+    manyPlatforms = Object.keys(PLATFORMS).filter(p => status && status[p]).length > 1;
+    document.body.classList.toggle('many-platforms', manyPlatforms);
+    welcome();
 });
 
-// ---- SOCKET: ALERTAS ----
+// ---- Armado de cada mensaje ----
+// Cada parte, o null si no se muestra
+function partNode(part, data) {
+    if (part === 'platform') {
+        if (!look.show_platform || !PLATFORMS[data.platform]) return null;
+        const img = document.createElement('img');
+        img.className = 'platform-icon';
+        img.alt = PLATFORMS[data.platform];
+        img.src = `icons/${data.platform}.png`;
+        return img;
+    }
+    if (part === 'badges') {
+        const nodes = look.show_badges ? badgeNodes(data.badges) : [];
+        if (!nodes.length) return null;
+        const box = document.createElement('span');
+        box.className = 'badges';
+        box.append(...nodes);
+        return box;
+    }
+    if (part === 'name') {
+        const name = document.createElement('span');
+        name.className = 'msg-user';
+        name.style.color = safeColor(data.color);
+        name.textContent = data.username || '';
+        return name;
+    }
+    const text = document.createElement('span');
+    text.className = 'msg-text';
+    if (data.type === 'reward' && data.reward_title) {
+        const tag = document.createElement('span');
+        tag.className = 'reward-title';
+        tag.textContent = data.reward_title;
+        text.append(tag, ' ');
+    }
+    text.append(messageNodes(data.message || '', data.nativeEmotes));
+    return text;
+}
+
+function messageEl(data) {
+    const el = document.createElement('div');
+    el.className = 'msg';
+    if (!isOBS && isMention(data.message)) el.classList.add('mention');
+
+    if (look.show_reply && data.replyTo && data.replyTo.username) {
+        const reply = document.createElement('div');
+        reply.className = 'msg-reply';
+        const parent = readable(data.replyTo.message);
+        const cut = parent.length > look.reply_chars ? `${parent.slice(0, look.reply_chars)}…` : parent;
+        reply.textContent = `↪ @${data.replyTo.username}: ${cut}`;
+        el.append(reply);
+    }
+
+    // En un renglón: las partes en el orden elegido. Con «nombre arriba», todo menos el texto va arriba
+    const line = document.createElement('div');
+    line.className = 'msg-line';
+    const head = document.createElement('div');
+    head.className = 'msg-head';
+    for (const part of look.parts) {
+        const node = partNode(part, data);
+        if (!node) continue;
+        (look.layout === 'stacked' && part !== 'text' ? head : line).append(node);
+    }
+    if (head.childNodes.length) el.append(head);
+    el.append(line);
+    return el;
+}
+
+function safeColor(color) {
+    const c = typeof color === 'string' ? color.trim() : '';
+    return /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : '#ffffff';
+}
+
+const SEALS = { follow: 'F', sub: 'S', resub: 'R', gift: 'G', bits: 'B', donation: 'D', raid: 'A', other: 'i' };
+
+function alertEl(data) {
+    const el = document.createElement('div');
+    el.className = 'chat-alert';
+    if (typeof data.imageUrl === 'string' && /^https:\/\//.test(data.imageUrl)) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = data.imageUrl;
+        el.append(img);
+    } else {
+        const seal = document.createElement('span');
+        seal.className = 'seal';
+        seal.textContent = SEALS[data.type] || 'S';
+        el.append(seal);
+    }
+    const box = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'alert-title';
+    title.textContent = data.title || '';
+    const user = document.createElement('div');
+    user.className = 'alert-user';
+    user.textContent = data.username || '';
+    box.append(title, user);
+    el.append(box);
+    return el;
+}
+
+// ---- Cola: lo que llega se dibuja junto, una vez por cuadro ----
+let queue = [];
+let scheduled = false;
+const live = [];   // { el, until } en el orden en que llegaron
+// Si un mensaje llega mientras el anterior todavía se anima, entra sin animarse: en un chat rápido
+// las animaciones encimadas son lo que más gasta, y igual no se llegan a ver
+const ENTER_MS = 320;
+let lastEnter = -Infinity;
+
+function push(kind, data, old = false) {
+    queue.push({ kind, data, old });
+    if (queue.length > look.max) queue = queue.slice(-look.max);
+    if (!scheduled) {
+        scheduled = true;
+        // Si la fuente está oculta los cuadros se frenan: un tope de tiempo evita que la cola espere de más
+        requestAnimationFrame(flush);
+        setTimeout(flush, 250);
+    }
+}
+
+function lifetime(kind) {
+    if (kind === 'alert') return look.alert_seconds * 1000;
+    return isOBS && look.keep === 'fade' ? look.seconds * 1000 : Infinity;
+}
+
+function flush() {
+    if (!scheduled) return;
+    scheduled = false;
+    if (!queue.length) return;
+    const atBottom = !isOBS && (innerHeight + Math.ceil(scrollY)) >= document.body.offsetHeight - 50;
+    const frag = document.createDocumentFragment();
+    const now = performance.now();
+    const items = queue;
+    queue = [];
+    const animate = look.enter !== 'none' && now - lastEnter >= ENTER_MS;
+    if (animate) lastEnter = now;
+    for (const { kind, data, old } of items) {
+        const el = kind === 'alert' ? alertEl(data) : messageEl(data);
+        if (!old && animate) el.classList.add('enter');
+        const until = old ? Infinity : now + lifetime(kind);
+        live.push({ el, until, kind, data });
+        if (look.direction === 'top') frag.prepend(el); else frag.append(el);
+    }
+    if (look.direction === 'top') chat.prepend(frag); else chat.append(frag);
+    trim();
+    if (atBottom) scrollTo(0, document.body.scrollHeight);
+    watchExpiry();
+}
+
+function rebuild() {
+    for (const item of live) {
+        if (item.kind !== 'msg' || item.el.classList.contains('leaving')) continue;
+        const el = messageEl(item.data);
+        item.el.replaceWith(el);
+        item.el = el;
+    }
+}
+
+// Quedan solo los que entran en el tope
+function trim() {
+    while (live.length > look.max) live.shift().el.remove();
+}
+
+// Un solo reloj para todos: revisa cada medio segundo quién ya cumplió su tiempo
+let expiryTimer = null;
+function watchExpiry() {
+    if (expiryTimer || !live.some(item => item.until !== Infinity)) return;
+    expiryTimer = setInterval(() => {
+        const now = performance.now();
+        for (let i = live.length - 1; i >= 0; i--) {
+            const item = live[i];
+            if (item.until > now) continue;
+            live.splice(i, 1);
+            if (look.fade_ms > 0) {
+                item.el.classList.add('leaving');
+                setTimeout(() => item.el.remove(), look.fade_ms);
+            } else item.el.remove();
+        }
+        if (!live.some(item => item.until !== Infinity)) { clearInterval(expiryTimer); expiryTimer = null; }
+    }, 500);
+}
+
+// ---- Eventos ----
+let welcomed = false;
+function welcome() {
+    if (welcomed) return;
+    welcomed = true;
+    push('alert', { type: 'other', title: 'MultiChat conectado', username: 'Esperando mensajes…' });
+}
+
+socket.on('chat_message', (data) => {
+    if (preview || !data || isHidden(data)) return;
+    push('msg', data);
+});
+
 socket.on('chat_alert', (data) => {
-    const alertEl = document.createElement('div');
-    alertEl.classList.add('chat-alert');
-    const safeTitle = escapeHtml(data.title || '');
-    const safeUser = escapeHtml(data.username || '');
-    // Mismo sello que el overlay de Alertas para cada tipo de evento
-    const SEALS = { follow: 'F', sub: 'S', resub: 'R', gift: 'G', bits: 'B', donation: 'D', raid: 'A', other: 'i' };
-    const seal = SEALS[data.type] || 'S';
-    const imgHtml = data.imageUrl ? `<img src="${escapeHtml(data.imageUrl)}" alt="">` : `<span class="seal">${seal}</span>`;
-    alertEl.innerHTML = `
-        ${imgHtml}
-        <div>
-            <div class="alert-title">${safeTitle}</div>
-            <div class="alert-user">${safeUser}</div>
-        </div>
-    `;
-    chatContainer.appendChild(alertEl);
-    window.scrollTo(0, document.body.scrollHeight);
-    setTimeout(() => {
-        alertEl.classList.add('fade-out');
-        setTimeout(() => alertEl.remove(), 1000);
-    }, 10000);
+    if (preview || !data || !look.alerts) return;
+    push('alert', data);
 });
 
-// ---- SOCKET: MENSAJES ----
-socket.on('chat_message', (data) => addMessage(data, false));
-socket.on('config_changed', loadConfig);
-
-// Al abrir el chat fuera de OBS se muestran los últimos mensajes guardados (una sola vez)
+// Fuera de OBS se muestran una vez los últimos mensajes guardados
 let historyShown = false;
-socket.on('chat_history', async (list) => {
-    if (isOBS || historyShown || !Array.isArray(list)) return;
+socket.on('chat_history', async (items) => {
+    if (isOBS || historyShown || !Array.isArray(items)) return;
     historyShown = true;
     await configReady;
-    list.forEach(data => addMessage(data, true));
-    window.scrollTo(0, document.body.scrollHeight);
+    items.filter(d => d && !isHidden(d)).forEach(d => push('msg', d, true));
 });
 
-function addMessage(data, old) {
-    if (!data || isHidden(data)) return;
-    const messageEl = document.createElement('div');
-    // estilo en style.css
-    messageEl.className = old ? 'chat-message' : 'chat-message animate-slide-in';
-
-    // Resaltar si mencionan la palabra clave configurada
-    if (isMention(data.message) && !isOBS) {
-        messageEl.classList.add('mention-highlight');
-    }
-
-    const activeCount = ['kick', 'tiktok', 'twitch', 'youtube'].filter(p => activePlatforms[p]).length;
-    const hiddenClass = activeCount > 1 ? '' : 'hidden';
-
-    let iconHtml = '';
-    if (data.platform === 'kick') {
-        iconHtml = `<img src="icons/kick.png" class="platform-icon ${hiddenClass}" alt="Kick" />`;
-    } else if (data.platform === 'tiktok') {
-        iconHtml = `<img src="icons/tiktok.png" class="platform-icon ${hiddenClass}" alt="TikTok" />`;
-    } else if (data.platform === 'twitch') {
-        iconHtml = `<img src="icons/twitch.png" class="platform-icon ${hiddenClass}" alt="Twitch" />`;
-    } else if (data.platform === 'youtube') {
-        iconHtml = `<img src="icons/youtube.png" class="platform-icon ${hiddenClass}" alt="YouTube" />`;
-    }
-
-    const badgesHtml = getBadgesHtml(data.badges);
-    const color = sanitizeColor(data.color, '#ffffff');
-    const safeUsername = escapeHtml(data.username || '');
-    const parsedText = parseMessage(data.message || '', data.nativeEmotes);
-
-    messageEl.innerHTML = `
-        <div class="msg-meta">
-            ${iconHtml}
-            ${badgesHtml}
-        </div>
-        <div class="msg-body">
-            <span class="msg-user" style="color:${color}">${safeUsername}</span>
-            <span class="msg-text">${parsedText}</span>
-        </div>
-    `;
-
-    const isAtBottom = (window.innerHeight + Math.ceil(window.scrollY)) >= document.body.offsetHeight - 50;
-    chatContainer.appendChild(messageEl);
-
-    if (isOBS) {
-        window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-        while (chatContainer.children.length > MAX_MESSAGES) chatContainer.removeChild(chatContainer.firstChild);
-
-        setTimeout(() => {
-            if (chatContainer.contains(messageEl)) {
-                messageEl.classList.remove('animate-slide-in');
-                messageEl.classList.add('animate-fade-out');
-                setTimeout(() => {
-                    if (chatContainer.contains(messageEl)) chatContainer.removeChild(messageEl);
-                }, 500);
-            }
-        }, 20000);
-    } else {
-        if (isAtBottom && !old) window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-        while (chatContainer.children.length > MAX_MESSAGES) chatContainer.removeChild(chatContainer.firstChild);
-    }
+// ---- Vista previa: mensajes de ejemplo que van llegando ----
+const SAMPLES = [
+    { platform: 'kick', username: 'Ana_Gamer', color: '#4ADE80', message: 'hola chat, ¿cómo va el stream?', badges: [{ type: 'subscriber' }] },
+    { platform: 'twitch', username: 'beto', color: '#60A5FA', message: 'este es un mensaje bastante más largo que los demás, para ver cómo se acomoda en dos renglones' },
+    { platform: 'kick', username: 'Kaori', color: '#F472B6', message: 'jajaja [emote:37226:KEKW]', badges: [{ type: 'vip' }] },
+    { platform: 'youtube', username: 'Lucas', color: '#FBBF24', message: 'totalmente de acuerdo', replyTo: { username: 'beto', message: 'este es un mensaje bastante más largo que los demás' } },
+    { platform: 'kick', username: 'moderador', color: '#22D3EE', message: 'no hagan spam porfa', badges: [{ type: 'moderator' }] },
+    { platform: 'kick', username: 'Ana_Gamer', color: '#4ADE80', type: 'reward', reward_title: 'Hidratarse', message: '¡a tomar agua!' },
+    { alert: true, type: 'sub', title: '¡Se suscribió en Kick!', username: 'Kaori' },
+];
+if (preview) {
+    document.body.classList.add('many-platforms');
+    let i = 0;
+    const next = () => {
+        const sample = SAMPLES[i++ % SAMPLES.length];
+        if (sample.alert) { if (look.alerts) push('alert', sample); } else push('msg', sample);
+    };
+    for (let n = 0; n < 4; n++) next();
+    setInterval(next, 1600);
 }
 
-// Inicialización
 const configReady = loadConfig();
 loadEmotes();
-
+applyLook();

@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Un atajo del Editor: tecla, modificadores y qué hace.
+type Binding = (Key, Modifiers, fn(&ClipperPage));
+
 pub(super) fn toggle_play(page: &ClipperPage) {
     let editor = &page.editor;
     if editor.player.playing() {
@@ -320,7 +323,7 @@ pub(in crate::clipper_page) fn sync_shortcuts(page: &ClipperPage, visible: bool,
     let Some(window) = window.filter(|_| ids.is_empty()) else { return };
     let shift = Modifiers { shift: true, ..Modifiers::default() };
     let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
-    let keys: [(Key, Modifiers, fn(&ClipperPage)); 15] = [
+    let keys: [Binding; 15] = [
         (Key::Char('j'), Modifiers::default(), |p| nudge(p, -5.0)),
         (Key::Char('k'), Modifiers::default(), |p| p.editor.player.pause()),
         (Key::Char('l'), Modifiers::default(), |p| nudge(p, 5.0)),

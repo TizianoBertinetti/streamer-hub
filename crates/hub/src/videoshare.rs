@@ -252,14 +252,14 @@ pub fn play_limit(settings: &Value, video: &Video) -> i64 {
 /// Lo que hay que buscar en internet.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Job {
-    Meta { channel: &'static str, video: Video },
+    Meta { channel: &'static str, video: Box<Video> },
     Search { channel: &'static str, query: String, user: String, privileged: bool },
     Resolve { channel: &'static str, url: String, user: String, privileged: bool },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum JobResult {
-    Meta { channel: &'static str, video: Video, meta: Option<Meta> },
+    Meta { channel: &'static str, video: Box<Video>, meta: Option<Box<Meta>> },
     Search { channel: &'static str, query: String, results: Vec<SearchResult>, user: String, privileged: bool },
     Resolved { channel: &'static str, url: Option<String>, user: String, privileged: bool },
 }
@@ -300,7 +300,7 @@ pub async fn run_job(job: Job) -> JobResult {
                 let body = page(&client, &format!("https://www.tiktok.com/oembed?url={}", percent_encode(&canonical))).await;
                 body.and_then(|b| parse_tiktok(&b))
             };
-            JobResult::Meta { channel, video, meta }
+            JobResult::Meta { channel, video, meta: meta.map(Box::new) }
         }
         Job::Search { channel, query, user, privileged } => {
             let html = page(&client, &format!("{SEARCH_URL}{}", percent_encode(&query))).await;
@@ -505,7 +505,7 @@ impl Manager {
         let start = if vtype == "youtube" && self.flag("respect_start", true) { parse_start(url) } else { 0 };
         let video = Video { vtype: vtype.to_string(), id: id.to_string(), user: user.to_string(), url: url.to_string(), privileged, start, ..Default::default() };
         self.pending.insert((vtype.to_string(), id.to_string()));
-        self.jobs.push(Job::Meta { channel: self.channel, video });
+        self.jobs.push(Job::Meta { channel: self.channel, video: Box::new(video) });
     }
 
     fn has_room(&mut self, user: &str) -> bool {
@@ -524,7 +524,7 @@ impl Manager {
     /// Llegó la respuesta de internet.
     pub fn apply(&mut self, result: JobResult, now: f64) {
         match result {
-            JobResult::Meta { video, meta, .. } => self.on_meta(video, meta, now),
+            JobResult::Meta { video, meta, .. } => self.on_meta(*video, meta.map(|m| *m), now),
             JobResult::Search { query, results, user, privileged, .. } => {
                 // Si se reproduce entera, que no elija una versión de una hora
                 let full = self.settings["limits"]["music"]["mode"].as_str().unwrap_or("full") == "full";
@@ -791,7 +791,7 @@ mod tests {
     fn answer(m: &mut Manager, data: Option<Meta>) {
         for job in m.take_jobs() {
             if let Job::Meta { channel, video } = job {
-                m.apply(JobResult::Meta { channel, video, meta: data.clone() }, 0.0);
+                m.apply(JobResult::Meta { channel, video, meta: data.clone().map(Box::new) }, 0.0);
             }
         }
     }

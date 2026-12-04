@@ -186,10 +186,10 @@ pub fn parse_wav(bytes: &[u8]) -> Option<(usize, usize, Vec<f32>)> {
                 let float = tag == 3 || (tag == 0xFFFE && bits == 32);
                 let samples: Vec<f32> = match bits {
                     8 => body.iter().map(|b| (f32::from(*b) - 128.0) / 128.0).collect(),
-                    16 => body.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect(),
-                    24 => body.chunks_exact(3).map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0).collect(),
-                    32 if float => body.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
-                    32 => body.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0).collect(),
+                    16 => body.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / 32_768.0).collect(),
+                    24 => body.as_chunks::<3>().0.iter().map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0).collect(),
+                    32 if float => body.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect(),
+                    32 => body.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b) as f32 / 2_147_483_648.0).collect(),
                     _ => return None,
                 };
                 return Some((rate, channels.max(1), samples));

@@ -25,8 +25,9 @@ Clásico de `overlay_theme.rs`) y el panel (`globals.css`) usan los mismos valor
 - Los temas de Overlays pueden pisar estas variables; la tabla es el tema por defecto.
 
 ## 3. Tipografía
-- UI: Segoe UI. Display: Century, con Georgia de reserva. Datos: Consolas, con `tabular-nums`.
-- Century suele venir con Office, no con Windows. Pendiente de decidir: incluir una serif libre en la app y el panel.
+- UI: Segoe UI. Display: Georgia. Datos: Consolas, con `tabular-nums`.
+- Georgia viene con Windows (y con macOS), así que se ve igual en todas las PCs. Antes era Century, que solo
+  aparece si está instalado Office. Ninguna letra se descarga ni va dentro de la app.
 - Medida de lectura: 45 a 75 caracteres.
 
 ## 4. Movimiento

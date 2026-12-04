@@ -265,6 +265,10 @@ fn status_of(status: &Status) -> Option<BoxedWidget> {
 }
 
 fn account_line(ui: &Ui) -> BoxedWidget {
+    let _ = ui.status.get();
+    if ui.watching_foreign_kick() {
+        return status_text(false, "△ Estás mirando el chat de otro canal: comandos, puntos y moderación quedan en pausa en Kick.");
+    }
     match ui.chatmod.as_ref().map(|p| p.account()) {
         Some(state) if state.own_connected => status_text(true, format!("○ Contesta como {}.", if state.own_name.is_empty() { "tu cuenta" } else { &state.own_name })),
         Some(state) if state.relay_connected => status_text(true, format!("○ Contesta como {}.", state.relay_name)),

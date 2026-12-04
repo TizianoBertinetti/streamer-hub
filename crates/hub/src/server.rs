@@ -44,6 +44,7 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
     let ports = Arc::new(config.ports());
     bus.start_forwarder();
     bus.set_overlay_theme(config.section(crate::overlay_theme::SECTION, &crate::overlay_theme::default_settings()));
+    bus.set_overlay_state(crate::chat_look::EVENT, config.chat_look());
     for tool in &config.tools {
         let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone(), tool: tool.id.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);

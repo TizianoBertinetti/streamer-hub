@@ -235,6 +235,14 @@ impl Config {
         Ok((clean, minutes))
     }
 
+    /// Cómo se ve el chat en OBS. Si nunca se eligió un tamaño, vale el que estaba en Temas.
+    pub fn chat_look(&self) -> Value {
+        let theme = self.section(crate::overlay_theme::SECTION, &crate::overlay_theme::default_settings());
+        let size = theme["chat_size"].as_i64().filter(|size| *size != 100);
+        let defaults = crate::chat_look::default_settings(size);
+        crate::chat_look::normalize(&self.section(crate::chat_look::SECTION, &serde_json::json!({})), &defaults)
+    }
+
     /// Insignias del chat (`chatStyle` de config.json).
     pub fn chat_style(&self) -> crate::chat_style::ChatStyle {
         crate::chat_style::ChatStyle::from_value(&self.raw()["chatStyle"])

@@ -329,12 +329,23 @@ fn chat_row(ui: &Ui, m: &ChatMessage, style_of: &ChatStyle, mentions: &Mentions,
     let view = view
         .child(Box::new(RawText::new(m.username.clone(), parse_hex(&m.color), fs(CHAT_SIZE)).text_align(TextAlign::Start).font_family(F_UI).bold(true).layout(user)))
         .child(message_view(ui, m, &message, body, if hit { pal().ink } else { pal().console_ink }));
-    if hit {
+    let line: BoxedWidget = if hit {
         Box::new(view.background(pal().hover).border(pal().shu, 1.0))
     } else {
         Box::new(view)
-    }
+    };
+    let Some(reply) = &m.reply_to else { return line };
+    let parent = chat_text::readable(&reply.message);
+    let cut: String = parent.chars().take(REPLY_CHARS).collect();
+    let dots = if cut.len() < parent.len() { "…" } else { "" };
+    let quote = pad(Style { flex_shrink: 0.0, ..row(0.0) }, 2.0, 0.0, 0.0, 0.0);
+    let text = format!("↪ @{}: {cut}{dots}", reply.username);
+    let quote = RawView::new(quote).child(Box::new(label(text, pal().ink_3, 12.0)));
+    Box::new(RawView::new(Style { flex_shrink: 0.0, ..column(0.0) }).child(Box::new(quote)).child(line))
 }
+
+/// Lo que se muestra del mensaje contestado.
+const REPLY_CHARS: usize = 80;
 
 /// Los mensajes que se ven, con los filtros aplicados.
 fn chat_rows(ui: &Ui) -> Vec<BoxedWidget> {
@@ -417,7 +428,7 @@ fn alert_row(a: &Alert) -> BoxedWidget {
 
 pub fn chat(ui: &Ui) -> BoxedWidget {
     let select = ui.chat_tab.clone();
-    let tabs = index_tabs(&["Panel", "Chat en vivo", "Escribir y moderar"], ui.chat_tab.get(), move |i| select.set(i));
+    let tabs = index_tabs(&["Panel", "Chat en vivo", "Escribir y moderar", "Apariencia"], ui.chat_tab.get(), move |i| select.set(i));
     let body = match ui.chat_tab.get() {
         0 => {
             let mut left = Vec::new();
@@ -436,6 +447,7 @@ pub fn chat(ui: &Ui) -> BoxedWidget {
             scroll_page(&ui.scrolls[1], vec![columns(left, right), server])
         }
         2 => crate::chatmod_page::page(ui),
+        3 => crate::chat_look_page::page(ui),
         _ => {
             let count = format!("{} mensajes en esta sesión · se muestran los últimos {MAX_CHAT}", ui.received.get());
             let owner = ui.clone();
