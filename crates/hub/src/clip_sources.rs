@@ -1,6 +1,7 @@
 //! Video del Clipper: graba canales de Kick en pedazos, lee su chat y corta y exporta con ffmpeg
 //! (`app/clipper_sources.py`, `app/clip_render.py` y `app/clip_export.py`).
 
+use crate::sync::LockExt;
 use crate::clip_subs::{self, AssPlan};
 use crate::clip_timeline;
 use crate::clipper::{ClipEvent, ExportJob, Order, SourceState, UploadPlan, YtOrder, OWN};
@@ -549,7 +550,7 @@ async fn run_chat(id: String, room: i64, channel: i64, state: Arc<Mutex<SourceSt
     static EMOTE: OnceLock<Regex> = OnceLock::new();
     let emote = EMOTE.get_or_init(|| Regex::new(r"\[emote:\d+:([^\]]+)\]").expect("expresión fija"));
     let set_ok = |ok: bool| {
-        let mut current = state.lock().unwrap();
+        let mut current = state.locked();
         if current.chat_ok != ok {
             current.chat_ok = ok;
             emit(ClipEvent::Source(current.clone()));
@@ -607,10 +608,10 @@ struct Kick {
 
 impl Kick {
     fn set(&self, status: &'static str, text: &str, live: bool) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.locked();
         (state.status, state.live) = (status, live);
         state.text = text.to_string();
-        state.span = self.buffer.lock().unwrap().span();
+        state.span = self.buffer.locked().span();
         (self.emit)(ClipEvent::Source(state.clone()));
     }
 
@@ -634,7 +635,7 @@ impl Kick {
                 return;
             }
             for segment in segments {
-                let span = self.buffer.lock().unwrap().span();
+                let span = self.buffer.locked().span();
                 let known = match (segment.at, span) {
                     (Some(at), Some((_, until))) => at < until - 0.5,
                     (None, _) => segment.seq <= last_seq,
@@ -646,9 +647,9 @@ impl Kick {
                 let Ok(response) = self.client.get(&segment.uri).send().await else { continue };
                 let Ok(data) = response.bytes().await else { continue };
                 let now = crate::summary::now_secs();
-                let delay = self.state.lock().unwrap().delay;
+                let delay = self.state.locked().delay;
                 let at = segment.at.unwrap_or(now - delay - segment.duration);
-                self.buffer.lock().unwrap().add(segment.seq, at, segment.duration, &data);
+                self.buffer.locked().add(segment.seq, at, segment.duration, &data);
                 if self.voice.load(Ordering::Relaxed) {
                     let (emit, source, audio) = (self.emit.clone(), self.id.clone(), data.to_vec());
                     tokio::task::spawn_blocking(move || {
@@ -660,7 +661,7 @@ impl Kick {
                 let lag = now - (at + segment.duration);
                 if (0.0..60.0).contains(&lag) {
                     // Lo que tarda en llegar el video es parecido a lo que ve el chat
-                    self.state.lock().unwrap().delay += (lag + 1.5 - delay) * 0.2;
+                    self.state.locked().delay += (lag + 1.5 - delay) * 0.2;
                 }
             }
             self.set("live", "En vivo", true);
@@ -694,7 +695,7 @@ impl Kick {
                 }
             };
             if let Some(name) = info["user"]["username"].as_str() {
-                self.state.lock().unwrap().name = name.to_string();
+                self.state.locked().name = name.to_string();
             }
             if let (None, Some(room)) = (&chat, info["chatroom"]["id"].as_i64()) {
                 chat = Some(tokio::spawn(run_chat(id.clone(), room, info["id"].as_i64().unwrap_or(0), self.state.clone(), self.emit.clone())));
@@ -705,7 +706,7 @@ impl Kick {
                 tokio::time::sleep(Duration::from_secs(30)).await;
                 continue;
             };
-            self.state.lock().unwrap().viewers = stream["viewer_count"].as_i64().unwrap_or(0);
+            self.state.locked().viewers = stream["viewer_count"].as_i64().unwrap_or(0);
             let variants = fetch(&self.client, master).await.map(|t| parse_master(&t, master)).unwrap_or_default();
             let Some(variant) = pick_variant(&variants, &self.quality) else {
                 self.set("error", "No se pudo abrir el stream", false);
@@ -809,7 +810,7 @@ impl Links {
                     let _ = std::fs::remove_dir_all(item.folder);
                 }
             }
-            Order::SetKeep(keep) => self.watched.values().for_each(|item| item.buffer.lock().unwrap().keep = keep),
+            Order::SetKeep(keep) => self.watched.values().for_each(|item| item.buffer.locked().keep = keep),
             Order::Cut { moment, source, start, end, dest, thumb_at, delete_replay } => self.cut(moment, source, start, end, dest, thumb_at, delete_replay),
             Order::Export(job) => {
                 self.cancel.store(false, Ordering::Relaxed);
@@ -890,7 +891,7 @@ impl Links {
         let Some(buffer) = self.watched.get(&source).map(|w| w.buffer.clone()) else { return };
         let emit = self.emit.clone();
         tokio::task::spawn_blocking(move || {
-            let segments = buffer.lock().unwrap().covering(start, end);
+            let segments = buffer.locked().covering(start, end);
             let result = if segments.is_empty() { Err("esa parte ya no está en el buffer".to_string()) } else { cut_segments(&segments, start, end, &dest) };
             emit(ClipEvent::CutDone { moment, result: result.map(|()| finish_clip(&dest, thumb_at)) });
         });

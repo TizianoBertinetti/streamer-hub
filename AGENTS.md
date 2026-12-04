@@ -30,6 +30,7 @@ El resto de los comandos y reglas están en [relay/CLAUDE.md](relay/CLAUDE.md): 
 - El hilo de red entrega los eventos a la ventana en lotes cada 100 ms. No emitir uno por uno.
 - `crates/hub` no depende de la interfaz.
 - Sin `.unwrap()` sobre datos de afuera (red, archivos, chat). `expect` solo para invariantes fijas.
+- Los `Mutex` se toman con `locked()` (`hub::sync::LockExt`), no con `lock().unwrap()`, fuera de los tests.
 - Nada bloqueante dentro de tareas de Tokio ni en el hilo de la ventana.
 - Secretos solo cifrados con DPAPI (`secret.rs`).
 - Colores desde `pal()` (`theme.rs`), nunca hex sueltos en las pantallas.

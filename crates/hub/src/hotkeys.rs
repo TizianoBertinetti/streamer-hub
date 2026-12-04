@@ -113,6 +113,7 @@ pub use native::{capture, spawn, HotkeyThread};
 #[cfg(windows)]
 mod native {
     use super::{Hotkey, HotkeyEvent, MOD_ALT, MOD_CONTROL, MOD_SHIFT};
+    use crate::sync::LockExt;
     use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -132,7 +133,7 @@ mod native {
     impl HotkeyThread {
         /// Reemplaza todas las hotkeys.
         pub fn sync(&self, bindings: Vec<(u64, Hotkey)>) {
-            *self.pending.lock().unwrap() = bindings;
+            *self.pending.locked() = bindings;
             // SAFETY: solo deja un mensaje en la cola de un hilo propio.
             let _ = unsafe { PostThreadMessageW(self.thread, WM_SYNC, WPARAM(0), LPARAM(0)) };
         }
@@ -175,7 +176,7 @@ mod native {
                         // SAFETY: la registró este mismo hilo.
                         let _ = unsafe { UnregisterHotKey(None, id) };
                     }
-                    let bindings = shared.lock().unwrap().clone();
+                    let bindings = shared.locked().clone();
                     active = register(&bindings, &emit);
                 }
             }
