@@ -42,12 +42,10 @@ export async function crearTicket(kv: KVNamespace, userId: number): Promise<stri
     return ticket;
 }
 
-/** Consume el ticket: devuelve el canal y lo borra, o null si no existe o ya venció. */
-export async function usarTicket(kv: KVNamespace, ticket: string | null): Promise<number | null> {
+/** El canal de un ticket. No lo consume: eso lo hace el Durable Object, que puede hacerlo de una sola vez. */
+export async function canalDelTicket(kv: KVNamespace, ticket: string): Promise<{ userId: number; hash: string } | null> {
     if (!ticket) return null;
-    const clave = `ticket:${await sha256(ticket)}`;
-    const userId = await kv.get(clave);
-    if (userId === null) return null;
-    await kv.delete(clave);
-    return Number(userId);
+    const hash = await sha256(ticket);
+    const userId = await kv.get(`ticket:${hash}`);
+    return userId === null ? null : { userId: Number(userId), hash };
 }

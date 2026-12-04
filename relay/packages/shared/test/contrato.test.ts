@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EVENTOS_KICK, PAIR_RE, pedidoPermitido } from '../src';
+import { EVENTOS_KICK, PAIR_RE, pedidoPermitido, puertoDeVuelta } from '../src';
 
 describe('pedidoPermitido', () => {
     it.each([
@@ -33,6 +33,17 @@ describe('PAIR_RE', () => {
         expect(PAIR_RE.test('a'.repeat(15))).toBe(false);
         expect(PAIR_RE.test('a'.repeat(65))).toBe(false);
         expect(PAIR_RE.test('abc/def?ghi=jklmn')).toBe(false);
+    });
+});
+
+describe('puertoDeVuelta', () => {
+    it('acepta puertos de 1024 a 65535', () => {
+        expect(puertoDeVuelta('1024')).toBe(1024);
+        expect(puertoDeVuelta('65535')).toBe(65535);
+    });
+
+    it.each([null, '', '80', '1023', '65536', '5e3', ' 5000', '5000/x'])('rechaza %s', (texto) => {
+        expect(puertoDeVuelta(texto)).toBeNull();
     });
 });
 

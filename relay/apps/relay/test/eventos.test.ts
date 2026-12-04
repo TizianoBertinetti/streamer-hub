@@ -160,3 +160,16 @@ describe('aislamiento', () => {
         expect(ids.length).toBeGreaterThanOrEqual(1);
     });
 });
+
+describe('007: la clave pública no se pide en cada firma inválida', () => {
+    it('hace como mucho un pedido forzado por minuto', async () => {
+        olvidarClaveDeKick();
+        const kick = await instalarKickFalso();
+        const otra = (await clavesRsa()).privada;
+        for (let i = 0; i < 4; i++) {
+            expect((await webhook(kick, { broadcaster: { user_id: 1 } }, { privada: otra })).status).toBe(401);
+        }
+        // El primero la pide y la fuerza una vez; los demás usan la guardada
+        expect(kick.pedidos.filter((p) => p.url.endsWith('/public-key'))).toHaveLength(2);
+    });
+});

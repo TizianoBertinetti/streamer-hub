@@ -115,11 +115,16 @@ export function relay(ruta: string, init?: RequestInit): Promise<Response> {
 }
 
 /** Hace el login completo (login → callback → pair) y devuelve la sesión que recibe la app. */
+/** El código que el callback le manda al navegador en la redirección. */
+export function codigoDe(callback: Response): string {
+    return new URL(callback.headers.get('Location') ?? 'https://sin-location').searchParams.get('code') ?? '';
+}
+
 export async function iniciarSesion(pair = `pair-${crypto.randomUUID()}`): Promise<{ session: string; pair: string }> {
-    const login = await relay(`/login?pair=${pair}`, { redirect: 'manual' });
+    const login = await relay(`/login?pair=${pair}&puerto=50000`, { redirect: 'manual' });
     const state = new URL(login.headers.get('Location') ?? '').searchParams.get('state') ?? '';
-    await relay(`/callback?code=CODE&state=${state}`);
-    const r: { ok: boolean; session: string } = await (await relay(`/pair/${pair}`)).json();
+    const cb = await relay(`/callback?code=CODE&state=${state}`, { redirect: 'manual' });
+    const r: { ok: boolean; session: string } = await (await relay(`/pair/${pair}?code=${codigoDe(cb)}`)).json();
     return { session: r.session, pair };
 }
 

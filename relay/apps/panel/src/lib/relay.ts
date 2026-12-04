@@ -27,8 +27,8 @@ export const ticket = (session: string): Promise<TicketWs> => pedir('/api/ticket
 export const salir = (session: string): Promise<{ ok: boolean }> => pedir('/api/salir', session, { method: 'POST' });
 
 /** Canjea el pair por la sesión (el relay la entrega una sola vez). */
-export async function canjearPair(pair: string): Promise<string | null> {
-    const res = await alRelay(`/pair/${encodeURIComponent(pair)}`);
+export async function canjearPair(pair: string, code: string): Promise<string | null> {
+    const res = await alRelay(`/pair/${encodeURIComponent(pair)}?code=${encodeURIComponent(code)}`);
     if (!res.ok) return null;
     const r: RespuestaPair = await res.json();
     return r.ok ? r.session : null;

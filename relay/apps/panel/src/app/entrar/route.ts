@@ -5,11 +5,12 @@ import { COOKIE_PAIR, COOKIE_SESION, cookieSesion, pairValido } from '@/lib/sesi
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
     const pair = request.nextUrl.searchParams.get('pair');
+    const code = request.nextUrl.searchParams.get('code');
     const deLaCookie = request.cookies.get(COOKIE_PAIR)?.value;
     const error = (motivo: string) => NextResponse.redirect(new URL(`/?error=${motivo}`, request.url), 302);
 
-    if (!pairValido(deLaCookie, pair)) return error('login');
-    const session = await canjearPair(pair);
+    if (!pairValido(deLaCookie, pair) || !code) return error('login');
+    const session = await canjearPair(pair, code);
     if (!session) return error('vencido');
 
     const res = NextResponse.redirect(new URL('/panel', request.url), 302);

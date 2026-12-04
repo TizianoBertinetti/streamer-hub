@@ -54,7 +54,19 @@ export class Canal extends DurableObject<Env> {
         this.sql.exec(
             'CREATE TABLE IF NOT EXISTS buffer (n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, mensaje TEXT NOT NULL)',
         );
+        this.sql.exec('CREATE TABLE IF NOT EXISTS tickets (hash TEXT PRIMARY KEY, vence INTEGER NOT NULL)');
         this.historial.crearTablas();
+    }
+
+    /** Anota un ticket del panel. KV no puede leer y borrar de una vez; este objeto sí (specs/007). */
+    async anotarTicket(hash: string, vence: number): Promise<void> {
+        this.sql.exec('DELETE FROM tickets WHERE vence < ?', Date.now());
+        this.sql.exec('INSERT OR REPLACE INTO tickets (hash, vence) VALUES (?, ?)', hash, vence);
+    }
+
+    /** `true` solo la primera vez, y mientras no haya vencido. */
+    async consumirTicket(hash: string): Promise<boolean> {
+        return this.sql.exec('DELETE FROM tickets WHERE hash = ? AND vence >= ?', hash, Date.now()).rowsWritten > 0;
     }
 
     /**
