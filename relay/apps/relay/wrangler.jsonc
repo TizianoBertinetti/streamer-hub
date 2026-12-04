@@ -5,7 +5,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  // redact_query_string: la sesión del WebSocket y los códigos del login van en la URL (specs/007)
+  "observability": { "enabled": true, "redact_query_string": true },
+  // Límite de /login por IP (specs/007). namespace_id: un entero propio de la cuenta
+  "ratelimits": [{ "name": "LIMITE_LOGIN", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
     // URL pública del Worker: también va en la app de Kick como Redirect URI (<esta>/callback)
     // y Webhook URL (<esta>/webhook)

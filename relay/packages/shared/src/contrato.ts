@@ -4,6 +4,16 @@
 /** Código que genera la app para unir el login del navegador con su sesión. */
 export const PAIR_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
+/** Código de un solo uso que el relay entrega solo al navegador que autorizó (specs/006). */
+export const CODIGO_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** El puerto local donde la app espera la vuelta del login. `null` si no sirve (specs/006). */
+export function puertoDeVuelta(texto: string | null): number | null {
+    if (!texto || !/^[0-9]{4,5}$/.test(texto)) return null;
+    const puerto = Number(texto);
+    return puerto >= 1024 && puerto <= 65535 ? puerto : null;
+}
+
 /** Eventos de Kick que el relay pide para cada canal (todos versión 1). */
 export const EVENTOS_KICK = [
     'chat.message.sent',
@@ -34,7 +44,7 @@ export interface UsuarioKick {
     name: string;
 }
 
-/** Respuesta de `GET /pair/<X>`. */
+/** Respuesta de `GET /pair/<X>?code=<C>`. */
 export type RespuestaPair =
     | { ok: false; pending?: true }
     | { ok: true; session: string; user: UsuarioKick };

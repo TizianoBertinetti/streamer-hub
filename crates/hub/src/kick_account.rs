@@ -34,6 +34,8 @@ const FILE: &str = "kick_account.json";
 /// La dirección del relay publicado (repo RelayOficial). Se puede pisar con `kick_relay.url` en los ajustes.
 pub const RELAY_URL: &str = "https://relay-oficial.tizianob.workers.dev";
 const LOGIN_SECONDS: u64 = 300;
+/// Pedidos de la sesión al relay después de la vuelta del navegador, uno cada 2 segundos.
+const CLAIM_TRIES: u32 = 15;
 const GIFT_WINDOW: f64 = 15.0;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -473,11 +475,16 @@ async fn relay_login(handle: &Handle) -> Result<String, String> {
     if base.is_empty() {
         return Err("El relay de Kick todavía no está publicado.".to_string());
     }
+    // El relay manda el navegador a este puerto con un código: sin él no entrega la sesión (spec 006)
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let pair = random_token();
-    open_browser(&format!("{base}/login?pair={pair}"));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(LOGIN_SECONDS);
-    while tokio::time::Instant::now() < deadline {
-        if let Ok(response) = http.get(format!("{base}/pair/{pair}")).send().await {
+    open_browser(&format!("{base}/login?pair={pair}&puerto={port}"));
+    let code = wait_callback(listener, &pair).await?;
+    let claim = format!("{base}/pair/{pair}?code={}", encode(&code));
+    // El relay guarda el resultado en KV, que puede tardar unos segundos en verse
+    for _ in 0..CLAIM_TRIES {
+        if let Ok(response) = http.get(&claim).send().await {
             let result: Value = response.json().await.unwrap_or_default();
             if result["ok"].as_bool() == Some(true) {
                 let session = result["session"].as_str().unwrap_or("").to_string();
@@ -492,7 +499,7 @@ async fn relay_login(handle: &Handle) -> Result<String, String> {
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
-    Err("No se terminó el inicio de sesión en Kick (pasaron 5 minutos).".to_string())
+    Err("El relay no entregó la sesión: probá conectar de nuevo.".to_string())
 }
 
 async fn relay_logout(handle: &Handle) {
@@ -772,6 +779,21 @@ mod tests {
         let (code, _, error) = parse_callback("GET /?error=access_denied&state=xyz HTTP/1.1").unwrap();
         assert_eq!((code.as_str(), error.as_str()), ("", "access_denied"));
         assert!(parse_callback("GET /favicon.ico HTTP/1.1").is_none());
+    }
+
+    #[tokio::test]
+    async fn la_vuelta_ignora_un_state_ajeno() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let waiting = tokio::spawn(async move { wait_callback(listener, "mio").await });
+        for (query, status) in [("state=ajeno&code=malo", "400"), ("state=mio&code=bueno", "200")] {
+            let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+            stream.write_all(format!("GET /?{query} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes()).await.unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).await.unwrap();
+            assert!(answer.starts_with(&format!("HTTP/1.1 {status}")), "{answer}");
+        }
+        assert_eq!(waiting.await.unwrap().unwrap(), "bueno");
     }
 
     #[test]
