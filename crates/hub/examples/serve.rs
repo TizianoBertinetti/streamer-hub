@@ -57,8 +57,37 @@ async fn main() {
         });
     }
 
+    // HUB_TEST_CHAT=<mensajes por segundo>: chat de prueba a ritmo fijo, siempre la misma mezcla (para medir)
+    if let Some(rate) = std::env::var("HUB_TEST_CHAT").ok().and_then(|r| r.parse::<u64>().ok()).filter(|r| *r > 0) {
+        let bus = bus.clone();
+        tokio::spawn(async move {
+            let texts = [
+                "hola chat",
+                "este es un mensaje bastante más largo que los demás, para ver cómo se acomoda en dos renglones dentro del overlay",
+                "jajaja [emote:37226:KEKW] [emote:37226:KEKW]",
+                "totalmente de acuerdo",
+                "!comando de prueba",
+                "GG",
+            ];
+            let mut tick = tokio::time::interval(std::time::Duration::from_micros(1_000_000 / rate));
+            let mut i = 0u64;
+            loop {
+                tick.tick().await;
+                i += 1;
+                let name = format!("usuario_{}", i % 37);
+                let badges = if i.is_multiple_of(3) { vec![serde_json::json!({ "type": "subscriber", "text": "Suscriptor" })] } else { vec![] };
+                let mut msg = hub::ChatMessage::plain(hub::Platform::Kick, name.clone(), hub::events::string_to_color(&name), texts[(i % 6) as usize].to_string(), badges);
+                if i % 6 == 3 {
+                    msg.reply_to = hub::events::Reply::new(Some("otro_usuario"), Some("eso no tiene sentido"));
+                }
+                bus.chat(msg);
+            }
+        });
+    }
+
     while let Ok(ev) = rx.recv().await {
         match ev {
+            HubEvent::Chat(_) if std::env::var("HUB_TEST_CHAT").is_ok() => {}
             HubEvent::Chat(m) => println!("[{:?}] {}: {}", m.platform, m.username, m.message),
             HubEvent::Alert(a, _) => println!("ALERTA [{}] {} {}: {}", a.platform, a.kind, a.username, a.title),
             HubEvent::Status(s) => println!("estado: kick={} twitch={} youtube={} tiktok={} | {} {}", s.kick, s.twitch, s.youtube, s.tiktok, s.errors.youtube, s.errors.tiktok),

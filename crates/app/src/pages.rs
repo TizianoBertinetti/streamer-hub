@@ -428,7 +428,7 @@ fn alert_row(a: &Alert) -> BoxedWidget {
 
 pub fn chat(ui: &Ui) -> BoxedWidget {
     let select = ui.chat_tab.clone();
-    let tabs = index_tabs(&["Panel", "Chat en vivo", "Escribir y moderar"], ui.chat_tab.get(), move |i| select.set(i));
+    let tabs = index_tabs(&["Panel", "Chat en vivo", "Escribir y moderar", "Apariencia"], ui.chat_tab.get(), move |i| select.set(i));
     let body = match ui.chat_tab.get() {
         0 => {
             let mut left = Vec::new();
@@ -447,6 +447,7 @@ pub fn chat(ui: &Ui) -> BoxedWidget {
             scroll_page(&ui.scrolls[1], vec![columns(left, right), server])
         }
         2 => crate::chatmod_page::page(ui),
+        3 => crate::chat_look_page::page(ui),
         _ => {
             let count = format!("{} mensajes en esta sesión · se muestran los últimos {MAX_CHAT}", ui.received.get());
             let owner = ui.clone();
