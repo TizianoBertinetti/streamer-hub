@@ -94,7 +94,7 @@ function voteCard(kind, v) {
             <div class="num">${i + 1}</div>
             <div class="name">${esc(o.name)}</div>
             <div class="pct">${o.pct}% · ${o.votes}</div>
-            <div class="bar"><i style="width:${bar}%"></i></div>
+            <div class="bar"><i style="transform:scaleX(${bar / 100})"></i></div>
         </div>`;
     }).join('');
 
@@ -120,7 +120,7 @@ function voteCard(kind, v) {
             <span class="spacer"></span>
             ${open ? `<span class="clock">${clock(v.left)}</span>` : `<span class="state">${STATE_TEXT[kind][v.state] || ''}</span>`}
         </div>
-        ${open ? `<div class="timebar"><i style="width:${pct}%"></i></div>` : ''}
+        ${open ? `<div class="timebar"><i style="transform:scaleX(${pct / 100})"></i></div>` : ''}
         <div class="question">${esc(v.question)}</div>
         <div class="opts">${opts}</div>
         <div class="foot">${foot}</div>`;
@@ -157,7 +157,7 @@ function renderGoals(st) {
                     <span class="label">${esc(g.label)}</span>
                     <span class="count">${g.current} / ${g.target}<small>${pct}%</small></span>
                 </div>
-                <div class="bar"><i style="width:${pct}%"></i></div>
+                <div class="bar"><i style="transform:scaleX(${pct / 100})"></i></div>
             </div>`;
         }).join('');
     }

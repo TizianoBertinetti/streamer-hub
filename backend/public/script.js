@@ -276,7 +276,7 @@ socket.on('chat_history', async (list) => {
 function addMessage(data, old) {
     if (!data || isHidden(data)) return;
     const messageEl = document.createElement('div');
-    // base styling via Tailwind
+    // estilo en style.css
     messageEl.className = old ? 'chat-message' : 'chat-message animate-slide-in';
 
     // Resaltar si mencionan la palabra clave configurada
@@ -289,13 +289,13 @@ function addMessage(data, old) {
 
     let iconHtml = '';
     if (data.platform === 'kick') {
-        iconHtml = `<img src="https://kick.com/favicon.ico" class="platform-icon ${hiddenClass}" alt="Kick" />`;
+        iconHtml = `<img src="icons/kick.png" class="platform-icon ${hiddenClass}" alt="Kick" />`;
     } else if (data.platform === 'tiktok') {
-        iconHtml = `<img src="https://www.tiktok.com/favicon.ico" class="platform-icon ${hiddenClass}" alt="TikTok" />`;
+        iconHtml = `<img src="icons/tiktok.png" class="platform-icon ${hiddenClass}" alt="TikTok" />`;
     } else if (data.platform === 'twitch') {
-        iconHtml = `<img src="https://static.twitchcdn.net/assets/favicon-32-e29e246c157142c94346.png" class="platform-icon ${hiddenClass}" alt="Twitch" />`;
+        iconHtml = `<img src="icons/twitch.png" class="platform-icon ${hiddenClass}" alt="Twitch" />`;
     } else if (data.platform === 'youtube') {
-        iconHtml = `<img src="https://www.youtube.com/favicon.ico" class="platform-icon ${hiddenClass}" alt="YouTube" />`;
+        iconHtml = `<img src="icons/youtube.png" class="platform-icon ${hiddenClass}" alt="YouTube" />`;
     }
 
     const badgesHtml = getBadgesHtml(data.badges);

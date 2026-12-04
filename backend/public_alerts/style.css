@@ -44,7 +44,7 @@ body.pos-bottom { align-items: flex-end; }
   --card-line: var(--lacquer-line);
   --text: var(--kinari);
   --text-2: var(--kinari-2);
-  --text-3: #7E776C;
+  --text-3: var(--kinari-3);
 }
 
 /* Identidad por tipo: color de la franja */
@@ -249,4 +249,10 @@ body.pos-bottom { align-items: flex-end; }
 @keyframes slide-out {
   from { opacity: 1; transform: translateX(0); }
   to   { opacity: 0; transform: translateX(60px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes slide-in      { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slide-out     { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes fade-zoom-in  { from { opacity: 0; } to { opacity: 1; } }
 }

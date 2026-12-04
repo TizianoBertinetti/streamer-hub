@@ -161,6 +161,9 @@ async fn themed(State(st): State<AppState>, mut req: Request, next: Next) -> Res
     parts.headers.remove(header::LAST_MODIFIED);
     parts.headers.remove(header::ETAG);
     parts.headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    if let Ok(policy) = header::HeaderValue::from_str(&page_policy(&st.tool)) {
+        parts.headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
     Response::from_parts(parts, Body::from(page))
 }
 
@@ -197,7 +200,26 @@ fn on_connection(socket: SocketRef, st: AppState) {
 }
 
 async fn api_config(State(st): State<AppState>) -> Json<Value> {
-    Json(st.config.raw())
+    Json(public_config(&st.config.raw()))
+}
+
+/// Lo único de config.json que leen los overlays (`public/script.js`). El resto no sale de la app.
+const PUBLIC_CONFIG: [&str; 6] = ["mentionKeyword", "kickUsername", "twitchUsername", "tiktokUsername", "chatFilters", "chatStyle"];
+
+fn public_config(raw: &Value) -> Value {
+    Value::Object(PUBLIC_CONFIG.iter().filter_map(|key| raw.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect())
+}
+
+/// Content-Security-Policy de cada overlay: solo scripts propios (y el reproductor de YouTube), sin conexiones afuera.
+fn page_policy(tool: &str) -> String {
+    // El motor de Live2D (pixi) de los Personajes IA necesita eval y arma texturas en blobs
+    let (eval, blobs) = if tool == "aichar" { (" 'unsafe-eval'", " data: blob:") } else { ("", "") };
+    format!(
+        "default-src 'self'; script-src 'self' 'unsafe-inline'{eval} https://www.youtube.com https://s.ytimg.com; \
+         style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; \
+         font-src 'self' data:; connect-src 'self'{blobs}; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.tiktok.com; \
+         object-src 'none'; base-uri 'none'; form-action 'none'"
+    )
 }
 
 async fn api_status(State(st): State<AppState>) -> Json<Value> {
@@ -244,6 +266,19 @@ async fn api_alerts_config(State(st): State<AppState>) -> Json<Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn la_config_publica_no_lleva_nada_de_mas() {
+        let out = public_config(&json!({ "kickUsername": "ana", "chatStyle": {}, "token": "secreto", "ports": { "multichat": 3000 } }));
+        assert_eq!(out, json!({ "kickUsername": "ana", "chatStyle": {} }));
+    }
+
+    #[test]
+    fn solo_los_personajes_pueden_usar_eval() {
+        assert!(page_policy("aichar").contains("'unsafe-eval'"));
+        assert!(!page_policy("multichat").contains("'unsafe-eval'"));
+        assert!(page_policy("multichat").contains("connect-src 'self';"));
+    }
 
     #[test]
     fn el_mapa_de_emotes_solo_acepta_https() {

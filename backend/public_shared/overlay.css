@@ -5,12 +5,12 @@
 
 :root {
   /* washi (claro) */
-  --paper: #F5F1E8;
+  --paper: #F2EEE6;
   --paper-2: #EAE3D6;
   --line: #C3BAA9;
   --ink: #23211D;
   --ink-2: #5F594F;
-  --ink-3: #8F8779;
+  --ink-3: #6F685C;
   --shu: #C8402B;
   --shu-deep: #9E311E;
   --on-shu: #FFF9F2;
@@ -24,6 +24,7 @@
   --lacquer-line: #4A463F;
   --kinari: #ECE6DA;
   --kinari-2: #ABA395;
+  --kinari-3: #958D80;
 
   --f-display: "Century", "Century Schoolbook", Georgia, "Yu Mincho", serif;
   --f-ui: "Segoe UI", "Yu Gothic UI", "Yu Gothic", system-ui, sans-serif;
@@ -96,4 +97,11 @@
 @keyframes fade-out {
   from { opacity: 1; }
   to   { opacity: 0; }
+}
+
+/* Movimiento reducido: las tarjetas aparecen y se van sin desplazarse; la información se ve igual */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes slip-in  { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slip-out { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes stamp    { from { opacity: 0; transform: rotate(-3deg); } to { opacity: 1; transform: rotate(-3deg); } }
 }
