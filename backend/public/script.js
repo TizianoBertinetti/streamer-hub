@@ -303,12 +303,19 @@ function addMessage(data, old) {
     const safeUsername = escapeHtml(data.username || '');
     const parsedText = parseMessage(data.message || '', data.nativeEmotes);
 
+    // A quién contesta, en una línea; los emotes de Kick quedan con su nombre
+    const reply = data.replyTo;
+    const replyHtml = reply
+        ? `<div class="msg-reply">↪ @${escapeHtml(reply.username)}: ${escapeHtml(String(reply.message || '').replace(/\[emote:\d+:([^\]\s]+)\]/g, ':$1:'))}</div>`
+        : '';
+
     messageEl.innerHTML = `
         <div class="msg-meta">
             ${iconHtml}
             ${badgesHtml}
         </div>
         <div class="msg-body">
+            ${replyHtml}
             <span class="msg-user" style="color:${color}">${safeUsername}</span>
             <span class="msg-text">${parsedText}</span>
         </div>

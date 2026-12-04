@@ -5,7 +5,7 @@
 
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
-use crate::events::{string_to_color, ChatMessage, Platform};
+use crate::events::{string_to_color, ChatMessage, Reply, Platform};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -332,6 +332,7 @@ pub fn translate(line: &IrcLine, bombs: &mut GiftBombs, now: Instant) -> Vec<Out
             let emotes = native_emotes(line.tag("emotes"), &message);
             let mut msg = ChatMessage::plain(Platform::Twitch, username, color, message, badges(line));
             msg.native_emotes = Some(emotes);
+            msg.reply_to = Reply::new(Some(line.tag("reply-parent-display-name")), Some(line.tag("reply-parent-msg-body")));
             vec![Out::Chat(msg)]
         }
         "USERNOTICE" => {

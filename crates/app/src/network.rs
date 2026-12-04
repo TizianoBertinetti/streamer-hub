@@ -3,13 +3,17 @@
 use super::*;
 
 /// Conecta una plataforma a su canal (vacío: queda sin conectar).
-fn connect(platform: Platform, bus: &Bus, channel: String, relay: &Option<(String, String)>) -> tokio::task::JoinHandle<()> {
+fn connect(platform: Platform, bus: &Bus, channel: String, relay: &Option<(String, String)>, own_kick: &str) -> tokio::task::JoinHandle<()> {
     match platform {
-        // Con sesión en el relay oficial, Kick llega por ahí
-        Platform::Kick => match relay {
-            Some((url, session)) => hub::kick_account::spawn_relay_chat(bus.clone(), url.clone(), session.clone()),
-            None => hub::kick::spawn(bus.clone(), channel),
-        },
+        // Con sesión en el relay oficial, el canal propio llega por ahí; uno ajeno, por la conexión pública
+        Platform::Kick => {
+            let relay = relay.as_ref().filter(|_| !hub::kick::is_foreign(&channel, &[own_kick]));
+            bus.update_status(|status| status.kick_channel = relay.is_none().then(|| channel.clone()));
+            match relay {
+                Some((url, session)) => hub::kick_account::spawn_relay_chat(bus.clone(), url.clone(), session.clone()),
+                None => hub::kick::spawn(bus.clone(), channel),
+            }
+        }
         Platform::Tiktok => hub::tiktok::spawn(bus.clone(), channel),
         Platform::Twitch => hub::twitch::spawn(bus.clone(), channel),
         Platform::Youtube => hub::youtube::spawn(bus.clone(), channel),
@@ -88,6 +92,8 @@ pub fn network(
         }
         let relay_url = config.section("kick_relay", &serde_json::json!({}))["url"].as_str().unwrap_or("").to_string();
         let mut relay = hub::kick_account::relay_session(config.store.dir(), &relay_url);
+        // El nombre de la cuenta del relay, para saber si el canal escrito es el propio
+        let mut own_kick = hub::kick_account::load(config.store.dir()).relay_name;
         let (relay_tx, mut relay_changed) = unbounded_channel();
         let kick_account = hub::kick_account::spawn(config.store.dir().to_path_buf(), &relay_url, bus.clone(), relay_tx);
         let alert_sources = hub::alert_sources::spawn(config.store.dir().to_path_buf(), bus.clone());
@@ -97,7 +103,7 @@ pub fn network(
             hub::mic::spawn(whisper.clone(), move |event| bus.send_app(HubEvent::Mic(event)))
         };
         let mut connections: Vec<(Platform, tokio::task::JoinHandle<()>)> =
-            Platform::ALL.iter().map(|p| (*p, connect(*p, &bus, channel_of(*p, &accounts), &relay))).collect();
+            Platform::ALL.iter().map(|p| (*p, connect(*p, &bus, channel_of(*p, &accounts), &relay, &own_kick))).collect();
         let _tts = tts_service::spawn(bus.clone(), config.clone(), tts_commands);
         if let Some(watching) = media {
             let bus = bus.clone();
@@ -128,20 +134,20 @@ pub fn network(
                 },
                 Some(change) = relay_changed.recv() => {
                     relay = change;
+                    own_kick = hub::kick_account::load(config.store.dir()).relay_name;
                     for (platform, task) in connections.iter_mut().filter(|(p, _)| *p == Platform::Kick) {
                         task.abort();
                         bus.set_platform(*platform, false, "");
-                        *task = connect(*platform, &bus, account_of(*platform, &accounts).to_string(), &relay);
+                        *task = connect(*platform, &bus, account_of(*platform, &accounts).to_string(), &relay, &own_kick);
                     }
                 }
                 Some(command) = net.recv() => match command {
                     NetCommand::Reconnect(saved) => {
                         for (platform, task) in &mut connections {
-                            let by_relay = *platform == Platform::Kick && relay.is_some();
-                            if !by_relay && account_of(*platform, &saved) != account_of(*platform, &accounts) {
+                            if account_of(*platform, &saved) != account_of(*platform, &accounts) {
                                 task.abort();
                                 bus.set_platform(*platform, false, "");
-                                *task = connect(*platform, &bus, account_of(*platform, &saved).to_string(), &relay);
+                                *task = connect(*platform, &bus, account_of(*platform, &saved).to_string(), &relay, &own_kick);
                             }
                         }
                         accounts = saved;

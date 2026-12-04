@@ -9,7 +9,7 @@
 
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
-use crate::events::{string_to_color, ChatMessage, Platform};
+use crate::events::{string_to_color, ChatMessage, Reply, Platform};
 use crate::kick_events::{format_unknown, KickEvents};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -64,6 +64,20 @@ pub fn spawn(bus: Bus, username: String) -> JoinHandle<()> {
             delay = (delay * 2).min(Duration::from_secs(60));
         }
     })
+}
+
+/// El canal tal como se puede comparar: acepta «@Nombre» o el link, y Kick cambia `_` por `-` en el link.
+fn comparable(channel: &str) -> String {
+    let channel = channel.trim().trim_end_matches('/');
+    channel.rsplit('/').next().unwrap_or("").trim_start_matches('@').to_lowercase().replace('_', "-")
+}
+
+/// Se está leyendo por la conexión pública un canal que no es de ninguna de las cuentas conectadas.
+/// Sin saber el nombre de la cuenta (o sin canal escrito) no se da por ajeno.
+pub fn is_foreign(channel: &str, accounts: &[&str]) -> bool {
+    let channel = comparable(channel);
+    let mut known = accounts.iter().map(|a| comparable(a)).filter(|a| !a.is_empty()).peekable();
+    !channel.is_empty() && known.peek().is_some() && known.all(|a| a != channel)
 }
 
 struct Channel {
@@ -262,6 +276,16 @@ fn reward_alert(data: &Value) -> Option<AlertInput> {
 }
 
 /// Mensajes y canjes del chat, con los mismos campos que armaba server.js.
+/// `metadata` de una respuesta en el chat público; a veces viene como texto con JSON.
+fn reply_of(data: &Value) -> Option<Reply> {
+    if data["type"] != "reply" {
+        return None;
+    }
+    let parsed = data["metadata"].as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
+    let metadata = parsed.as_ref().unwrap_or(&data["metadata"]);
+    Reply::new(metadata["original_sender"]["username"].as_str(), metadata["original_message"]["content"].as_str())
+}
+
 fn chat_from_event(event: &str, data: &Value) -> Option<ChatMessage> {
     match event {
         "App\\Events\\ChatMessageEvent" => {
@@ -286,6 +310,7 @@ fn chat_from_event(event: &str, data: &Value) -> Option<ChatMessage> {
                 reward_title: None,
                 user_input: None,
                 native_emotes: None,
+                reply_to: reply_of(data),
             })
         }
         "RewardRedeemedEvent" => {
@@ -308,6 +333,7 @@ fn chat_from_event(event: &str, data: &Value) -> Option<ChatMessage> {
                 reward_title: Some(title),
                 user_input: Some(input),
                 native_emotes: None,
+                reply_to: None,
             })
         }
         _ => None,
@@ -317,6 +343,25 @@ fn chat_from_event(event: &str, data: &Value) -> Option<ChatMessage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distingue_el_canal_propio_de_uno_ajeno() {
+        for own in ["Mi_Canal", "@mi_canal", "https://kick.com/mi-canal/", ""] {
+            assert!(!is_foreign(own, &["mi_canal"]), "{own}");
+        }
+        assert!(is_foreign("otro", &["", "mi_canal"]));
+        assert!(!is_foreign("otro", &["", ""]), "sin saber la cuenta no se da por ajeno");
+    }
+
+    #[test]
+    fn lee_a_quien_contesta_una_respuesta() {
+        let metadata = json!({ "original_sender": { "username": "ana" }, "original_message": { "content": "hola" } });
+        for value in [metadata.clone(), json!(metadata.to_string())] {
+            let reply = reply_of(&json!({ "type": "reply", "metadata": value })).expect("respuesta");
+            assert_eq!((reply.username.as_str(), reply.message.as_str()), ("ana", "hola"));
+        }
+        assert!(reply_of(&json!({ "type": "message", "metadata": metadata })).is_none());
+    }
 
     #[test]
     fn lee_un_mensaje_del_chat_con_data_como_texto() {
