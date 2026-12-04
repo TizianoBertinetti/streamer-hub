@@ -46,7 +46,7 @@ especificaciones primero y un agente de IA; está contado en [cómo se construy�
 
 ## Estado
 
-Todas las funciones de arriba están hechas y pasan los tests (410 en Rust y 80 en el relay), pero falta probarlas en
+Todas las funciones de arriba están hechas y pasan los tests (414 en Rust y 102 en el relay), pero falta probarlas en
 uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de cada plataforma y el micrófono. El relay
 está en producción y probado con un canal real.
 
