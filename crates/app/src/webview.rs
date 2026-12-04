@@ -41,16 +41,23 @@ fn allowed(url: &str) -> bool {
     url == BLANK || url.starts_with("data:text/html") || url.starts_with("http://127.0.0.1:")
 }
 
-/// Los overlays están hechos para 1920×1080: se abren en un marco de ese tamaño y se achican enteros
-/// hasta entrar en el panel, así se ven igual que en OBS.
+/// El tamaño de la fuente de OBS: 1920×1080, o el que pida la dirección con `#frame=ANCHOxALTO`.
+fn frame_size(url: &str) -> (u32, u32) {
+    let asked = url.rsplit_once("#frame=").and_then(|(_, size)| size.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    asked.filter(|(w, h): &(u32, u32)| (100..=3840).contains(w) && (100..=2160).contains(h)).unwrap_or((1920, 1080))
+}
+
+/// Los overlays se abren en un marco del tamaño de su fuente de OBS y se achican enteros hasta entrar
+/// en el panel, así se ven igual que en OBS.
 fn framed(url: &str) -> String {
+    let (w, h) = frame_size(url);
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{{margin:0;height:100%;overflow:hidden;background:transparent}}
-iframe{{position:absolute;width:1920px;height:1080px;border:0;transform-origin:0 0}}
+iframe{{position:absolute;width:{w}px;height:{h}px;border:0;transform-origin:0 0}}
 </style></head><body><iframe src="{url}" allow="autoplay"></iframe><script>
 const frame=document.querySelector('iframe');
-function fit(){{const k=Math.min(innerWidth/1920,innerHeight/1080);frame.style.transform='scale('+k+')';frame.style.left=(innerWidth-1920*k)/2+'px';frame.style.top=(innerHeight-1080*k)/2+'px'}}
+function fit(){{const k=Math.min(innerWidth/{w},innerHeight/{h});frame.style.transform='scale('+k+')';frame.style.left=(innerWidth-{w}*k)/2+'px';frame.style.top=(innerHeight-{h}*k)/2+'px'}}
 addEventListener('resize',fit);fit();
 </script></body></html>"#
     )
@@ -260,6 +267,14 @@ mod tests {
         let page = framed("http://127.0.0.1:3002/?preview=1");
         assert!(page.contains(r#"<iframe src="http://127.0.0.1:3002/?preview=1""#));
         assert!(page.contains("width:1920px;height:1080px"));
+    }
+
+    #[test]
+    fn el_marco_puede_tener_el_tamano_de_otra_fuente() {
+        assert_eq!(frame_size("http://127.0.0.1:3000/?preview=1#frame=600x900"), (600, 900));
+        assert_eq!(frame_size("http://127.0.0.1:3000/?preview=1#frame=9x9"), (1920, 1080));
+        assert_eq!(frame_size("http://127.0.0.1:3000/"), (1920, 1080));
+        assert!(framed("http://127.0.0.1:3000/#frame=600x900").contains("width:600px;height:900px"));
     }
 
     #[test]

@@ -54,6 +54,7 @@ pub struct Ui {
     pub nowplaying: Option<nowplaying_page::NowPlayingPage>,
     pub themes: Option<themes_page::ThemesPage>,
     pub commands: Option<commands_page::CommandsPage>,
+    pub chat_look: Option<chat_look_page::ChatLookPage>,
     pub summary: summary_page::SummaryPage,
     /// Sube una vez por segundo: lo leen las pantallas con contadores.
     pub clock: Signal<u64>,
@@ -113,6 +114,7 @@ impl Ui {
             nowplaying,
             themes: None,
             commands: None,
+            chat_look: None,
             summary: summary_page::SummaryPage::new(),
             clock: Signal::new(0),
             alert_log: Signal::new(Vec::new()),

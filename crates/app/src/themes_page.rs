@@ -22,7 +22,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
-const CHAT_SIZES: [(i64, &str); 4] = [(80, "Chica"), (100, "Normal"), (130, "Grande"), (160, "Enorme")];
 const LACQUERS: [(i64, &str); 4] = [(60, "60 %"), (75, "75 %"), (90, "90 %"), (100, "Sólido")];
 const PREVIEW_DEFAULT: &str = "alerts";
 
@@ -282,7 +281,7 @@ fn number_choice(page: &ThemesPage, key: &'static str, choices: &'static [(i64, 
 
 fn look_panel(page: &ThemesPage) -> BoxedWidget {
     if page.target_id().is_some() {
-        return panel("Color y letra", vec![note("El color, la letra y los tamaños se eligen en «Todos los overlays».")]);
+        return panel("Color y letra", vec![note("El color, la letra y el fondo se eligen en «Todos los overlays».")]);
     }
     let mut chips: Vec<BoxedWidget> = PRESETS.iter().map(|preset| accent_chip(page, preset.accent)).collect();
     let clear = page.clone();
@@ -294,7 +293,6 @@ fn look_panel(page: &ThemesPage) -> BoxedWidget {
             over("Color principal", line(4.0, chips)),
             field("Color a mano", commit_field(&page.accent, "#C8402B", Dimension::Length(110.0), move || typed.apply_accent())),
             over("Letra", page.form.choice("font", FONTS)),
-            over("Tamaño del chat", number_choice(page, "chat_size", &CHAT_SIZES, 100)),
             over("Fondos oscuros", number_choice(page, "lacquer", &LACQUERS, 90)),
         ],
     )

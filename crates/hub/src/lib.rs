@@ -4,6 +4,7 @@ pub mod backup;
 pub mod bus;
 pub mod casino;
 pub mod chaos;
+pub mod chat_look;
 pub mod clip_audio;
 pub mod clip_edit;
 pub mod clip_file;

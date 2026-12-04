@@ -16,6 +16,7 @@
 
 mod aichar_page;
 mod alerts_page;
+mod chat_look_page;
 mod chat_text;
 mod chatmod_page;
 mod chaos_page;
@@ -132,12 +133,14 @@ fn main() {
     let media = nowplaying.as_ref().map(|page| page.watching.clone());
     let themes = config.as_ref().ok().map(|c| themes_page::ThemesPage::new(c.clone(), net_tx.clone()));
     let commands = config.as_ref().ok().map(|c| commands_page::CommandsPage::new(c.clone(), net_tx.clone()));
+    let chat_look = config.as_ref().ok().map(|c| chat_look_page::ChatLookPage::new(c.clone(), net_tx.clone()));
     let form = config.clone().map(|c| settings_page::SettingsForm::new(c, net_tx, look.clone()));
     let welcome = form.as_ref().is_ok_and(|form| form.should_welcome());
     let mut ui = Ui::new(tts_control, tts_page::TtsForm::new(&tts_settings), voices_add, images, chatmod, alerts, subathon, community, points, emotes, videoshare, kickplays, chaos, deck, aichar, clipper, nowplaying, look, form);
     ui.welcome = Some(welcome_page::Welcome::new(welcome));
     ui.themes = themes;
     ui.commands = commands;
+    ui.chat_look = chat_look;
     let theme = uplifto();
 
     AppBuilder::new()
