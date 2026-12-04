@@ -52,7 +52,7 @@ pub const FILTER: &str = "aresample=8000,pan=mono|c0=0.5*c0+0.5*c1,highpass=f=25
 pub fn loudness(data: Vec<u8>) -> Vec<(f64, f64)> {
     let filter = FILTER;
     let child = Command::new("ffmpeg")
-        .args(["-v", "error", "-i", "pipe:0", "-vn", "-af", &filter, "-f", "null", "-"])
+        .args(["-v", "error", "-i", "pipe:0", "-vn", "-af", filter, "-f", "null", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

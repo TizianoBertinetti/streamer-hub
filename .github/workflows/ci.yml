@@ -34,7 +34,8 @@ jobs:
           "CL=/FI$env:GITHUB_WORKSPACE\.github\msvc_compat.h" >> $env:GITHUB_ENV
       # Las pruebas contra Kick, YouTube y TikTok reales están marcadas con #[ignore]
       - run: cargo test --workspace
-      - run: cargo clippy --workspace --all-targets
+      # Un aviso de Clippy hace fallar el CI
+      - run: cargo clippy --workspace --all-targets -- -D warnings
 
   relay:
     name: Relay oficial de Kick (TypeScript)

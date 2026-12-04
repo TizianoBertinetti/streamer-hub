@@ -420,7 +420,7 @@ fn read_sound(path: &Path, from: f64, rate: u32, channels: u16, sound: &Sound, c
             }
             rest.extend_from_slice(&buffer[..count]);
             let whole = rest.len() - rest.len() % 4;
-            let samples: Vec<f32> = rest[..whole].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+            let samples: Vec<f32> = rest[..whole].as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
             rest.drain(..whole);
             sound.queue.locked().extend(samples);
             while sound.queue.locked().len() > limit && !cancel.load(Ordering::Relaxed) {
@@ -520,7 +520,7 @@ mod tests {
         assert!(wait_for(10.0, || player.shared.frame.lock().unwrap().is_some()), "no llegó el primer cuadro");
         let frame = player.take_frame().unwrap();
         assert_eq!((frame.width, frame.height, frame.rgba.len()), (640, 360, 640 * 360 * 4));
-        assert!(frame.rgba.chunks_exact(4).all(|p| p[3] == 255));
+        assert!(frame.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
 
         player.seek(3.0);
         assert!(wait_for(10.0, || player.take_frame().is_some()), "no llegó el cuadro del salto");

@@ -170,15 +170,6 @@ fn variables(preset: &Preset, accent: &str, font: &str, lacquer: i64) -> String 
     out
 }
 
-/// Los tamaños del chat, que son fijos en su hoja de estilos.
-fn chat_sizes(percent: i64) -> String {
-    let k = percent as f32 / 100.0;
-    format!(
-        ".msg-body{{font-size:{:.1}px}}.emote{{height:{:.1}px}}.platform-icon{{width:{:.1}px;height:{:.1}px}}.badge{{font-size:{:.1}px}}",
-        18.0 * k, 28.0 * k, 18.0 * k, 18.0 * k, 10.0 * k
-    )
-}
-
 /// El CSS que le toca a un overlay. Sin cambios, no agrega nada.
 pub fn css_for(settings: &Value, tool: &str) -> String {
     let s = normalize(settings);
@@ -194,10 +185,6 @@ pub fn css_for(settings: &Value, tool: &str) -> String {
         if tool == "alerts" {
             out.push_str(ALERT_REDS);
         }
-    }
-    let size = s["chat_size"].as_i64().unwrap_or(DEFAULT_CHAT_SIZE);
-    if tool == "multichat" && size != DEFAULT_CHAT_SIZE {
-        out.push_str(&chat_sizes(size));
     }
     for css in [s["css"].as_str().unwrap_or(""), own["css"].as_str().unwrap_or("")] {
         if !css.is_empty() {
@@ -292,9 +279,10 @@ mod tests {
     }
 
     #[test]
-    fn el_tamano_de_letra_solo_cambia_el_chat() {
+    fn el_tamano_del_chat_ya_no_va_en_el_tema() {
+        // Lo maneja chat_look: el tema solo lo guarda para heredarlo
         let settings = json!({ "chat_size": 150 });
-        assert!(css_for(&settings, "multichat").contains(".msg-body{font-size:27.0px}"));
+        assert_eq!(css_for(&settings, "multichat"), "");
         assert_eq!(css_for(&settings, "alerts"), "");
     }
 

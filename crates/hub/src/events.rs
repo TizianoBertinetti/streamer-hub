@@ -58,6 +58,23 @@ pub struct ChatMessage {
     /// Emotes propios de la plataforma: nombre -> url (Twitch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_emotes: Option<std::collections::BTreeMap<String, String>>,
+    /// El mensaje al que contesta, si es una respuesta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<Reply>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Reply {
+    pub username: String,
+    pub message: String,
+}
+
+impl Reply {
+    /// Sin saber a quién se contesta no hay nada que mostrar.
+    pub fn new(username: Option<&str>, message: Option<&str>) -> Option<Reply> {
+        let username = username.filter(|u| !u.is_empty())?.to_string();
+        Some(Reply { username, message: message.unwrap_or("").to_string() })
+    }
 }
 
 impl ChatMessage {
@@ -74,6 +91,7 @@ impl ChatMessage {
             reward_title: None,
             user_input: None,
             native_emotes: None,
+            reply_to: None,
         }
     }
 }
@@ -100,6 +118,9 @@ pub struct PlatformStatus {
     pub kick_user_id: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kick_chatroom_id: Option<Value>,
+    /// El canal que se lee por la conexión pública (`None`: llega por el relay).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kick_channel: Option<String>,
 }
 
 impl PlatformStatus {

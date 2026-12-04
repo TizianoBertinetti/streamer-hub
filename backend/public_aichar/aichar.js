@@ -252,6 +252,7 @@ async function say(data) {
     const duration = Math.max(1, Number(data.duration) || text.length / 14);
     const s = { id: data.id, actor, text, start: performance.now(), duration, source: null, analyser: null };
     speech = s;
+    animate();
     showBubble(actor, text, false);
     actor.el.classList.add('talking', 'visible');
     for (const other of Object.values(actors)) {
@@ -326,7 +327,15 @@ function stopSpeech(keepBubble) {
     }
 }
 
-// Cada cuadro: volumen → boca, rebote y texto que se va escribiendo
+// Cada cuadro, solo mientras alguien habla: volumen → boca, rebote y texto que se va escribiendo
+let animating = false;
+
+function animate() {
+    if (animating) return;
+    animating = true;
+    requestAnimationFrame(frame);
+}
+
 function frame(now) {
     const s = speech;
     if (s) {
@@ -354,10 +363,11 @@ function frame(now) {
         if (el.textContent.length !== shown) el.textContent = s.text.slice(0, shown);
     } else {
         level = 0;
+        animating = false;
+        return;
     }
     requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
 
 // ---------------------------------------------------------------------------
 // Socket.IO

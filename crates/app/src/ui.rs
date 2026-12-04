@@ -54,6 +54,7 @@ pub struct Ui {
     pub nowplaying: Option<nowplaying_page::NowPlayingPage>,
     pub themes: Option<themes_page::ThemesPage>,
     pub commands: Option<commands_page::CommandsPage>,
+    pub chat_look: Option<chat_look_page::ChatLookPage>,
     pub summary: summary_page::SummaryPage,
     /// Sube una vez por segundo: lo leen las pantallas con contadores.
     pub clock: Signal<u64>,
@@ -74,7 +75,8 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub(crate) fn new(tts_control: TtsControl, tts_form: tts_page::TtsForm, voices_add: voices_page::VoicesAdd, images: images::Images, chatmod: Option<chatmod_page::ChatModPage>, alerts: Option<alerts_page::AlertsForm>, subathon: Option<subathon_page::SubathonPage>, community: Option<community_page::CommunityPage>, points: Option<points_page::PointsPage>, emotes: Option<emotes_page::EmotesPage>, videoshare: Option<videoshare_page::VideoPage>, kickplays: Option<kickplays_page::KickPlaysPage>, chaos: Option<chaos_page::ChaosPage>, deck: Option<deck_page::DeckPage>, aichar: Option<aichar_page::AiCharPage>, clipper: Option<clipper_page::ClipperPage>, nowplaying: Option<nowplaying_page::NowPlayingPage>, look: settings_page::Look, settings: Result<settings_page::SettingsForm, String>) -> Self {
+    /// Las pantallas de cada herramienta se agregan después, en `main`, cuando hay ajustes.
+    pub(crate) fn new(tts_control: TtsControl, tts_form: tts_page::TtsForm, voices_add: voices_page::VoicesAdd, images: images::Images, look: settings_page::Look, settings: Result<settings_page::SettingsForm, String>) -> Self {
         Ui {
             tool: Signal::new(0),
             chat_tab: Signal::new(0),
@@ -95,24 +97,25 @@ impl Ui {
             tts_form,
             voices_add,
             images,
-            chatmod,
+            chatmod: None,
             avatar: Signal::new(String::new()),
             app: Rc::new(std::cell::RefCell::new(None)),
             float_scroll: AutoScrollController::new(),
-            alerts,
-            subathon,
-            community,
-            points,
-            emotes,
-            videoshare,
-            kickplays,
-            chaos,
-            deck,
-            aichar,
-            clipper,
-            nowplaying,
+            alerts: None,
+            subathon: None,
+            community: None,
+            points: None,
+            emotes: None,
+            videoshare: None,
+            kickplays: None,
+            chaos: None,
+            deck: None,
+            aichar: None,
+            clipper: None,
+            nowplaying: None,
             themes: None,
             commands: None,
+            chat_look: None,
             summary: summary_page::SummaryPage::new(),
             clock: Signal::new(0),
             alert_log: Signal::new(Vec::new()),
@@ -129,11 +132,21 @@ impl Ui {
         }
     }
 
+    /// Se está mirando el Kick de otro canal con una cuenta propia conectada.
+    pub(crate) fn watching_foreign_kick(&self) -> bool {
+        let Some(account) = self.chatmod.as_ref().map(|page| page.account()) else { return false };
+        let relay = if account.relay_connected { account.relay_name.as_str() } else { "" };
+        let own = if account.own_connected { account.own_name.as_str() } else { "" };
+        self.status.peek().kick_channel.is_some_and(|channel| hub::kick::is_foreign(&channel, &[relay, own]))
+    }
+
     /// Cada mensaje del chat pasa por las herramientas que lo usan.
     fn feed_chat(&self, message: &ChatMessage) {
         let now = hub::summary::now_secs();
         self.summary.stats.borrow_mut().add_chat(message, now);
-        if let Some(page) = &self.chatmod {
+        // El chat de un canal ajeno no puede disparar nada que actúe sobre la cuenta propia
+        let foreign = message.platform == Platform::Kick && self.watching_foreign_kick();
+        if let Some(page) = self.chatmod.as_ref().filter(|_| !foreign) {
             page.feed_chat(message);
         }
         if let Some(page) = &self.subathon {
@@ -145,10 +158,12 @@ impl Ui {
         if let Some(page) = &self.community {
             page.engine.borrow_mut().handle_chat(message);
         }
-        if let Some(page) = &self.points {
+        if let Some(page) = self.points.as_ref().filter(|_| !foreign) {
             page.feed_chat(message);
         }
-        commands_page::feed_chat(self, message);
+        if !foreign {
+            commands_page::feed_chat(self, message);
+        }
         if let Some(page) = &self.emotes {
             page.feed_chat(message);
         }
@@ -190,7 +205,8 @@ impl Ui {
         if let Some(page) = &self.clipper {
             page.feed_alert(alert);
         }
-        if let Some(page) = &self.points {
+        let foreign = alert.platform == "kick" && self.watching_foreign_kick();
+        if let Some(page) = self.points.as_ref().filter(|_| !foreign) {
             page.feed_alert(alert);
         }
     }
