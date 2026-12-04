@@ -49,6 +49,15 @@ body.browser-mode #chat-container { justify-content: flex-start; padding-top: 20
     font-size: 18px;
     line-height: 1.45;
 }
+/* A quién se contesta: una línea, cortada si no entra */
+.msg-reply {
+    font-size: 13px;
+    color: var(--kinari-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.msg-body { min-width: 0; }
 .msg-user {
     font-weight: 700;
     margin-right: 8px;

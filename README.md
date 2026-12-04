@@ -37,6 +37,9 @@ la cuenta de Kick pasa por un relay publicado una sola vez para todos: **[`relay
 Cloudflare Workers y Durable Objects, con un panel web en Next.js e historial de streams resumido por IA. Se hizo con
 especificaciones primero y un agente de IA; está contado en [cómo se construyó](relay/docs/como-se-construyo.md).
 
+Con la cuenta conectada, el canal propio llega por el relay. Si en Chat → Panel se escribe el canal de otra persona, se
+lee por el chat público, y comandos, puntos y lista de moderación quedan en pausa para Kick.
+
 ## Rendimiento (Windows, release)
 
 - `streamer_hub.exe`: 14,9 MB con texto a voz y la interfaz completa.
@@ -46,7 +49,7 @@ especificaciones primero y un agente de IA; está contado en [cómo se construy�
 
 ## Estado
 
-Todas las funciones de arriba están hechas y pasan los tests (415 en Rust y 102 en el relay), pero falta probarlas en
+Todas las funciones de arriba están hechas y pasan los tests (417 en Rust y 102 en el relay), pero falta probarlas en
 uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de cada plataforma y el micrófono. El relay
 está en producción y probado con un canal real.
 

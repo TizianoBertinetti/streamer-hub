@@ -129,11 +129,21 @@ impl Ui {
         }
     }
 
+    /// Se está mirando el Kick de otro canal con una cuenta propia conectada.
+    pub(crate) fn watching_foreign_kick(&self) -> bool {
+        let Some(account) = self.chatmod.as_ref().map(|page| page.account()) else { return false };
+        let relay = if account.relay_connected { account.relay_name.as_str() } else { "" };
+        let own = if account.own_connected { account.own_name.as_str() } else { "" };
+        self.status.peek().kick_channel.is_some_and(|channel| hub::kick::is_foreign(&channel, &[relay, own]))
+    }
+
     /// Cada mensaje del chat pasa por las herramientas que lo usan.
     fn feed_chat(&self, message: &ChatMessage) {
         let now = hub::summary::now_secs();
         self.summary.stats.borrow_mut().add_chat(message, now);
-        if let Some(page) = &self.chatmod {
+        // El chat de un canal ajeno no puede disparar nada que actúe sobre la cuenta propia
+        let foreign = message.platform == Platform::Kick && self.watching_foreign_kick();
+        if let Some(page) = self.chatmod.as_ref().filter(|_| !foreign) {
             page.feed_chat(message);
         }
         if let Some(page) = &self.subathon {
@@ -145,10 +155,12 @@ impl Ui {
         if let Some(page) = &self.community {
             page.engine.borrow_mut().handle_chat(message);
         }
-        if let Some(page) = &self.points {
+        if let Some(page) = self.points.as_ref().filter(|_| !foreign) {
             page.feed_chat(message);
         }
-        commands_page::feed_chat(self, message);
+        if !foreign {
+            commands_page::feed_chat(self, message);
+        }
         if let Some(page) = &self.emotes {
             page.feed_chat(message);
         }
@@ -190,7 +202,8 @@ impl Ui {
         if let Some(page) = &self.clipper {
             page.feed_alert(alert);
         }
-        if let Some(page) = &self.points {
+        let foreign = alert.platform == "kick" && self.watching_foreign_kick();
+        if let Some(page) = self.points.as_ref().filter(|_| !foreign) {
             page.feed_alert(alert);
         }
     }

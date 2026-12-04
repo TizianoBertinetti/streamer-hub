@@ -7,7 +7,7 @@
 
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
-use crate::events::{string_to_color, ChatMessage, HubEvent, Platform};
+use crate::events::{string_to_color, ChatMessage, Reply, HubEvent, Platform};
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -606,7 +606,9 @@ impl Official {
                 let username = name_of(sender);
                 let color = sender["identity"]["username_color"].as_str().filter(|c| !c.is_empty()).map_or_else(|| string_to_color(&username), str::to_string);
                 let badges = sender["identity"]["badges"].as_array().cloned().unwrap_or_default();
-                out.chat = Some(ChatMessage { user_id: sender.get("user_id").cloned(), ..ChatMessage::plain(Platform::Kick, username, color, d["content"].as_str().unwrap_or("").to_string(), badges) });
+                let parent = &d["replies_to"];
+                let reply_to = Reply::new(parent["sender"]["username"].as_str(), parent["content"].as_str());
+                out.chat = Some(ChatMessage { user_id: sender.get("user_id").cloned(), reply_to, ..ChatMessage::plain(Platform::Kick, username, color, d["content"].as_str().unwrap_or("").to_string(), badges) });
             }
             "channel.followed" => {
                 let username = name_of(&d["follower"]);
