@@ -49,11 +49,13 @@ fn frame_size(url: &str) -> (u32, u32) {
 
 /// Los overlays se abren en un marco del tamaño de su fuente de OBS y se achican enteros hasta entrar
 /// en el panel, así se ven igual que en OBS.
-fn framed(url: &str) -> String {
+/// Lo que sobra alrededor del marco va del color del panel: transparente, WebView2 lo pinta de negro.
+fn framed(url: &str, background: Rgba) -> String {
     let (w, h) = frame_size(url);
+    let (r, g, b, _) = background;
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{{margin:0;height:100%;overflow:hidden;background:transparent}}
+html,body{{margin:0;height:100%;overflow:hidden;background:rgb({r},{g},{b})}}
 iframe{{position:absolute;width:{w}px;height:{h}px;border:0;transform-origin:0 0}}
 </style></head><body><iframe src="{url}" allow="autoplay"></iframe><script>
 const frame=document.querySelector('iframe');
@@ -80,7 +82,7 @@ fn area(bounds: Bounds) -> wry::Rect {
 fn build(context: &mut WebContext, url: &str, bounds: Bounds, background: Rgba) -> Result<WebView, String> {
     let handle = win::main_window().and_then(|window| NonZeroIsize::new(window.0 as isize)).ok_or("la ventana todavía no está lista")?;
     WebViewBuilder::new_with_web_context(context)
-        .with_html(framed(url))
+        .with_html(framed(url, background))
         .with_bounds(area(bounds))
         .with_background_color(background)
         .with_autoplay(true)
@@ -95,6 +97,7 @@ struct Browser {
     context: WebContext,
     view: Option<WebView>,
     current: String,
+    background: Rgba,
 }
 
 impl Browser {
@@ -113,7 +116,11 @@ impl Browser {
                     let _ = view.set_background_color(background);
                     let _ = view.set_bounds(area(bounds));
                     if self.current != url {
-                        let _ = view.load_html(&framed(&url));
+                        let _ = view.load_html(&framed(&url, background));
+                    } else if self.background != background {
+                        // Cambió el tema: se repinta el borde sin recargar el overlay
+                        let (r, g, b, _) = background;
+                        let _ = view.evaluate_script(&format!("document.body.style.background='rgb({r},{g},{b})'"));
                     }
                     let _ = view.set_visible(true);
                 } else {
@@ -126,6 +133,7 @@ impl Browser {
                     }
                 }
                 self.current = url;
+                self.background = background;
             }
         }
     }
@@ -139,7 +147,7 @@ fn run(orders: Receiver<Order>, ready: Sender<u32>, folder: PathBuf) {
         GetCurrentThreadId()
     };
     let _ = ready.send(id);
-    let mut browser = Browser { context: WebContext::new(Some(folder)), view: None, current: String::new() };
+    let mut browser = Browser { context: WebContext::new(Some(folder)), view: None, current: String::new(), background: (0, 0, 0, 0) };
     // SAFETY: es el bucle de mensajes común de un hilo de Windows.
     unsafe {
         while GetMessageW(&raw mut message, None, 0, 0).as_bool() {
@@ -264,7 +272,8 @@ mod tests {
 
     #[test]
     fn el_marco_abre_el_overlay_en_tamano_de_obs() {
-        let page = framed("http://127.0.0.1:3002/?preview=1");
+        let page = framed("http://127.0.0.1:3002/?preview=1", (1, 2, 3, 255));
+        assert!(page.contains("background:rgb(1,2,3)"));
         assert!(page.contains(r#"<iframe src="http://127.0.0.1:3002/?preview=1""#));
         assert!(page.contains("width:1920px;height:1080px"));
     }
@@ -274,7 +283,7 @@ mod tests {
         assert_eq!(frame_size("http://127.0.0.1:3000/?preview=1#frame=600x900"), (600, 900));
         assert_eq!(frame_size("http://127.0.0.1:3000/?preview=1#frame=9x9"), (1920, 1080));
         assert_eq!(frame_size("http://127.0.0.1:3000/"), (1920, 1080));
-        assert!(framed("http://127.0.0.1:3000/#frame=600x900").contains("width:600px;height:900px"));
+        assert!(framed("http://127.0.0.1:3000/#frame=600x900", (0, 0, 0, 255)).contains("width:600px;height:900px"));
     }
 
     #[test]

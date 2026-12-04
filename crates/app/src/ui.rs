@@ -75,7 +75,8 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub(crate) fn new(tts_control: TtsControl, tts_form: tts_page::TtsForm, voices_add: voices_page::VoicesAdd, images: images::Images, chatmod: Option<chatmod_page::ChatModPage>, alerts: Option<alerts_page::AlertsForm>, subathon: Option<subathon_page::SubathonPage>, community: Option<community_page::CommunityPage>, points: Option<points_page::PointsPage>, emotes: Option<emotes_page::EmotesPage>, videoshare: Option<videoshare_page::VideoPage>, kickplays: Option<kickplays_page::KickPlaysPage>, chaos: Option<chaos_page::ChaosPage>, deck: Option<deck_page::DeckPage>, aichar: Option<aichar_page::AiCharPage>, clipper: Option<clipper_page::ClipperPage>, nowplaying: Option<nowplaying_page::NowPlayingPage>, look: settings_page::Look, settings: Result<settings_page::SettingsForm, String>) -> Self {
+    /// Las pantallas de cada herramienta se agregan después, en `main`, cuando hay ajustes.
+    pub(crate) fn new(tts_control: TtsControl, tts_form: tts_page::TtsForm, voices_add: voices_page::VoicesAdd, images: images::Images, look: settings_page::Look, settings: Result<settings_page::SettingsForm, String>) -> Self {
         Ui {
             tool: Signal::new(0),
             chat_tab: Signal::new(0),
@@ -96,22 +97,22 @@ impl Ui {
             tts_form,
             voices_add,
             images,
-            chatmod,
+            chatmod: None,
             avatar: Signal::new(String::new()),
             app: Rc::new(std::cell::RefCell::new(None)),
             float_scroll: AutoScrollController::new(),
-            alerts,
-            subathon,
-            community,
-            points,
-            emotes,
-            videoshare,
-            kickplays,
-            chaos,
-            deck,
-            aichar,
-            clipper,
-            nowplaying,
+            alerts: None,
+            subathon: None,
+            community: None,
+            points: None,
+            emotes: None,
+            videoshare: None,
+            kickplays: None,
+            chaos: None,
+            deck: None,
+            aichar: None,
+            clipper: None,
+            nowplaying: None,
             themes: None,
             commands: None,
             chat_look: None,

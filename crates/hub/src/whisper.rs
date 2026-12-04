@@ -179,7 +179,7 @@ pub async fn available() -> bool {
 
 /// Muestras `f32` a 16 kHz → WAV de 16 bits, que es lo que lee whisper-cli.
 fn to_wav(samples: &[u8]) -> Vec<u8> {
-    let pcm: Vec<i16> = samples.chunks_exact(4).map(|b| (f32::from_le_bytes([b[0], b[1], b[2], b[3]]).clamp(-1.0, 1.0) * 32767.0) as i16).collect();
+    let pcm: Vec<i16> = samples.as_chunks::<4>().0.iter().map(|b| (f32::from_le_bytes(*b).clamp(-1.0, 1.0) * 32767.0) as i16).collect();
     let data = (pcm.len() * 2) as u32;
     let mut out = Vec::with_capacity(44 + data as usize);
     out.extend_from_slice(b"RIFF");

@@ -17,7 +17,7 @@ Rust (desde la raíz; necesita Windows, CMake y Visual Studio Build Tools):
 ```powershell
 cargo run --release -p app
 cargo test --workspace      # lo que corre el CI; las pruebas en vivo están con #[ignore]
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings   # el CI falla con cualquier aviso
 ```
 
 Relay (desde `relay/`): `npm run check` (lint, tipos, tests) y `npm run build -w @relay-oficial/panel`.

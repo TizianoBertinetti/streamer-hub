@@ -19,6 +19,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+/// Medir un tramo del VOD: (orden, mensajes por segundo y lo que se midió).
+type RateTask<'a> = BoxFuture<'a, (usize, Option<(f64, f64, usize)>)>;
+/// Cortar un momento: el momento y, si salió, (archivo, duración).
+type CutTask<'a> = BoxFuture<'a, (&'a Moment, Option<(PathBuf, f64)>)>;
+
 /// Kick bloquea un User-Agent de Chrome si el pedido no viene de un Chrome de verdad: este corto pasa.
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
 /// Lo que tardaba el stream en llegar a la gente que escribía.
@@ -521,7 +526,7 @@ impl Job {
         let times: Vec<f64> = (0..).map(|i| start + f64::from(i) * step).take_while(|t| *t < end - WINDOW).collect();
         let total = times.len().max(1);
         let mut rates: Vec<Option<f64>> = vec![None; times.len()];
-        let tasks: Vec<BoxFuture<'_, (usize, Option<(f64, f64, usize)>)>> = times.into_iter().enumerate().map(|(index, t)| async move {
+        let tasks: Vec<RateTask<'_>> = times.into_iter().enumerate().map(|(index, t)| async move {
             for attempt in 0..3u32 {
                 if self.cancelled() {
                     return (index, None);
@@ -723,7 +728,7 @@ impl Job {
         let total = moments.len();
         self.status(format!("Cortando clips… 0 de {total}"), Some(0.0));
         let (mut cut, mut done) = (0, 0);
-        let tasks: Vec<BoxFuture<'_, (&Moment, Option<(PathBuf, f64)>)>> = moments
+        let tasks: Vec<CutTask<'_>> = moments
             .iter()
             .map(|m| {
                 let temp = temp.clone();
