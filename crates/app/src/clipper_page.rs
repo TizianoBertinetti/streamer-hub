@@ -1,6 +1,6 @@
 //! Clipper: canales en vivo, biblioteca de clips y preferencias (`app/clipper_ui.py` y compañía).
 
-#[path = "clipper_editor.rs"]
+#[path = "clipper_editor/mod.rs"]
 mod editor;
 #[path = "clipper_tools.rs"]
 mod tools;

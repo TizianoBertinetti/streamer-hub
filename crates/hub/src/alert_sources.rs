@@ -3,6 +3,7 @@
 //! Solo se importan donaciones: los follows, subs y demás ya los lee cada plataforma. Los tokens quedan
 //! cifrados en `alert_sources.json`, fuera de los ajustes y de las copias de seguridad.
 
+use crate::sync::LockExt;
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
 use crate::events::HubEvent;
@@ -199,7 +200,7 @@ fn load(dir: &Path) -> HashMap<String, String> {
 
 fn publish(bus: &Bus, seen: &Mutex<Seen>, found: Vec<Donation>) {
     for item in found {
-        if seen.lock().unwrap().is_new(&item.id) {
+        if seen.locked().is_new(&item.id) {
             bus.alert(item.alert(), true);
             bus.send_app(HubEvent::AlertSource(SourceEvent::Donation(item)));
         }

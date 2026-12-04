@@ -96,11 +96,6 @@ impl ChatModPage {
         let _ = self.net.send(NetCommand::KickAccount(order));
     }
 
-    /// Las respuestas de los bots en el chat de Kick.
-    pub fn say(&self, text: String) {
-        self.order(AccountOrder::Say(text));
-    }
-
     /// La cuenta con la que se escribe en el chat.
     pub fn account(&self) -> hub::kick_account::AccountState {
         self.state.get()

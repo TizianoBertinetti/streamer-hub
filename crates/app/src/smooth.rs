@@ -30,13 +30,9 @@ pub struct SmoothScroll {
 }
 
 impl SmoothScroll {
-    pub fn offset(&self) -> f32 {
+    #[cfg(test)]
+    fn offset(&self) -> f32 {
         self.controller.offset()
-    }
-
-    pub fn set(&self, offset: f32) {
-        self.controller.set(offset);
-        self.stop();
     }
 
     fn stop(&self) {
@@ -103,10 +99,6 @@ impl SmoothScroll {
         });
         SmoothView { inner, scroll: self.clone() }
     }
-
-    pub fn controller(&self) -> ScrollController {
-        self.controller.clone()
-    }
 }
 
 /// Acercamiento exponencial: no depende de cuántos cuadros por segundo haya.
@@ -118,13 +110,6 @@ fn advance(current: f32, target: f32, dt: f32) -> f32 {
 pub struct SmoothView {
     inner: ScrollView,
     scroll: SmoothScroll,
-}
-
-impl SmoothView {
-    pub fn content_gap(mut self, gap: f32) -> Self {
-        self.inner = self.inner.content_gap(gap);
-        self
-    }
 }
 
 impl Widget for SmoothView {
