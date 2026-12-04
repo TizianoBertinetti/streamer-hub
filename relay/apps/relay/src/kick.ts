@@ -191,10 +191,15 @@ export async function pedirClavePublica(): Promise<string> {
 
 let clavePublica: CryptoKey | null = null;
 let clavePublicaAt = 0;
+let forzadaAt = 0;
+/** Cada webhook con firma inválida pide la clave de nuevo: se limita (specs/007). */
+const ENTRE_FORZADAS_MS = 60 * 1000;
 
 /** La clave de Kick para verificar firmas, guardada una hora. `forzar` la pide de nuevo (por si rotó). */
 export async function claveDeKick(forzar = false): Promise<CryptoKey> {
-    if (forzar || !clavePublica || Date.now() - clavePublicaAt > 3600 * 1000) {
+    const forzarAhora = forzar && Date.now() - forzadaAt >= ENTRE_FORZADAS_MS;
+    if (forzarAhora) forzadaAt = Date.now();
+    if (forzarAhora || !clavePublica || Date.now() - clavePublicaAt > 3600 * 1000) {
         clavePublica = await importarClavePublica(await pedirClavePublica());
         clavePublicaAt = Date.now();
     }
@@ -205,6 +210,7 @@ export async function claveDeKick(forzar = false): Promise<CryptoKey> {
 export function olvidarClaveDeKick(): void {
     clavePublica = null;
     clavePublicaAt = 0;
+    forzadaAt = 0;
 }
 
 export interface MensajeFirmado {

@@ -11,21 +11,21 @@ use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::row;
 use creamui_widgets::RawView;
 use hub::summary::{event_line, local_time, now_secs, platform_name, span_text, SessionStats};
+use crate::mailbox::Mailbox;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 const GRAPH_HEIGHT: f32 = 70.0;
 const GRAPH_BARS: usize = 90;
 
-type Mailbox = Arc<Mutex<Option<(bool, String)>>>;
+type Pick = Mailbox<(bool, String)>;
 
 #[derive(Clone)]
 pub struct SummaryPage {
     pub stats: Rc<RefCell<SessionStats>>,
     status: Signal<Option<(bool, String)>>,
     /// Lo que deja el hilo del diálogo de guardar.
-    mailbox: Mailbox,
+    mailbox: Pick,
     scroll: SmoothScroll,
 }
 
@@ -34,7 +34,7 @@ impl SummaryPage {
         SummaryPage {
             stats: Rc::new(RefCell::new(SessionStats::new(now_secs()))),
             status: Signal::new(None),
-            mailbox: Arc::new(Mutex::new(None)),
+            mailbox: Mailbox::default(),
             scroll: SmoothScroll::default(),
         }
     }
@@ -67,11 +67,11 @@ fn graph(series: &[u64]) -> BoxedWidget {
     Box::new(RawView::new(style).background(pal().field).border(pal().line_strong, 1.0).with_children(children))
 }
 
-fn save(text: String, mailbox: Mailbox) {
+fn save(text: String, mailbox: Pick) {
     std::thread::spawn(move || {
         let name = format!("resumen-stream-{}.txt", local_time(now_secs(), "%Y%m%d-%H%M"));
         let Some(path) = rfd::FileDialog::new().set_title("Guardar resumen").set_file_name(name).add_filter("Texto", &["txt"]).save_file() else { return };
-        *mailbox.lock().unwrap() = Some(match std::fs::write(&path, text) {
+        mailbox.put(match std::fs::write(&path, text) {
             Ok(()) => (true, format!("○ Guardado: {}", path.display())),
             Err(e) => (false, format!("× No se pudo guardar: {e}")),
         });
@@ -82,7 +82,7 @@ pub fn page(ui: &Ui) -> BoxedWidget {
     // Se actualiza una vez por segundo
     let _ = ui.clock.get();
     let form = &ui.summary;
-    if let Some(result) = form.mailbox.lock().unwrap().take() {
+    if let Some(result) = form.mailbox.take() {
         form.status.set(Some(result));
     }
     let now = now_secs();

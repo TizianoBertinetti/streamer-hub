@@ -20,10 +20,11 @@ use hub::obs::{ObsCommand, ObsEvent};
 use hub::summary::{local_time, now_secs};
 use hub::tts_service::TtsCommand;
 use serde_json::{json, Value};
+use crate::mailbox::Mailbox;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -140,7 +141,7 @@ pub struct DeckPage {
     auto: Signal<bool>,
     editor: Signal<Option<KeyEditor>>,
     rule_editor: Signal<Option<RuleEditor>>,
-    captured: Arc<Mutex<Option<Option<String>>>>,
+    captured: Mailbox<Option<String>>,
 }
 
 impl DeckPage {
@@ -169,7 +170,7 @@ impl DeckPage {
             auto: Signal::new(true),
             editor: Signal::new(None),
             rule_editor: Signal::new(None),
-            captured: Arc::new(Mutex::new(None)),
+            captured: Mailbox::default(),
             config,
         };
         page.sync_hotkeys();
@@ -495,7 +496,7 @@ pub fn sync(ui: &Ui) {
         }
         page.version.update(|v| *v += 1);
     }
-    let found = page.captured.lock().unwrap().take();
+    let found = page.captured.take();
     if let (Some(found), Some(editor)) = (found, page.editor.peek()) {
         editor.capturing.set(false);
         if let Some(keys) = found {
@@ -629,7 +630,7 @@ fn key_editor(page: &DeckPage, editor: &KeyEditor) -> BoxedWidget {
         }
         flag.set(true);
         let mail = mail.clone();
-        std::thread::spawn(move || *mail.lock().unwrap() = Some(hotkeys::capture(CAPTURE_LIMIT)));
+        std::thread::spawn(move || mail.put(hotkeys::capture(CAPTURE_LIMIT)));
     });
     let (owner, current) = (page.clone(), editor.clone());
     let clear = button("Borrar", Kind::Normal, move || {

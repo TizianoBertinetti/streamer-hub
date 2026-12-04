@@ -35,7 +35,7 @@
         #votes .row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-family: var(--f-term); font-size: 14px; }
         #votes .name { width: 92px; text-transform: uppercase; }
         #votes .bar { flex: 1; height: 8px; background: rgba(236, 230, 218, 0.12); }
-        #votes .bar i { display: block; height: 100%; background: var(--shu); transition: width 0.3s; }
+        #votes .bar i { display: block; height: 100%; background: var(--shu); transform-origin: left; transition: transform 0.3s ease-out; }
         #votes .n { width: 26px; text-align: right; color: var(--kinari-2); }
         #votes .left { font-size: 12px; color: var(--kinari-2); margin: 2px 0 6px; }
 
@@ -110,7 +110,7 @@
                 row.appendChild(el('span', 'name', cmd));
                 const bar = el('span', 'bar');
                 const fill = el('i');
-                fill.style.width = `${Math.round(n / total * 100)}%`;
+                fill.style.transform = `scaleX(${n / total})`;
                 bar.appendChild(fill);
                 row.appendChild(bar);
                 row.appendChild(el('span', 'n', String(n)));

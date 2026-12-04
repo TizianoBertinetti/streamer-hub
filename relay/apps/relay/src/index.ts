@@ -4,7 +4,15 @@
 // por webhook los eventos de su canal y se los pasa a su app por WebSocket. La clave secreta de la app de Kick
 // vive solo acá: Kick la pide para canjear y renovar los tokens.
 
-import { PAIR_RE, VIDA_TICKET_S, type PedidoKick, type RespuestaPair, type TicketWs } from '@relay-oficial/shared';
+import {
+    CODIGO_RE,
+    PAIR_RE,
+    puertoDeVuelta,
+    VIDA_TICKET_S,
+    type PedidoKick,
+    type RespuestaPair,
+    type TicketWs,
+} from '@relay-oficial/shared';
 import type { Canal } from './canal';
 import { pagina } from './html';
 import {
@@ -13,13 +21,14 @@ import {
     claveDeKick,
     fechaVigente,
     pkce,
+    sha256,
     suscribir,
     tokenAlAzar,
     urlDeAutorizacion,
     usuarioActual,
     verificarFirma,
 } from './kick';
-import { borrarSesion, crearTicket, guardarSesion, leerSesion, renovarSiHaceFalta, usarTicket } from './sesiones';
+import { borrarSesion, canalDelTicket, crearTicket, guardarSesion, leerSesion, renovarSiHaceFalta } from './sesiones';
 
 export { Canal } from './canal';
 
@@ -40,17 +49,33 @@ function bearer(request: Request): string {
 interface EstadoLogin {
     verifier: string;
     pair: string;
-    vuelta?: 'app' | 'panel';
+    /** Adónde vuelve el navegador con el código (specs/006). */
+    vuelta: { panel: true } | { puerto: number };
 }
 
-async function login(url: URL, env: Env): Promise<Response> {
+/** Lo que espera a que lo retiren con `X` y `C`. Del código se guarda solo el hash. */
+interface PairPendiente {
+    resultado: RespuestaPair;
+    codigo: string;
+}
+
+async function login(request: Request, url: URL, env: Env): Promise<Response> {
+    // Cloudflare siempre manda la IP; sin ella (tests, local) no hay a quién limitar
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (ip && !(await env.LIMITE_LOGIN.limit({ key: ip })).success) {
+        return pagina('Demasiados intentos', 'Esperá un minuto y probá de nuevo.', 429);
+    }
     const pair = url.searchParams.get('pair') ?? '';
     if (!PAIR_RE.test(pair)) return pagina('Falta el código', 'Abrí el login desde Streamer Hub.', 400);
     if (!env.KICK_CLIENT_ID || !env.KICK_CLIENT_SECRET) {
         return pagina('El relay no está configurado', 'Faltan las claves de la app de Kick.', 503);
     }
-    // Solo se vuelve al panel si el relay lo tiene configurado: nunca a una URL que venga en el pedido
-    const vuelta = url.searchParams.get('vuelta') === 'panel' && env.PANEL_URL ? 'panel' : 'app';
+    // Nunca se vuelve a una URL que venga en el pedido: el panel configurado, o un puerto de 127.0.0.1
+    const puerto = puertoDeVuelta(url.searchParams.get('puerto'));
+    let vuelta: EstadoLogin['vuelta'];
+    if (url.searchParams.get('vuelta') === 'panel' && env.PANEL_URL) vuelta = { panel: true };
+    else if (puerto !== null) vuelta = { puerto };
+    else return pagina('Actualizá Streamer Hub', 'Esta versión usa un login que ya no se acepta.', 400);
     const { verifier, challenge } = await pkce();
     const state = tokenAlAzar(24);
     const guardado: EstadoLogin = { verifier, pair, vuelta };
@@ -64,7 +89,8 @@ async function login(url: URL, env: Env): Promise<Response> {
 async function callback(url: URL, env: Env): Promise<Response> {
     const state = url.searchParams.get('state') ?? '';
     const guardado = await env.RELAY_KV.get<EstadoLogin>(`state:${state}`, 'json');
-    if (!guardado) return pagina('Se venció el login', 'Volvé a tocar «Conectar con Kick» en Streamer Hub.', 400);
+    // Sin `vuelta` válida es un login empezado antes de la spec 006
+    if (!guardado || typeof guardado.vuelta !== 'object') return pagina('Se venció el login', 'Volvé a tocar «Conectar con Kick» en Streamer Hub.', 400);
     await env.RELAY_KV.delete(`state:${state}`);
     if (url.searchParams.get('error')) return pagina('No se conectó', 'Cancelaste el permiso en Kick.', 400);
 
@@ -83,19 +109,28 @@ async function callback(url: URL, env: Env): Promise<Response> {
     const session = tokenAlAzar(32);
     await guardarSesion(env.RELAY_KV, session, user.id);
     const resultado: RespuestaPair = { ok: true, session, user };
-    await env.RELAY_KV.put(`pair:${guardado.pair}`, JSON.stringify(resultado), { expirationTtl: DIEZ_MINUTOS });
-    if (guardado.vuelta === 'panel') {
-        return Response.redirect(`${env.PANEL_URL}/entrar?pair=${encodeURIComponent(guardado.pair)}`, 302);
-    }
-    return pagina('Listo', `Conectado como ${user.name || 'tu canal'}. Ya podés volver a Streamer Hub.`);
+    // La sesión se retira con X y C. C viaja solo en esta redirección, al navegador que autorizó (specs/006)
+    const codigo = tokenAlAzar(32);
+    const pendiente: PairPendiente = { resultado, codigo: await sha256(codigo) };
+    await env.RELAY_KV.put(`pair:${guardado.pair}`, JSON.stringify(pendiente), { expirationTtl: DIEZ_MINUTOS });
+    const pair = encodeURIComponent(guardado.pair);
+    return Response.redirect(
+        'panel' in guardado.vuelta
+            ? `${env.PANEL_URL}/entrar?pair=${pair}&code=${codigo}`
+            : `http://127.0.0.1:${guardado.vuelta.puerto}/?state=${pair}&code=${codigo}`,
+        302,
+    );
 }
 
-async function resultadoPair(pair: string, env: Env): Promise<Response> {
+async function resultadoPair(pair: string, codigo: string, env: Env): Promise<Response> {
     if (!PAIR_RE.test(pair)) return Response.json({ ok: false } satisfies RespuestaPair, { status: 400 });
-    const resultado = await env.RELAY_KV.get<RespuestaPair>(`pair:${pair}`, 'json');
-    if (!resultado) return Response.json({ ok: false, pending: true } satisfies RespuestaPair);
+    const pendiente = await env.RELAY_KV.get<PairPendiente>(`pair:${pair}`, 'json');
+    // Un código equivocado no borra nada ni revela que hay un login esperando
+    if (!pendiente || !CODIGO_RE.test(codigo) || (await sha256(codigo)) !== pendiente.codigo) {
+        return Response.json({ ok: false, pending: true } satisfies RespuestaPair);
+    }
     await env.RELAY_KV.delete(`pair:${pair}`); // la sesión se entrega una sola vez
-    return Response.json(resultado);
+    return Response.json(pendiente.resultado);
 }
 
 async function webhook(request: Request, env: Env): Promise<Response> {
@@ -130,8 +165,10 @@ async function webSocket(request: Request, url: URL, env: Env): Promise<Response
     // El panel entra con un ticket de un solo uso; la app, con su sesión (specs/004)
     const ticket = url.searchParams.get('ticket');
     if (ticket !== null) {
-        const userId = await usarTicket(env.RELAY_KV, ticket);
-        return userId === null ? sinSesion() : canal(env, userId).fetch(request);
+        const dato = await canalDelTicket(env.RELAY_KV, ticket);
+        if (!dato) return sinSesion();
+        const stub = canal(env, dato.userId);
+        return (await stub.consumirTicket(dato.hash)) ? stub.fetch(request) : sinSesion();
     }
     const session = url.searchParams.get('session');
     const sesion = await leerSesion(env.RELAY_KV, session);
@@ -166,6 +203,7 @@ async function conSesion(request: Request, ruta: string, env: Env): Promise<Resp
             return Response.json(await stub.estado());
         case 'POST /api/ticket': {
             const ticket = await crearTicket(env.RELAY_KV, sesion.userId);
+            await stub.anotarTicket(await sha256(ticket), Date.now() + VIDA_TICKET_S * 1000);
             return Response.json({ ticket, vence: Date.now() + VIDA_TICKET_S * 1000 } satisfies TicketWs);
         }
         case 'GET /api/streams':
@@ -219,10 +257,10 @@ export default {
         const url = new URL(request.url);
         const ruta = `${request.method} ${url.pathname}`;
         try {
-            if (ruta === 'GET /login') return await login(url, env);
+            if (ruta === 'GET /login') return await login(request, url, env);
             if (ruta === 'GET /callback') return await callback(url, env);
             if (request.method === 'GET' && url.pathname.startsWith('/pair/')) {
-                return await resultadoPair(url.pathname.slice('/pair/'.length), env);
+                return await resultadoPair(url.pathname.slice('/pair/'.length), url.searchParams.get('code') ?? '', env);
             }
             if (ruta === 'POST /webhook') return await webhook(request, env);
             if (ruta === 'GET /health') return Response.json({ ok: true });
@@ -230,8 +268,10 @@ export default {
             if (RUTAS_CON_SESION.has(ruta)) return await conSesion(request, ruta, env);
             return new Response('no', { status: 404 });
         } catch (e) {
+            // El detalle va solo a los logs: puede traer datos internos (specs/007)
             const detalle = e instanceof Error ? e.message : String(e);
-            return pagina('Algo falló', `El relay no pudo completar el pedido (${detalle}). Probá de nuevo.`, 500);
+            console.error(JSON.stringify({ mensaje: 'pedido fallido', ruta, detalle }));
+            return pagina('Algo falló', 'El relay no pudo completar el pedido. Probá de nuevo.', 500);
         }
     },
 } satisfies ExportedHandler<Env>;

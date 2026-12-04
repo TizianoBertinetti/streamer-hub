@@ -4,7 +4,7 @@
 // La sesión nunca llega al navegador (specs/004).
 
 import type { MensajeWs, TicketWs } from '@relay-oficial/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { describir, type EventoVisible } from '@/lib/eventos';
 import { urlWs } from '@/lib/sesion';
 
@@ -25,7 +25,9 @@ type Estado = 'conectando' | 'conectado' | 'reconectando' | 'sin-sesion';
 const hora = (at: number) => new Date(at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
 
 export function EventosEnVivo({ relayUrl }: { relayUrl: string }) {
-    const [eventos, setEventos] = useState<EventoVisible[]>([]);
+    const [eventos, setEventos] = useState<(EventoVisible & { id: number })[]>([]);
+    // Una clave estable por evento: así solo se anima el que recién llega
+    const ultimoId = useRef(0);
     const [estado, setEstado] = useState<Estado>('conectando');
 
     useEffect(() => {
@@ -52,7 +54,7 @@ export function EventosEnVivo({ relayUrl }: { relayUrl: string }) {
                 if (e.data === 'pong') return;
                 const m = JSON.parse(String(e.data)) as MensajeWs;
                 if (m.type === 'relay.hello' || !('at' in m)) return;
-                const visible = describir(m.type, m.data, m.at);
+                const visible = { ...describir(m.type, m.data, m.at), id: ++ultimoId.current };
                 setEventos((antes) => [visible, ...antes].slice(0, MAX_EVENTOS));
             };
             ws.onclose = (e) => {
@@ -104,8 +106,8 @@ export function EventosEnVivo({ relayUrl }: { relayUrl: string }) {
                 </p>
             ) : (
                 <ol className="eventos" aria-label="Eventos recientes">
-                    {eventos.map((e, i) => (
-                        <li key={`${e.at}-${i}`}>
+                    {eventos.map((e) => (
+                        <li key={e.id}>
                             <span className={`etiqueta ${e.tipo}`}>{ETIQUETAS[e.tipo]}</span>
                             <span>
                                 <span className="quien">{e.quien}</span>

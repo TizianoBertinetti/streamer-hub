@@ -38,9 +38,9 @@ pub(super) struct Extra {
     vod_hover: Signal<Option<f64>>,
     youtube: Signal<YouTubeState>,
     youtube_status: Status,
-    youtube_pick: Arc<Mutex<Option<PathBuf>>>,
+    youtube_pick: Mailbox<PathBuf>,
     /// Un video de la compu: (archivo, duración).
-    file_pick: Arc<Mutex<Option<(PathBuf, f64)>>>,
+    file_pick: Mailbox<(PathBuf, f64)>,
     file_chosen: Signal<Option<(PathBuf, f64)>>,
 }
 
@@ -63,8 +63,8 @@ impl Extra {
             vod_hover: Signal::new(None),
             youtube: Signal::new(YouTubeState::default()),
             youtube_status: Signal::new(None),
-            youtube_pick: Arc::new(Mutex::new(None)),
-            file_pick: Arc::new(Mutex::new(None)),
+            youtube_pick: Mailbox::default(),
+            file_pick: Mailbox::default(),
             file_chosen: Signal::new(None),
         }
     }
@@ -198,11 +198,11 @@ fn vod_graph(page: &ClipperPage) -> BoxedWidget {
 
 /// Un archivo elegido en un diálogo.
 pub(super) fn sync(page: &ClipperPage) {
-    let picked = page.extra.youtube_pick.lock().unwrap().take();
+    let picked = page.extra.youtube_pick.take();
     if let Some(path) = picked {
         order(page, Order::YouTube(YtOrder::SetClient(path)));
     }
-    let file = page.extra.file_pick.lock().unwrap().take();
+    let file = page.extra.file_pick.take();
     if let Some(file) = file {
         page.extra.vod_chosen.set(None);
         page.extra.file_chosen.set(Some(file));
@@ -248,7 +248,7 @@ fn pick_file(page: &ClipperPage) {
     std::thread::spawn(move || {
         if let Some(path) = rfd::FileDialog::new().set_title("Elegí un video").add_filter("Videos", &EXTENSIONS).pick_file() {
             let length = hub::clip_sources::probe(&path).duration;
-            *mail.lock().unwrap() = Some((path, length));
+            mail.put((path, length));
         }
     });
 }
@@ -382,7 +382,7 @@ pub(super) fn youtube_prefs(page: &ClipperPage) -> BoxedWidget {
         let mail = mail.clone();
         std::thread::spawn(move || {
             if let Some(path) = rfd::FileDialog::new().set_title("Credenciales de Google Cloud").add_filter("JSON", &["json"]).pick_file() {
-                *mail.lock().unwrap() = Some(path);
+                mail.put(path);
             }
         });
     });

@@ -16,9 +16,10 @@ use creamui_widgets::{RawButton, RawView, SelectController, TextController};
 use hub::config::Config;
 use hub::overlay_theme::{clean_accent, clean_css, default_settings, find_preset, normalize, read_file, rgb, to_file, Preset, DEFAULT_PRESET, FONTS, KEYS, PRESETS, SECTION};
 use serde_json::{json, Value};
+use crate::mailbox::Mailbox;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 const CHAT_SIZES: [(i64, &str); 4] = [(80, "Chica"), (100, "Normal"), (130, "Grande"), (160, "Enorme")];
@@ -43,7 +44,7 @@ pub struct ThemesPage {
     css: TextController,
     accent: TextController,
     status: Signal<Option<(bool, String)>>,
-    picked: Arc<Mutex<Option<Picked>>>,
+    picked: Mailbox<Picked>,
     scroll: SmoothScroll,
 }
 
@@ -65,7 +66,7 @@ impl ThemesPage {
             preview: Signal::new(first),
             preview_select: SelectController::new(first),
             status: Signal::new(None),
-            picked: Arc::new(Mutex::new(None)),
+            picked: Mailbox::default(),
             scroll: SmoothScroll::default(),
         }
     }
@@ -164,7 +165,7 @@ impl ThemesPage {
         let mail = self.picked.clone();
         std::thread::spawn(move || {
             if let Some(path) = rfd::FileDialog::new().set_title("Exportar tema").set_file_name("tema.hubtheme.json").add_filter("Tema del Streamer Hub", &["json"]).save_file() {
-                *mail.lock().unwrap() = Some(Picked::Export(path));
+                mail.put(Picked::Export(path));
             }
         });
     }
@@ -173,14 +174,14 @@ impl ThemesPage {
         let mail = self.picked.clone();
         std::thread::spawn(move || {
             if let Some(path) = rfd::FileDialog::new().set_title("Importar tema").add_filter("Tema del Streamer Hub", &["json"]).pick_file() {
-                *mail.lock().unwrap() = Some(Picked::Import(path));
+                mail.put(Picked::Import(path));
             }
         });
     }
 
     /// Después de cada lote de eventos: atiende el archivo que se eligió.
     pub fn sync(&self) {
-        let picked = self.picked.lock().unwrap().take();
+        let picked = self.picked.take();
         let result = match picked {
             None => return,
             Some(Picked::Export(path)) => match std::fs::write(&path, to_file(&self.form.peek())) {
