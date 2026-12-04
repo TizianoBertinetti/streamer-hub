@@ -3,6 +3,7 @@
 //! La primera vez copia los de la app en Python (`hub_settings.json` y `backend/config.json`) y
 //! desde ahí usa los suyos: la app en Python nunca se toca, así las dos pueden convivir.
 
+use crate::sync::LockExt;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -95,16 +96,16 @@ impl Store {
     }
 
     pub fn settings(&self) -> Value {
-        self.settings.lock().unwrap().clone()
+        self.settings.locked().clone()
     }
 
     pub fn config(&self) -> Value {
-        self.config.lock().unwrap().clone()
+        self.config.locked().clone()
     }
 
     /// Cambia una clave dentro de una sección de los ajustes (por ej. `tts` → `user_voices`).
     pub fn set_in_section(&self, section: &str, key: &str, value: Value) -> Result<(), String> {
-        let mut settings = self.settings.lock().unwrap();
+        let mut settings = self.settings.locked();
         let mut next = settings.clone();
         if !next[section].is_object() {
             next[section] = json!({});
@@ -117,7 +118,7 @@ impl Store {
 
     /// Cambia una clave suelta de los ajustes (por ej. `dark_mode`).
     pub fn set_value(&self, key: &str, value: Value) -> Result<(), String> {
-        let mut settings = self.settings.lock().unwrap();
+        let mut settings = self.settings.locked();
         let mut next = settings.clone();
         next[key] = value;
         write_object(&self.dir.join(SETTINGS_FILE), &next)?;
@@ -136,12 +137,12 @@ impl Store {
             }
         }
         if let Some(value) = settings {
-            let mut current = self.settings.lock().unwrap();
+            let mut current = self.settings.locked();
             write_object(&self.dir.join(SETTINGS_FILE), &value)?;
             *current = value;
         }
         if let Some(value) = config {
-            let mut current = self.config.lock().unwrap();
+            let mut current = self.config.locked();
             write_object(&self.dir.join(CONFIG_FILE), &value)?;
             *current = value;
         }
@@ -150,7 +151,7 @@ impl Store {
 
     /// Si no se puede guardar, lo que hay en memoria queda como estaba.
     pub fn update_config(&self, change: impl FnOnce(&mut Value)) -> Result<(), String> {
-        let mut config = self.config.lock().unwrap();
+        let mut config = self.config.locked();
         let mut next = config.clone();
         change(&mut next);
         write_object(&self.dir.join(CONFIG_FILE), &next)?;

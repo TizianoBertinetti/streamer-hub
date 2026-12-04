@@ -1,6 +1,7 @@
 //! Clipper → Editor: reproducir, recortar arrastrando, marcar zonas sobre el cuadro, textos y exportar
 //! (`app/clipper_editor_ui.py` y `app/clip_widgets.py`).
 
+use hub::sync::LockExt;
 use super::*;
 use crate::images::picture;
 use creamui_core::layout::{Dimension as Dim, Size as LayoutSize, Style};
@@ -365,7 +366,7 @@ pub(super) fn tick(page: &ClipperPage, visible: bool) {
         editor.wave.set(points);
     }
     let (progress, found) = {
-        let mut mail = editor.track_mail.lock().unwrap();
+        let mut mail = editor.track_mail.locked();
         (mail.0.take(), mail.1.take())
     };
     if let Some(share) = progress {
@@ -556,9 +557,9 @@ fn find_face(page: &ClipperPage) {
     editor.tracking.set(Some(0.0));
     editor.track_note.set(None);
     std::thread::spawn(move || {
-        let progress = |share: f64| mail.lock().unwrap().0 = Some(share);
+        let progress = |share: f64| mail.locked().0 = Some(share);
         let result = hub::clip_track::face_track(&path, 0.0, duration, &progress);
-        mail.lock().unwrap().1 = Some((id, result));
+        mail.locked().1 = Some((id, result));
     });
 }
 

@@ -4,6 +4,7 @@
 //! más liviana. Después se bajan solo los pedazos de video de cada momento. Son endpoints que usa la
 //! página de Kick, no una API oficial: pueden cambiar.
 
+use crate::sync::LockExt;
 use crate::clip_audio::{self, VoicePeak};
 use crate::clip_sources::{clean_slug, cut_segments, finish_clip, parse_master, parse_media, parse_time, pick_variant, Segment};
 use crate::clipper::{clip_id, message_weight, thresholds, ClipEvent, Moment, REACTION};
@@ -461,7 +462,7 @@ impl Job {
 
     fn report(&self, part: &'static str, fraction: f64) {
         let parts = {
-            let mut progress = self.progress.lock().unwrap();
+            let mut progress = self.progress.locked();
             progress.insert(part, fraction);
             progress.clone()
         };
