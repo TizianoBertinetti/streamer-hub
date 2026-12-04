@@ -71,7 +71,7 @@ function tick() {
     let pos = t.position || 0;
     if (t.status === 'Playing') pos += (Date.now() - receivedAt) / 1000;
     pos = Math.min(pos, t.duration);
-    $('bar').style.width = `${(pos / t.duration) * 100}%`;
+    $('bar').style.transform = `scaleX(${Math.max(0, Math.min(1, pos / t.duration))})`;
     $('time').textContent = `${fmt(pos)} / ${fmt(t.duration)}`;
 }
 

@@ -121,7 +121,7 @@ function renderRoulette(st) {
             body.innerHTML = '<ul class="bets" id="bets"></ul><div class="timebar"><i id="timebar"></i></div>';
         }
         $('bets').innerHTML = st.bets.map((b) => `<li><b>@${esc(b.user)}</b><span>${esc(b.bet)}</span></li>`).join('');
-        $('timebar').style.width = `${Math.max(0, (st.left / Math.max(1, rendered.total)) * 100)}%`;
+        $('timebar').style.transform = `scaleX(${Math.max(0, Math.min(1, st.left / Math.max(1, rendered.total)))})`;
         setFoot(`<span>Apuestas abiertas · <span class="mono">${st.left} s</span> · ${st.count} en juego</span>`, st.queue);
         return;
     }
