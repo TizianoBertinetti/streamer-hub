@@ -1,6 +1,7 @@
 //! El bus: lo que una herramienta emite llega a todos los overlays (un servidor Socket.IO por
 //! puerto, como `io.emit` en server.js) y a la app de escritorio (por un canal de tokio).
 
+use crate::sync::LockExt;
 use crate::events::{ChatMessage, HubEvent, Platform, PlatformStatus};
 use serde::Serialize;
 use socketioxide::SocketIo;
@@ -66,16 +67,16 @@ impl Bus {
     }
 
     pub(crate) fn add_socket_server(&self, io: SocketIo) {
-        self.inner.sockets.lock().unwrap().push(io);
+        self.inner.sockets.locked().push(io);
     }
 
     /// Arranca la tarea que reparte los eventos a los overlays (una sola vez; la llama el servidor).
     pub(crate) fn start_forwarder(&self) {
-        let Some(mut rx) = self.inner.out_rx.lock().unwrap().take() else { return };
+        let Some(mut rx) = self.inner.out_rx.locked().take() else { return };
         let inner = self.inner.clone();
         tokio::spawn(async move {
             while let Some((event, data)) = rx.recv().await {
-                let sockets = inner.sockets.lock().unwrap().clone();
+                let sockets = inner.sockets.locked().clone();
                 for io in sockets {
                     if let Err(e) = io.emit(event, &data).await {
                         tracing::warn!("No se pudo emitir {event}: {e}");
@@ -105,7 +106,7 @@ impl Bus {
     pub fn chat(&self, msg: ChatMessage) {
         self.emit_overlays("chat_message", &msg);
         {
-            let mut history = self.inner.history.lock().unwrap();
+            let mut history = self.inner.history.locked();
             history.push_back((now_ms(), msg.clone()));
             while history.len() > CHAT_HISTORY_MAX {
                 history.pop_front();
@@ -117,11 +118,11 @@ impl Bus {
     /// Manda el estado de una herramienta a los overlays y lo recuerda para los que se conecten después.
     pub fn set_overlay_state(&self, event: &'static str, state: serde_json::Value) {
         self.emit_overlays(event, &state);
-        self.inner.overlay_states.lock().unwrap().insert(event, state);
+        self.inner.overlay_states.locked().insert(event, state);
     }
 
     pub fn overlay_states(&self) -> Vec<(&'static str, serde_json::Value)> {
-        self.inner.overlay_states.lock().unwrap().iter().map(|(event, state)| (*event, state.clone())).collect()
+        self.inner.overlay_states.locked().iter().map(|(event, state)| (*event, state.clone())).collect()
     }
 
     pub fn set_overlay_theme(&self, settings: serde_json::Value) {
@@ -153,7 +154,7 @@ impl Bus {
 
     pub fn update_status(&self, f: impl FnOnce(&mut PlatformStatus)) {
         let status = {
-            let mut st = self.inner.status.lock().unwrap();
+            let mut st = self.inner.status.locked();
             f(&mut st);
             st.clone()
         };
@@ -162,7 +163,7 @@ impl Bus {
     }
 
     pub fn status(&self) -> PlatformStatus {
-        self.inner.status.lock().unwrap().clone()
+        self.inner.status.locked().clone()
     }
 
     /// Un evento solo para la app de escritorio.
@@ -184,8 +185,7 @@ impl Bus {
         let since = now_ms().saturating_sub((minutes * 60_000.0) as u64);
         self.inner
             .history
-            .lock()
-            .unwrap()
+            .locked()
             .iter()
             .filter(|(t, _)| *t >= since)
             .filter_map(|(t, m)| {

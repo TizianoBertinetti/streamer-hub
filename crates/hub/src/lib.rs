@@ -43,6 +43,7 @@ pub mod points;
 pub mod app_log;
 pub mod store;
 pub mod subathon;
+pub mod sync;
 pub mod summary;
 pub mod videoshare;
 pub mod tiktok;

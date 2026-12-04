@@ -1,6 +1,7 @@
 //! Reproductor del editor del Clipper: ffmpeg decodifica el video y el sonido, y el sonido marca el
 //! ritmo. Corre en su propio hilo; la ventana le pide cosas y lee el último cuadro.
 
+use crate::sync::LockExt;
 use crate::clip_edit::skip_cut;
 use crate::clip_sources::{probe, tool};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -63,7 +64,7 @@ struct Shared {
 
 impl Shared {
     fn publish(&self, frame: Frame) {
-        *self.frame.lock().unwrap() = Some(frame);
+        *self.frame.locked() = Some(frame);
         mark_dirty();
     }
 
@@ -158,7 +159,7 @@ impl Player {
 
     /// El último cuadro, si llegó uno desde la vez anterior.
     pub fn take_frame(&self) -> Option<Frame> {
-        self.shared.frame.lock().unwrap().take()
+        self.shared.frame.locked().take()
     }
 }
 
@@ -231,7 +232,7 @@ impl Worker {
                 self.session = None;
                 self.source = None;
                 self.shared.set_playing(false);
-                *self.shared.frame.lock().unwrap() = None;
+                *self.shared.frame.locked() = None;
             }
         }
     }
@@ -305,7 +306,7 @@ impl Clock {
         let wall = self.started.elapsed().as_secs_f64();
         let Some((sound, rate)) = &self.sound else { return self.from + wall };
         let played = sound.played.load(Ordering::Relaxed) as f64 / rate;
-        let drained = sound.finished.load(Ordering::Relaxed) && sound.queue.lock().unwrap().is_empty();
+        let drained = sound.finished.load(Ordering::Relaxed) && sound.queue.locked().is_empty();
         let waiting = played == 0.0 && wall > AUDIO_PATIENCE;
         clock_time(self.from, played, wall, !drained && !waiting)
     }
@@ -316,7 +317,7 @@ fn output_stream<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config
         .build_output_stream(
             config,
             move |out: &mut [T], _| {
-                let mut queue = sound.queue.lock().unwrap();
+                let mut queue = sound.queue.locked();
                 let mut played = 0;
                 for slot in out.iter_mut() {
                     *slot = T::from_sample(queue.pop_front().map_or(0.0, |sample| {
@@ -384,7 +385,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
-        for child in self.children.lock().unwrap().iter_mut() {
+        for child in self.children.locked().iter_mut() {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -407,7 +408,7 @@ fn read_sound(path: &Path, from: f64, rate: u32, channels: u16, sound: &Sound, c
         return;
     };
     let stdout = child.stdout.take();
-    children.lock().unwrap().push(child);
+    children.locked().push(child);
     let limit = (f64::from(rate) * f64::from(channels) * AUDIO_AHEAD) as usize;
     let mut buffer = [0u8; 16384];
     let mut rest: Vec<u8> = Vec::new();
@@ -421,8 +422,8 @@ fn read_sound(path: &Path, from: f64, rate: u32, channels: u16, sound: &Sound, c
             let whole = rest.len() - rest.len() % 4;
             let samples: Vec<f32> = rest[..whole].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
             rest.drain(..whole);
-            sound.queue.lock().unwrap().extend(samples);
-            while sound.queue.lock().unwrap().len() > limit && !cancel.load(Ordering::Relaxed) {
+            sound.queue.locked().extend(samples);
+            while sound.queue.locked().len() > limit && !cancel.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
@@ -440,7 +441,7 @@ fn read_video(source: &Source, from: f64, clock: &Clock, cancel: &AtomicBool, ch
         .spawn();
     let Ok(mut child) = child else { return };
     let stdout = child.stdout.take();
-    children.lock().unwrap().push(child);
+    children.locked().push(child);
     let Some(mut stdout) = stdout else { return };
     for index in 0u64.. {
         let mut rgba = vec![0u8; source.frame_size()];
