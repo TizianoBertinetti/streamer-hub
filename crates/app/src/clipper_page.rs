@@ -23,6 +23,7 @@ use hub::obs::{ObsCommand, ObsEvent};
 use hub::summary::{local_time, now_secs};
 use hub::ChatMessage;
 use serde_json::{json, Value};
+use crate::mailbox::Mailbox;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -68,7 +69,7 @@ pub struct ClipperPage {
     confirm_delete: Signal<bool>,
     export_status: Signal<Option<(bool, String)>>,
     export_progress: Signal<Option<f64>>,
-    folder_pick: Arc<Mutex<Option<PathBuf>>>,
+    folder_pick: Mailbox<PathBuf>,
     ffmpeg: bool,
 }
 
@@ -126,7 +127,7 @@ impl ClipperPage {
             confirm_delete: Signal::new(false),
             export_status: Signal::new(None),
             export_progress: Signal::new(None),
-            folder_pick: Arc::new(Mutex::new(None)),
+            folder_pick: Mailbox::default(),
             ffmpeg: has_ffmpeg(),
         }
     }
@@ -222,7 +223,7 @@ impl ClipperPage {
             self.version.update(|v| *v += 1);
         }
         tools::sync(self);
-        let picked = self.folder_pick.lock().unwrap().take();
+        let picked = self.folder_pick.take();
         if let Some(folder) = picked {
             self.form.set("folder", json!(folder.display().to_string()));
             self.engine.borrow_mut().library.set_folder(folder);
@@ -574,7 +575,7 @@ fn prefs_tab(page: &ClipperPage) -> BoxedWidget {
         let mail = mail.clone();
         std::thread::spawn(move || {
             if let Some(path) = rfd::FileDialog::new().set_title("Carpeta de los clips").pick_folder() {
-                *mail.lock().unwrap() = Some(path);
+                mail.put(path);
             }
         });
     });

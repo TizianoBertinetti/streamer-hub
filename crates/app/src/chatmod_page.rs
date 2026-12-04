@@ -18,8 +18,9 @@ use hub::config::Config;
 use hub::kick_account::{AccountEvent, AccountOrder, AccountState, MAX_MESSAGE, REDIRECT};
 use hub::{ChatMessage, Platform};
 use serde_json::Value;
+use crate::mailbox::Mailbox;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 /// Mensajes de Kick que se guardan en la lista.
@@ -59,7 +60,7 @@ pub struct ChatModPage {
     mention: TextController,
     mention_status: Status,
     badge_status: Status,
-    badge_pick: Arc<Mutex<Option<(&'static str, PathBuf)>>>,
+    badge_pick: Mailbox<(&'static str, PathBuf)>,
 }
 
 impl ChatModPage {
@@ -85,7 +86,7 @@ impl ChatModPage {
             mention: TextController::new(config.mention_keyword()),
             mention_status: Signal::new(None),
             badge_status: Signal::new(None),
-            badge_pick: Arc::new(Mutex::new(None)),
+            badge_pick: Mailbox::default(),
             config,
             net,
         }
@@ -164,7 +165,7 @@ impl ChatModPage {
 
     /// Una insignia elegida en el diálogo de archivos.
     pub fn sync(&self) {
-        let picked = self.badge_pick.lock().unwrap().take();
+        let picked = self.badge_pick.take();
         if let Some((role, path)) = picked {
             match chat_style::copy_badge(&path, self.config.store.dir(), role) {
                 Ok(file) => {
@@ -370,7 +371,7 @@ fn badge_row(ui: &Ui, page: &ChatModPage, role: &'static str, name: &str, style:
         let mail = mail.clone();
         std::thread::spawn(move || {
             if let Some(path) = rfd::FileDialog::new().set_title("Elegir insignia").add_filter("Imágenes", &BADGE_EXT).pick_file() {
-                *mail.lock().unwrap() = Some((role, path));
+                mail.put((role, path));
             }
         });
     });

@@ -16,6 +16,7 @@ use hub::clip_timeline::{clean_ranges, segments, total, zoom_at, Segment};
 use hub::clipper::clean_cuts;
 use hub::whisper::Word;
 use hub::youtube_upload::video_text;
+use crate::mailbox::Mailbox;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -55,7 +56,7 @@ const TEMPLATE_EDITOR: [&str; 6] = ["style", "upper", "words", "color", "font", 
 
 type Status = Signal<Option<(bool, String)>>;
 /// La onda que se midió aparte: (clip, puntos).
-type WaveMail = Arc<Mutex<Option<(String, Vec<(f64, f64)>)>>>;
+type WaveMail = Mailbox<(String, Vec<(f64, f64)>)>;
 /// La búsqueda de la cara: cuánto va (0 a 1) y, al final, el camino o el error, con el clip.
 type TrackMail = Arc<Mutex<(Option<f64>, Option<(String, Result<Vec<(f64, f64)>, String>)>)>>;
 
@@ -113,7 +114,7 @@ pub(super) struct Editor {
     /// El volumen del clip abierto, para dibujar su onda: (segundo, dB).
     wave: Signal<Vec<(f64, f64)>>,
     wave_mail: WaveMail,
-    music_mail: Arc<Mutex<Option<(String, PathBuf)>>>,
+    music_mail: Mailbox<(String, PathBuf)>,
     /// Lo editado antes de cada cambio, para deshacer: (clip, edición).
     history: Rc<RefCell<Vec<(String, Value)>>>,
     template_pick: SelectController,
@@ -164,8 +165,8 @@ impl Editor {
             note_place: Signal::new(0),
             note_length: Signal::new(1),
             wave: Signal::new(Vec::new()),
-            wave_mail: Arc::new(Mutex::new(None)),
-            music_mail: Arc::new(Mutex::new(None)),
+            wave_mail: Mailbox::default(),
+            music_mail: Mailbox::default(),
             history: Rc::new(RefCell::new(Vec::new())),
             template_pick: SelectController::new(0),
             template_name: TextController::default(),
@@ -322,7 +323,7 @@ pub(super) fn open(page: &ClipperPage, clip: &Value) {
     let (mail, id, path) = (editor.wave_mail.clone(), clip["id"].as_str().unwrap_or("").to_string(), file.clone());
     std::thread::spawn(move || {
         let points = hub::clip_audio::loudness_fine(&path);
-        *mail.lock().unwrap() = Some((id, points));
+        mail.put((id, points));
     });
     editor.still_back.set(Some(start));
     editor.player.open(&file, start + f64::min(3.0, duration / 2.0));
@@ -358,7 +359,7 @@ pub(super) fn video_tick(page: &ClipperPage) {
 pub(super) fn tick(page: &ClipperPage, visible: bool) {
     flush(page);
     let editor = &page.editor;
-    let wave = editor.wave_mail.lock().unwrap().take();
+    let wave = editor.wave_mail.take();
     if let Some((id, points)) = wave.filter(|(id, _)| page.current.peek().as_deref() == Some(id.as_str())) {
         let _ = id;
         editor.wave.set(points);
@@ -388,7 +389,7 @@ pub(super) fn tick(page: &ClipperPage, visible: bool) {
             Err(error) => editor.track_note.set(Some((false, format!("× {error}")))),
         }
     }
-    let music = editor.music_mail.lock().unwrap().take();
+    let music = editor.music_mail.take();
     if let Some((_, file)) = music.filter(|(id, _)| page.current.peek().as_deref() == Some(id.as_str())) {
         change_edit(page, |edit| {
             let volume = edit["music"]["volume"].as_f64().unwrap_or(0.25);
@@ -694,7 +695,7 @@ fn pick_music(page: &ClipperPage) {
     let mail = page.editor.music_mail.clone();
     std::thread::spawn(move || {
         if let Some(path) = rfd::FileDialog::new().set_title("Música de fondo").add_filter("Audio", &MUSIC_EXTENSIONS).pick_file() {
-            *mail.lock().unwrap() = Some((id, path));
+            mail.put((id, path));
         }
     });
 }

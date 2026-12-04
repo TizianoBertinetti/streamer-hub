@@ -15,8 +15,9 @@ use hub::alert_sources::{SourceEvent, SourceOrder, SOURCES};
 use hub::alerts::{clean_alert_setting, clean_alert_type, sample_event};
 use hub::config::Config;
 use serde_json::{json, Value};
+use crate::mailbox::Mailbox;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 const LABEL_WIDTH: f32 = 150.0;
@@ -88,7 +89,7 @@ pub struct AlertsForm {
     donations: Signal<Vec<String>>,
     donations_scroll: AutoScrollController,
     import_scroll: SmoothScroll,
-    media_pick: Arc<Mutex<Option<(Media, PathBuf)>>>,
+    media_pick: Mailbox<(Media, PathBuf)>,
 }
 
 /// Qué archivo se está eligiendo.
@@ -132,7 +133,7 @@ impl AlertsForm {
             donations: Signal::new(Vec::new()),
             donations_scroll: AutoScrollController::new(),
             import_scroll: SmoothScroll::default(),
-            media_pick: Arc::new(Mutex::new(None)),
+            media_pick: Mailbox::default(),
             status: Signal::new(None),
             tab: Signal::new(0),
             scroll: SmoothScroll::default(),
@@ -166,7 +167,7 @@ impl AlertsForm {
 
     /// Un sonido o una imagen elegidos en el diálogo de archivos.
     pub fn sync(&self) {
-        let picked = self.media_pick.lock().unwrap().take();
+        let picked = self.media_pick.take();
         let Some((media, path)) = picked else { return };
         let folder = self.config.store.dir().join("backend").join("public_alerts").join("custom");
         let (prefix, allowed) = match media {
@@ -195,7 +196,7 @@ impl AlertsForm {
                 _ => ("Elegir sonido", "Sonidos", &SOUND_EXT[..]),
             };
             if let Some(path) = rfd::FileDialog::new().set_title(title).add_filter(name, allowed).pick_file() {
-                *mail.lock().unwrap() = Some((media, path));
+                mail.put((media, path));
             }
         });
     }

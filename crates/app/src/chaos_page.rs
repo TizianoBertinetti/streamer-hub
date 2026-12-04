@@ -20,11 +20,12 @@ use hub::config::Config;
 use hub::summary::{local_time, now_secs};
 use hub::ChatMessage;
 use serde_json::{json, Value};
+use crate::mailbox::Mailbox;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 const VOTE_SOURCES: Choices = &[("app", "La app (todas las plataformas)"), ("mod", "El mod (solo Kick, como la GUI original)")];
@@ -43,7 +44,7 @@ enum Picked {
     GameDir(PathBuf),
 }
 
-type Mailbox = Arc<Mutex<Option<Picked>>>;
+type Pick = Mailbox<Picked>;
 type Status = Signal<Option<(bool, String)>>;
 
 #[derive(Clone)]
@@ -56,7 +57,7 @@ pub struct ChaosPage {
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
     version: Signal<u64>,
-    mailbox: Mailbox,
+    mailbox: Pick,
     port: TextController,
     search: TextController,
     query: Signal<String>,
@@ -101,7 +102,7 @@ impl ChaosPage {
             log: Signal::new(Vec::new()),
             log_scroll: AutoScrollController::new(),
             version: Signal::new(0),
-            mailbox: Arc::new(Mutex::new(None)),
+            mailbox: Mailbox::default(),
             port: TextController::new(port.to_string()),
             search: TextController::default(),
             query: Signal::new(String::new()),
@@ -196,7 +197,7 @@ impl ChaosPage {
                 list.drain(..extra);
             });
         }
-        let picked = self.mailbox.lock().unwrap().take();
+        let picked = self.mailbox.take();
         match picked {
             Some(Picked::ModFile(path)) => {
                 self.form.set("mod_config_path", json!(path.display().to_string()));
@@ -678,7 +679,7 @@ fn mod_panel(ui: &Ui, page: &ChaosPage) -> BoxedWidget {
             let mailbox = mailbox.clone();
             std::thread::spawn(move || {
                 if let Some(file) = rfd::FileDialog::new().set_title("Elegí TrilogyChaosMod.SA.toml").add_filter("Configuración del Chaos Mod", &["toml"]).pick_file() {
-                    *mailbox.lock().unwrap() = Some(Picked::ModFile(file));
+                    mailbox.put(Picked::ModFile(file));
                 }
             });
         })
@@ -783,7 +784,7 @@ fn rdr2_panel(page: &ChaosPage) -> BoxedWidget {
             let mailbox = mailbox.clone();
             std::thread::spawn(move || {
                 if let Some(folder) = rfd::FileDialog::new().set_title("Elegí la carpeta de Red Dead Redemption 2").pick_folder() {
-                    *mailbox.lock().unwrap() = Some(Picked::GameDir(folder));
+                    mailbox.put(Picked::GameDir(folder));
                 }
             });
         })
