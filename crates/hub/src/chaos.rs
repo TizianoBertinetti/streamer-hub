@@ -400,6 +400,9 @@ pub struct Chaos {
     link: Vec<LinkOrder>,
 }
 
+/// Qué efectos no pueden salir en un sorteo.
+type Exclude = dyn Fn(&Chaos, &Effect) -> bool;
+
 impl Chaos {
     pub fn new(settings: Value, assets: PathBuf) -> Self {
         let game = settings["game"].as_str().filter(|g| GAMES.iter().any(|(k, _)| k == g)).unwrap_or("sa").to_string();
@@ -643,7 +646,7 @@ impl Chaos {
     }
 
     /// Sorteo pesado por frecuencia, sin repetir. Con `fresh`, evita lo que salió hace poco.
-    fn pick(&mut self, count: usize, exclude: Option<&dyn Fn(&Self, &Effect) -> bool>, fresh: bool) -> Vec<Effect> {
+    fn pick(&mut self, count: usize, exclude: Option<&Exclude>, fresh: bool) -> Vec<Effect> {
         let mut pool = self.enabled_effects();
         if let Some(exclude) = exclude {
             pool.retain(|e| !exclude(self, e));

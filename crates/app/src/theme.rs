@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Texto general, títulos, links y registros (`FONT_STACKS` de uplifto_ui).
 pub const F_UI: &str = "Segoe UI";
-pub const F_DISPLAY: &str = "Century, Georgia";
+pub const F_DISPLAY: &str = "Georgia";
 pub const F_MONO: &str = "Consolas";
 pub const F_TERMINAL: &str = "MS Gothic, Consolas";
 
