@@ -35,9 +35,9 @@ Navegador          Panel (Next.js)                    Relay                     
    │──────────────────────────────────────────────────────────────────────────────────▶ │
    │◀──────────────────────────────────────────────── 302 /callback ──────────────────── │
    │─────────────────────────────────────────────────────▶│ tokens, suscripción, sesión │
-   │◀──────────── 302 PANEL_URL/entrar?pair=X ────────────│                             │
+   │◀──────────── 302 PANEL_URL/entrar?pair=X&code=C ─────│                             │
    │──────────────────▶│ verifica cookie pair == X        │                             │
-   │                   │──── GET /pair/X ────────────────▶│ (se entrega una sola vez)   │
+   │                   │──── GET /pair/X?code=C ─────────▶│ (se entrega una sola vez)   │
    │◀── 302 /panel ────│ cookie sesion=S (HttpOnly)       │                             │
 ```
 
@@ -46,11 +46,11 @@ Navegador          Panel (Next.js)                    Relay                     
 
 ## Cambios en el relay
 
-Ninguno toca el contrato con la app de la spec 002.
+Ninguno toca el contrato con la app de la spec 002. El login cambió después: ver la spec 006.
 
 | Ruta | Auth | Respuesta |
 |---|---|---|
-| `GET /login?pair=X&vuelta=panel` | — | Igual que hoy, pero el callback termina en `302 PANEL_URL/entrar?pair=X` en lugar de la página "Listo" |
+| `GET /login?pair=X&vuelta=panel` | — | Igual que hoy, pero el callback termina en `302 PANEL_URL/entrar?pair=X&code=C` (spec 006) |
 | `GET /api/estado` | `Bearer S` | `{ user, kick: { conectado, suscripciones }, ultimoEvento }` |
 | `POST /api/ticket` | `Bearer S` | `{ ticket, vence }`: un solo uso y 60 segundos de vida |
 | `GET /ws?ticket=T` | ticket | Igual que `/ws?session=S`, pero el ticket se consume al usarlo |

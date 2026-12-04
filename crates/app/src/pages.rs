@@ -237,11 +237,7 @@ pub fn home(ui: &Ui) -> BoxedWidget {
             }
             tools::Entry::Tool(tool) if tool.key != "home" && tool.key != "settings" => {
                 let index = all.iter().position(|t| t.key == tool.key).unwrap_or(0);
-                let badge = match (tool.ready, tool_badge(ui, tool.key)) {
-                    (_, Some(badge)) => badge,
-                    (true, None) => status_badge(Light::Ok, "Listo"),
-                    (false, None) => status_badge(Light::Idle, "Sin portar"),
-                };
+                let badge = tool_badge(ui, tool.key).unwrap_or_else(|| status_badge(Light::Ok, "Listo"));
                 let select = ui.tool.clone();
                 cards.push(tool_card(tool.number, tool.title, tool.card, badge, move || select.set(index)));
             }

@@ -2,7 +2,7 @@
 import type { EstadoPanel, TicketWs } from '@relay-oficial/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { olvidarClaveDeKick } from '../src/kick';
-import { iniciarSesion, instalarKickFalso, relay, webhook, type KickFalso } from './ayudantes';
+import { codigoDe, iniciarSesion, instalarKickFalso, relay, webhook, type KickFalso } from './ayudantes';
 
 let ultimoId = 5000;
 let userId: number;
@@ -34,18 +34,17 @@ describe('login desde el panel', () => {
         const pair = `panel-${crypto.randomUUID()}`;
         const cb = await loginDesdeElPanel(pair);
         expect(cb.status).toBe(302);
-        expect(cb.headers.get('Location')).toBe(`https://panel.test/entrar?pair=${pair}`);
-        const r: { ok: boolean; session: string } = await (await relay(`/pair/${pair}`)).json();
+        expect(cb.headers.get('Location')).toBe(`https://panel.test/entrar?pair=${pair}&code=${codigoDe(cb)}`);
+        const r: { ok: boolean; session: string } = await (await relay(`/pair/${pair}?code=${codigoDe(cb)}`)).json();
         expect(r.ok).toBe(true);
     });
 
-    it('sin vuelta=panel, el callback sigue mostrando la página para la app', async () => {
-        const pair = `app-${crypto.randomUUID()}`;
-        const login = await relay(`/login?pair=${pair}&vuelta=https://malo.test`, { redirect: 'manual' });
-        const state = new URL(login.headers.get('Location') ?? '').searchParams.get('state') ?? '';
-        const cb = await relay(`/callback?code=CODE&state=${state}`, { redirect: 'manual' });
-        expect(cb.status).toBe(200);
-        expect(cb.headers.get('Location')).toBeNull();
+    it('una vuelta que no sea el panel nunca redirige afuera: sin puerto, no hay login', async () => {
+        const login = await relay(`/login?pair=app-${crypto.randomUUID()}&vuelta=https://malo.test`, {
+            redirect: 'manual',
+        });
+        expect(login.status).toBe(400);
+        expect(login.headers.get('Location')).toBeNull();
     });
 
     it('un segundo login suma las suscripciones en lugar de pisarlas', async () => {
@@ -92,6 +91,18 @@ describe('tickets del WebSocket', () => {
 
         const otra = await relay(`/ws?ticket=${t.ticket}`, { headers: { Upgrade: 'websocket' } });
         expect(otra.status).toBe(401);
+    });
+
+    it('007: dos pedidos a la vez con el mismo ticket abren un solo WebSocket', async () => {
+        const { session } = await iniciarSesion();
+        const t: TicketWs = await (await relay('/api/ticket', conSesion(session, { method: 'POST' }))).json();
+        const abrir = () => relay(`/ws?ticket=${t.ticket}`, { headers: { Upgrade: 'websocket' } });
+        const respuestas = await Promise.all([abrir(), abrir()]);
+        expect(respuestas.map((r) => r.status).sort()).toEqual([101, 401]);
+        for (const r of respuestas) {
+            r.webSocket?.accept();
+            r.webSocket?.close();
+        }
     });
 
     it('un ticket inventado no abre nada', async () => {

@@ -28,7 +28,7 @@
         }
         .np.lacquer {
             --card: var(--lacquer-solid); --card-2: #26241F; --card-line: var(--lacquer-line);
-            --text: var(--kinari); --text-2: var(--kinari-2); --text-3: #7E776C;
+            --text: var(--kinari); --text-2: var(--kinari-2); --text-3: var(--kinari-3);
         }
         .np.show { display: flex; animation: slip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
         .np.hide { display: flex; animation: slip-out 0.45s ease forwards; }
@@ -63,7 +63,7 @@
         }
         .np .progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
         .np .bar { flex: 1; height: 4px; background: var(--card-2); border: 1px solid var(--card-line); }
-        .np .bar i { display: block; height: 100%; width: 0; background: var(--shu); }
+        .np .bar i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--shu); }
         .np .time { font-family: var(--f-term); font-size: 11px; color: var(--text-3); white-space: nowrap; }
         .np.no-progress .progress, .np.no-time .progress { display: none; }
         .np.paused .label .tag-ink::after { content: " · en pausa"; }
@@ -72,7 +72,7 @@
             display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
             flex-direction: column; gap: 8px; color: var(--kinari-2); font-family: var(--f-display); font-size: 22px;
         }
-        #hint .jp-caption { color: #7E776C; letter-spacing: 6px; }
+        #hint .jp-caption { color: var(--kinari-3); letter-spacing: 6px; }
         body.preview.idle #hint { display: flex; }
     </style>
 </head>

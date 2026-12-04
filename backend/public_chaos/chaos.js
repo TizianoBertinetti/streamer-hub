@@ -57,7 +57,7 @@ function optionHtml(opt, i, st) {
         <div class="num">${i + 1}</div>
         <div class="name">${esc(opt.name)}</div>
         <span class="sev">${tag}</span>
-        <div class="bar"><i style="width:${width}%"></i></div>
+        <div class="bar"><i style="transform:scaleX(${width / 100})"></i></div>
         <div class="pct">${pct}</div>
     </div>`;
 }
@@ -72,7 +72,7 @@ function render(st) {
 
     $('mode').textContent = st.mode || '';
     $('clock').textContent = clock(st.timeLeft);
-    $('timebar').style.width = `${Math.max(0, Math.min(100, 100 * st.timeLeft / st.total))}%`;
+    $('timebar').style.transform = `scaleX(${Math.max(0, Math.min(1, st.timeLeft / st.total))})`;
     panel.classList.toggle('hidden-votes', !!st.hidden);
 
     if (st.phase === 'rapid_fire') {

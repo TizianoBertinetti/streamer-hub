@@ -30,7 +30,7 @@ body.preview { background: var(--lacquer-solid); }
 }
 .lacquer .panel, .lacquer .toast {
     --card: var(--lacquer-solid); --card-2: #26241F; --card-line: var(--lacquer-line);
-    --text: var(--kinari); --text-2: var(--kinari-2); --text-3: #7E776C;
+    --text: var(--kinari); --text-2: var(--kinari-2); --text-3: var(--kinari-3);
 }
 .panel { display: none; width: 100%; }
 .panel.show { display: block; animation: slip-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
@@ -53,7 +53,7 @@ body.preview { background: var(--lacquer-solid); }
 }
 .head .clock { font-family: var(--f-display); font-size: 22px; line-height: 1; min-width: 58px; text-align: right; }
 .timebar { height: 6px; background: var(--card-2); border-bottom: 1px solid var(--card-line); }
-.timebar i { display: block; height: 100%; width: 0; background: var(--shu); transition: width 0.25s linear; }
+.timebar i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--shu); transition: transform 0.25s linear; }
 
 /* Las tres opciones, una al lado de la otra */
 .body { display: grid; grid-template-columns: repeat(3, 1fr); }
@@ -78,7 +78,7 @@ body.preview { background: var(--lacquer-solid); }
 .opt .bar {
     grid-column: 2; height: 9px; background: var(--card-2); border: 1px solid var(--card-line); position: relative;
 }
-.opt .bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--sev); transition: width 0.3s ease; }
+.opt .bar i { position: absolute; inset: 0; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--sev); transition: transform 0.3s ease-out; }
 .opt .pct {
     grid-column: 3; font-family: var(--f-term); font-size: 12px; color: var(--text-2);
     text-align: right; min-width: 62px;
@@ -88,7 +88,7 @@ body.preview { background: var(--lacquer-solid); }
 .opt.win .num { background: var(--shu); color: var(--on-shu); }
 .opt.win .name { color: var(--shu); }
 .lacquer .opt.win .name { color: #E2735F; }
-.hidden-votes .opt .bar i { width: 0 !important; }
+.hidden-votes .opt .bar i { transform: scaleX(0) !important; }
 
 .big {
     grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 14px;
@@ -116,7 +116,7 @@ body.preview { background: var(--lacquer-solid); }
     display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
     flex-direction: column; gap: 8px; color: var(--kinari-2); font-family: var(--f-display); font-size: 22px;
 }
-#hint .jp-caption { color: #7E776C; letter-spacing: 6px; }
+#hint .jp-caption { color: var(--kinari-3); letter-spacing: 6px; }
 body.preview.idle #hint { display: flex; }
 
 /* Mínimo: sin ficha ni marcos. Texto claro con sombra (se lee sobre cualquier juego), el número de

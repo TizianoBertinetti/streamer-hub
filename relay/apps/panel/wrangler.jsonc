@@ -6,7 +6,8 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  "observability": { "enabled": true },
+  // El `pair` y el `code` del login vuelven por la URL (specs/007)
+  "observability": { "enabled": true, "redact_query_string": true },
   // El panel le habla al relay por service binding: Cloudflare no deja que un Worker llame por URL
   // a otro del mismo subdominio workers.dev (error 1042). RELAY_URL queda para el WebSocket del navegador.
   "services": [{ "binding": "RELAY", "service": "relay-oficial" }],

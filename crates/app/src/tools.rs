@@ -9,8 +9,6 @@ pub struct Tool {
     /// Descripción corta de su tarjeta en Inicio.
     pub card: &'static str,
     pub description: &'static str,
-    /// Ya portada a Rust.
-    pub ready: bool,
 }
 
 pub enum Entry {
@@ -18,8 +16,8 @@ pub enum Entry {
     Tool(Tool),
 }
 
-const fn tool(key: &'static str, number: &'static str, title: &'static str, description: &'static str, ready: bool) -> Entry {
-    Entry::Tool(Tool { key, number, title, nav: nav_of(key, title), card: card_of(key), description, ready })
+const fn tool(key: &'static str, number: &'static str, title: &'static str, description: &'static str) -> Entry {
+    Entry::Tool(Tool { key, number, title, nav: nav_of(key, title), card: card_of(key), description })
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -73,29 +71,29 @@ const fn card_of(key: &str) -> &'static str {
 }
 
 pub const INDEX: &[Entry] = &[
-    tool("home", "00", "Inicio", "Estado general del hub y accesos a cada herramienta.", true),
+    tool("home", "00", "Inicio", "Estado general del hub y accesos a cada herramienta."),
     Entry::Section("En vivo"),
-    tool("multichat", "01", "Chat", "Une los chats de Kick, TikTok, Twitch y YouTube; el overlay MultiChat los muestra en OBS.", true),
-    tool("commands", "02", "Comandos", "Comandos propios del chat como !redes o !discord y mensajes que salen solos cada tanto.", true),
-    tool("tts", "03", "Texto a voz", "Lee en voz alta el chat, los canjes y las alertas, con una cola que se puede moderar.", true),
-    tool("deck", "04", "Control Deck", "Botonera estilo Stream Deck con hotkeys globales, control de OBS y automatizaciones.", true),
-    tool("aichar", "05", "Personajes IA", "Personajes con personalidad propia que leen el chat o te escuchan y hablan en OBS con Gemini u OpenAI.", true),
+    tool("multichat", "01", "Chat", "Une los chats de Kick, TikTok, Twitch y YouTube; el overlay MultiChat los muestra en OBS."),
+    tool("commands", "02", "Comandos", "Comandos propios del chat como !redes o !discord y mensajes que salen solos cada tanto."),
+    tool("tts", "03", "Texto a voz", "Lee en voz alta el chat, los canjes y las alertas, con una cola que se puede moderar."),
+    tool("deck", "04", "Control Deck", "Botonera estilo Stream Deck con hotkeys globales, control de OBS y automatizaciones."),
+    tool("aichar", "05", "Personajes IA", "Personajes con personalidad propia que leen el chat o te escuchan y hablan en OBS con Gemini u OpenAI."),
     Entry::Section("En pantalla"),
-    tool("alerts", "06", "Alertas", "Overlay animado de follows, subs, regalos, bits, donaciones y raids, con estilo propio por tipo.", true),
-    tool("videoshare", "07", "VideoShare", "Tus viewers comparten videos de YouTube y TikTok desde el chat.", true),
-    tool("emotes", "08", "Emotes", "Emotes de 7TV para el chat y efectos en pantalla: combos y lluvia de emotes.", true),
-    tool("nowplaying", "09", "Ahora suena", "Muestra en OBS lo que suena en Spotify, YouTube u otro reproductor de Windows.", true),
-    tool("community", "10", "Votaciones y metas", "Encuestas, predicciones, metas y rankings del chat, en pantalla.", true),
-    tool("subathon", "11", "Extensible", "Contador del stream extensible: arranca con un tiempo base y lo alargan follows, subs, raids y canjes.", true),
-    tool("themes", "12", "Temas", "Elegí cómo se ven los overlays en OBS: colores, letra y CSS propio, con cambios al instante.", true),
+    tool("alerts", "06", "Alertas", "Overlay animado de follows, subs, regalos, bits, donaciones y raids, con estilo propio por tipo."),
+    tool("videoshare", "07", "VideoShare", "Tus viewers comparten videos de YouTube y TikTok desde el chat."),
+    tool("emotes", "08", "Emotes", "Emotes de 7TV para el chat y efectos en pantalla: combos y lluvia de emotes."),
+    tool("nowplaying", "09", "Ahora suena", "Muestra en OBS lo que suena en Spotify, YouTube u otro reproductor de Windows."),
+    tool("community", "10", "Votaciones y metas", "Encuestas, predicciones, metas y rankings del chat, en pantalla."),
+    tool("subathon", "11", "Extensible", "Contador del stream extensible: arranca con un tiempo base y lo alargan follows, subs, raids y canjes."),
+    tool("themes", "12", "Temas", "Elegí cómo se ven los overlays en OBS: colores, letra y CSS propio, con cambios al instante."),
     Entry::Section("El chat juega"),
-    tool("chaos", "13", "Chaos Mod", "El chat vota efectos en GTA San Andreas y Red Dead Redemption 2.", true),
-    tool("kickplays", "14", "Kick Plays", "El chat juega: cada comando aprieta teclas en el juego, en anarquía o democracia.", true),
-    tool("points", "15", "Puntos del chat", "Puntos propios del canal, el casino y los sorteos.", true),
+    tool("chaos", "13", "Chaos Mod", "El chat vota efectos en GTA San Andreas y Red Dead Redemption 2."),
+    tool("kickplays", "14", "Kick Plays", "El chat juega: cada comando aprieta teclas en el juego, en anarquía o democracia."),
+    tool("points", "15", "Puntos del chat", "Puntos propios del canal, el casino y los sorteos."),
     Entry::Section("Después del directo"),
-    tool("clipper", "16", "Clipper", "Corta los mejores momentos de directos y VODs de Kick y los edita para TikTok, Shorts o Reels.", true),
-    tool("summary", "17", "Resumen", "Lo que pasó en el directo: mensajes, eventos y los que más escribieron.", true),
-    tool("settings", "18", "Ajustes", "Perfil de Kick, puertos y fuentes para OBS.", true),
+    tool("clipper", "16", "Clipper", "Corta los mejores momentos de directos y VODs de Kick y los edita para TikTok, Shorts o Reels."),
+    tool("summary", "17", "Resumen", "Lo que pasó en el directo: mensajes, eventos y los que más escribieron."),
+    tool("settings", "18", "Ajustes", "Perfil de Kick, puertos y fuentes para OBS."),
 ];
 
 pub fn tools() -> impl Iterator<Item = &'static Tool> {

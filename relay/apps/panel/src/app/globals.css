@@ -1,24 +1,26 @@
-/* Estilo de Streamer Hub: papel y tinta, acento bermellón */
+/* Estilo de Streamer Hub: papel y tinta, acento bermellón. Valores y movimiento: DESIGN.md de la raíz. */
 :root {
-    --papel: #f3efe6;
-    --papel-claro: #faf8f3;
-    --tinta: #1f1d1a;
-    --tinta-suave: #5d574d;
-    --borde: #d6cfc1;
-    --bermellon: #c8412b;
+    --papel: #f2eee6;
+    --papel-claro: #fcfaf6;
+    --tinta: #23211d;
+    --tinta-suave: #6f685c;
+    --borde: #ded7ca;
+    --bermellon: #c8402b;
     --verde: #3d7a4a;
-    --serif: Georgia, 'Times New Roman', serif;
-    --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --serif: Century, 'Century Schoolbook', Georgia, serif;
+    --mono: Consolas, ui-monospace, monospace;
+    --sans: 'Segoe UI', system-ui, sans-serif;
+    --salida: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --papel: #1b1916;
-        --papel-claro: #23211d;
+        --papel: #1b1a18;
+        --papel-claro: #232220;
         --tinta: #ece6da;
-        --tinta-suave: #a59d8f;
-        --borde: #3a362f;
-        --bermellon: #e0634b;
+        --tinta-suave: #958d80;
+        --borde: #35322d;
+        --bermellon: #c9452e;
         --verde: #6fb07c;
     }
 }
@@ -55,7 +57,22 @@ h2 {
     font-size: 19px;
 }
 
-h1::before,
+/* Sello (hanko) de la app: cuadrado bermellón con marco interior */
+h1::before {
+    content: 'U';
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    margin-right: 12px;
+    background: var(--bermellon);
+    box-shadow: inset 0 0 0 3px var(--bermellon), inset 0 0 0 4px #fff9f2;
+    color: #fff9f2;
+    font: 700 18px/1 var(--serif);
+    vertical-align: middle;
+    transform: rotate(-3deg);
+}
+
 h2::before {
     content: '';
     display: inline-block;
@@ -77,6 +94,7 @@ p {
 .hoja {
     background: var(--papel-claro);
     border: 1px solid var(--borde);
+    box-shadow: 4px 4px 0 rgb(0 0 0 / 0.08);
     padding: 22px 26px;
     margin-bottom: 20px;
 }
@@ -90,6 +108,16 @@ p {
     padding: 11px 20px;
     text-decoration: none;
     cursor: pointer;
+    transition: transform 100ms var(--salida);
+}
+
+.boton:active {
+    transform: translateY(1px) scale(0.98);
+}
+
+.boton:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .boton:hover {
@@ -199,6 +227,8 @@ p {
     font-size: 13px;
     color: var(--tinta-suave);
     white-space: nowrap;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 560px) {
@@ -291,4 +321,37 @@ code {
 .resumen ul {
     margin: 0 0 10px;
     padding-left: 18px;
+}
+
+.dato strong,
+.numeros dd {
+    font-variant-numeric: tabular-nums;
+}
+
+summary:focus-visible,
+.fila input:focus-visible {
+    outline: 3px solid var(--bermellon);
+    outline-offset: 2px;
+}
+
+/* Un evento nuevo se desliza desde arriba, como un papel */
+.eventos li {
+    animation: entrar 180ms var(--salida);
+}
+
+@keyframes entrar {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .eventos li {
+        animation: none;
+    }
+
+    .boton {
+        transition: none;
+    }
 }

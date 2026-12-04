@@ -2,14 +2,14 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claveSesion, VIDA_SESION_S } from '../src/sesiones';
-import { iniciarSesion, instalarKickFalso, relay } from './ayudantes';
+import { codigoDe, iniciarSesion, instalarKickFalso, relay } from './ayudantes';
 
 afterEach(() => {
     vi.restoreAllMocks();
 });
 
 async function stateDelLogin(pair: string): Promise<string> {
-    const login = await relay(`/login?pair=${pair}`, { redirect: 'manual' });
+    const login = await relay(`/login?pair=${pair}&puerto=50000`, { redirect: 'manual' });
     return new URL(login.headers.get('Location') ?? '').searchParams.get('state') ?? '';
 }
 
@@ -17,7 +17,7 @@ describe('login → callback → pair', () => {
     it('la app recibe su sesión una sola vez', async () => {
         const kick = await instalarKickFalso();
         const pair = 'abcdefghijklmnop1234';
-        const login = await relay(`/login?pair=${pair}`, { redirect: 'manual' });
+        const login = await relay(`/login?pair=${pair}&puerto=50123`, { redirect: 'manual' });
         expect(login.status).toBe(302);
         const destino = new URL(login.headers.get('Location') ?? '');
         expect(destino.origin).toBe('https://id.kick.com');
@@ -26,22 +26,49 @@ describe('login → callback → pair', () => {
 
         expect(await (await relay(`/pair/${pair}`)).json()).toEqual({ ok: false, pending: true });
 
-        const cb = await relay(`/callback?code=CODE&state=${state}`);
-        expect(cb.status).toBe(200);
+        const cb = await relay(`/callback?code=CODE&state=${state}`, { redirect: 'manual' });
+        expect(cb.status).toBe(302);
+        const vuelta = new URL(cb.headers.get('Location') ?? '');
+        expect(vuelta.origin).toBe('http://127.0.0.1:50123');
+        expect(vuelta.searchParams.get('state')).toBe(pair);
         const token = kick.pedidos.find((p) => p.url.endsWith('/oauth/token'));
         expect(token?.body).toContain('client_secret=secreto');
         expect(token?.body).toContain('code_verifier=');
         expect(kick.pedidos.some((p) => p.method === 'POST' && p.url.endsWith('/events/subscriptions'))).toBe(true);
 
-        const primero: { ok: boolean; session: string; user: unknown } = await (await relay(`/pair/${pair}`)).json();
+        const primero: { ok: boolean; session: string; user: unknown } = await (
+            await relay(`/pair/${pair}?code=${codigoDe(cb)}`)
+        ).json();
         expect(primero.ok).toBe(true);
         expect(primero.session.length).toBeGreaterThan(30);
         expect(primero.user).toEqual({ id: 77, name: 'uplifto' });
-        expect(await (await relay(`/pair/${pair}`)).json()).toEqual({ ok: false, pending: true });
+        expect(await (await relay(`/pair/${pair}?code=${codigoDe(cb)}`)).json()).toEqual({ ok: false, pending: true });
 
         // El mismo state no sirve dos veces
         expect((await relay(`/callback?code=CODE&state=${state}`)).status).toBe(400);
     });
+
+    it('006: saber X no alcanza, y un código equivocado no entrega ni borra', async () => {
+        await instalarKickFalso();
+        const pair = 'del-atacante-1234567890';
+        const state = await stateDelLogin(pair);
+        const cb = await relay(`/callback?code=CODE&state=${state}`, { redirect: 'manual' });
+        for (const consulta of ['', '?code=', '?code=corto', `?code=${'a'.repeat(43)}`]) {
+            const r = await relay(`/pair/${pair}${consulta}`);
+            expect(await r.json()).toEqual({ ok: false, pending: true });
+        }
+        const bien = (await (await relay(`/pair/${pair}?code=${codigoDe(cb)}`)).json()) as { ok: boolean };
+        expect(bien.ok).toBe(true);
+    });
+
+    it.each(['', '&puerto=80', '&puerto=65536', '&puerto=abc', '&puerto=5000.5', '&puerto=127.0.0.1:5000'])(
+        '006: sin un puerto válido no empieza el login (%s)',
+        async (extra) => {
+            const r = await relay(`/login?pair=abcdefghijklmnop1234${extra}`, { redirect: 'manual' });
+            expect(r.status).toBe(400);
+            expect(await r.text()).toContain('Actualizá Streamer Hub');
+        },
+    );
 
     it('rechaza un pair inválido en /login y en /pair', async () => {
         expect((await relay('/login?pair=corto')).status).toBe(400);
@@ -61,9 +88,10 @@ describe('login → callback → pair', () => {
     it('A1: el nombre del canal sale escapado en la página', async () => {
         await instalarKickFalso({ user_id: 78, name: '<script>alert(1)</script>' });
         const state = await stateDelLogin('escape-12345678901234');
-        const html = await (await relay(`/callback?code=CODE&state=${state}`)).text();
-        expect(html).not.toContain('<script>');
-        expect(html).toContain('&lt;script&gt;');
+        const cb = await relay(`/callback?code=CODE&state=${state}`, { redirect: 'manual' });
+        // El login terminado ya no arma una página con el nombre: redirige
+        expect(cb.status).toBe(302);
+        expect(cb.headers.get('Location')).not.toContain('script');
     });
 
     it('A5: la sesión se guarda con vencimiento', async () => {
@@ -145,5 +173,30 @@ describe('rutas', () => {
     it('/health responde ok y lo demás 404', async () => {
         expect(await (await relay('/health')).json()).toEqual({ ok: true });
         expect((await relay('/no-existe')).status).toBe(404);
+    });
+});
+
+describe('007: endurecimiento', () => {
+    it('limita /login por IP', async () => {
+        await instalarKickFalso();
+        const pedir = (ip: string) =>
+            relay('/login?pair=abcdefghijklmnop1234&puerto=50000', {
+                redirect: 'manual',
+                headers: { 'CF-Connecting-IP': ip },
+            });
+        const estados: number[] = [];
+        for (let i = 0; i < 12; i++) estados.push((await pedir('203.0.113.7')).status);
+        expect(estados.slice(0, 10)).toEqual(Array(10).fill(302));
+        expect(estados[11]).toBe(429);
+        expect((await pedir('203.0.113.8')).status).toBe(302);
+    });
+
+    it('el error 500 no muestra el detalle interno', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('detalle-interno'));
+        const state = await stateDelLogin('falla-12345678901234');
+        const r = await relay(`/callback?code=CODE&state=${state}`);
+        expect(r.status).toBe(500);
+        expect(await r.text()).not.toContain('detalle-interno');
     });
 });
