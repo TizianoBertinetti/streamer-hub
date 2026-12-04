@@ -18,11 +18,14 @@ pub struct Bus {
 
 type Outgoing = (&'static str, serde_json::Value);
 
+/// Eventos que pueden esperar a salir hacia los overlays.
+const OVERLAY_QUEUE: usize = 4096;
+
 struct Inner {
     sockets: Mutex<Vec<SocketIo>>,
     /// Lo que sale hacia los overlays pasa por una sola tarea, así llega en orden.
-    out: mpsc::UnboundedSender<Outgoing>,
-    out_rx: Mutex<Option<mpsc::UnboundedReceiver<Outgoing>>>,
+    out: mpsc::Sender<Outgoing>,
+    out_rx: Mutex<Option<mpsc::Receiver<Outgoing>>>,
     app: broadcast::Sender<HubEvent>,
     status: Mutex<PlatformStatus>,
     history: Mutex<VecDeque<(u64, ChatMessage)>>,
@@ -46,7 +49,8 @@ impl Bus {
     pub fn new() -> Self {
         // Si la app se atrasa más de 4096 eventos, pierde los más viejos (no frena la red).
         let (app, _) = broadcast::channel(4096);
-        let (out, out_rx) = mpsc::unbounded_channel();
+        // Con tope: si los overlays se traban, se descarta en lugar de acumular memoria sin límite
+        let (out, out_rx) = mpsc::channel(OVERLAY_QUEUE);
         Bus {
             inner: Arc::new(Inner {
                 sockets: Mutex::new(Vec::new()),
@@ -90,7 +94,9 @@ impl Bus {
     pub fn emit_overlays<T: Serialize + ?Sized>(&self, event: &'static str, data: &T) {
         match serde_json::to_value(data) {
             Ok(v) => {
-                let _ = self.inner.out.send((event, v));
+                if self.inner.out.try_send((event, v)).is_err() {
+                    tracing::warn!("Overlays atrasados: se descartó {event}");
+                }
             }
             Err(e) => tracing::warn!("No se pudo preparar {event}: {e}"),
         }

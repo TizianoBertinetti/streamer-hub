@@ -21,10 +21,11 @@ use hub::tts::short_voice_name;
 use hub::tts_service::TtsCommand;
 use hub::ChatMessage;
 use serde_json::{json, Value};
+use crate::mailbox::Mailbox;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 const PERMISSIONS: Choices = &[("all", "Todos"), ("subs", "Subs, VIPs y mods"), ("mods", "Solo mods")];
@@ -42,7 +43,7 @@ enum Picked {
     Model(String, PathBuf),
 }
 
-type Mailbox = Arc<Mutex<Option<Picked>>>;
+type Pick = Mailbox<Picked>;
 type Notice = Signal<Option<(bool, String)>>;
 
 /// Los campos del personaje elegido.
@@ -85,7 +86,7 @@ pub struct AiCharPage {
     notice: Notice,
     test: Notice,
     core: Notice,
-    mailbox: Mailbox,
+    mailbox: Pick,
     gemini_key: TextController,
     openai_key: TextController,
     temperature: TextController,
@@ -100,7 +101,7 @@ pub struct AiCharPage {
     /// El modelo que se va a instalar.
     whisper_pick: Signal<usize>,
     devices: Signal<(Vec<String>, Vec<String>)>,
-    device_mail: Arc<Mutex<Option<(Vec<String>, Vec<String>)>>>,
+    device_mail: Mailbox<(Vec<String>, Vec<String>)>,
     mic_device: SelectController,
     output: SelectController,
     was_speaking: Rc<std::cell::Cell<bool>>,
@@ -156,7 +157,7 @@ impl AiCharPage {
             notice: Signal::new(None),
             test: Signal::new(None),
             core: Signal::new(None),
-            mailbox: Arc::new(Mutex::new(None)),
+            mailbox: Mailbox::default(),
             gemini_key: TextController::new(clear["gemini_key"].as_str().unwrap_or("")),
             openai_key: TextController::new(clear["openai_key"].as_str().unwrap_or("")),
             temperature: TextController::new(clear["temperature"].as_f64().unwrap_or(1.0).to_string()),
@@ -169,7 +170,7 @@ impl AiCharPage {
             whisper_dir: Signal::new(hub::whisper::default_dir()),
             whisper_pick: Signal::new(0),
             devices: Signal::new((Vec::new(), Vec::new())),
-            device_mail: Arc::new(Mutex::new(None)),
+            device_mail: Mailbox::default(),
             mic_device: SelectController::new(0),
             output: SelectController::new(0),
             was_speaking: Rc::new(std::cell::Cell::new(false)),
@@ -187,7 +188,7 @@ impl AiCharPage {
     /// Windows tarda en listar los dispositivos: se hace en otro hilo.
     fn refresh_devices(&self) {
         let mail = self.device_mail.clone();
-        std::thread::spawn(move || *mail.lock().unwrap() = Some(hub::mic::devices()));
+        std::thread::spawn(move || mail.put(hub::mic::devices()));
     }
 
     /// Manda al micrófono lo que está guardado.
@@ -316,7 +317,7 @@ impl AiCharPage {
         if speaking != self.was_speaking.replace(speaking) {
             let _ = self.net.send(NetCommand::Mic(MicOrder::Speaking(speaking)));
         }
-        let listed = self.device_mail.lock().unwrap().take();
+        let listed = self.device_mail.take();
         if let Some(listed) = listed {
             let values = self.form.peek();
             let at = |list: &[String], current: &str| list.iter().position(|name| name == current).map_or(0, |i| i + 1);
@@ -340,7 +341,7 @@ impl AiCharPage {
         };
         append(&self.log, logs);
         append(&self.talk, talk);
-        let picked = self.mailbox.lock().unwrap().take();
+        let picked = self.mailbox.take();
         if let Some(picked) = picked {
             self.apply_pick(picked);
         }
@@ -406,7 +407,7 @@ impl AiCharPage {
         let (mailbox, title) = (self.mailbox.clone(), title.to_string());
         std::thread::spawn(move || {
             if let Some(file) = rfd::FileDialog::new().set_title(title).add_filter(filter.0, &filter.1).pick_file() {
-                *mailbox.lock().unwrap() = Some(wrap(file));
+                mailbox.put(wrap(file));
             }
         });
     }
