@@ -17,7 +17,8 @@ unos 15 MB: la versión anterior, en Python + Node, ocupaba casi 1 GB instalada 
 - **Chat unificado:** Kick, Twitch, YouTube y TikTok juntos, con insignias, emotes, menciones, filtros, escribir y
   moderar desde la app, y una ventana flotante.
 - **Alertas y overlays para OBS:** follows, subs, regalos, raids, bits, Super Chats y KICKs, con sonidos e imágenes
-  propios, 11 overlays servidos por la app (chat, alertas, metas, encuestas…) y temas editables en vivo.
+  propios, 12 overlays servidos por la app (chat, alertas, metas, encuestas…) y temas editables en vivo.
+- **Lienzo:** chat, alertas, textos e imágenes en una sola fuente de OBS, ubicados arrastrándolos en la app.
 - **Texto a voz:** voces de Windows, neuronales (Piper) y en línea, con `!voz`, permisos, filtros, diccionario,
   cola y plantillas para las alertas.
 - **Clipper:** detecta los mejores momentos por picos de chat y de voz, los edita en 9:16 con subtítulos (Whisper),
@@ -49,7 +50,7 @@ lee por el chat público, y comandos, puntos y lista de moderación quedan en pa
 
 ## Estado
 
-Todas las funciones de arriba están hechas y pasan los tests (422 en Rust y 102 en el relay), pero falta probarlas en
+Todas las funciones de arriba están hechas y pasan los tests (433 en Rust y 102 en el relay), pero falta probarlas en
 uso real: con OBS, los juegos, Kick en vivo, las claves de IA, las cuentas de cada plataforma y el micrófono. El relay
 está en producción y probado con un canal real.
 

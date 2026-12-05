@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, OnceLock};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -34,6 +35,48 @@ type Rgba = (u8, u8, u8, u8);
 enum Order {
     Show { url: String, bounds: Bounds, background: Rgba },
     Hide,
+    /// Un script para la página abierta: la respuesta a un mensaje del canal interno.
+    Eval(String),
+}
+
+/// Lo que hace la app con un mensaje del canal interno: recibe la dirección de la página que lo mandó,
+/// el mensaje y con qué responderle. Corre en el hilo de WebView2: nada lento ni bloqueante.
+pub type IpcHandler = Arc<dyn Fn(&str, &str, Reply) + Send + Sync>;
+static IPC: OnceLock<IpcHandler> = OnceLock::new();
+
+/// Una sola vez, al arrancar. Sin esto, el canal interno no hace nada.
+pub fn set_ipc_handler(handler: IpcHandler) {
+    let _ = IPC.set(handler);
+}
+
+/// Para responderle a la página desde cualquier hilo.
+#[derive(Clone)]
+pub struct Reply {
+    orders: Sender<Order>,
+    thread: u32,
+}
+
+impl Reply {
+    pub fn eval(&self, script: String) {
+        if self.orders.send(Order::Eval(script)).is_ok() {
+            // SAFETY: el hilo del panel tiene su cola de mensajes desde que arrancó.
+            let _ = unsafe { PostThreadMessageW(self.thread, WM_ORDER, WPARAM(0), LPARAM(0)) };
+        }
+    }
+}
+
+/// `direct:` adelante: la página se abre tal cual, sin el marco del tamaño de OBS. Es la única forma de que use
+/// el canal interno, que WebView2 da solo a la página de arriba. La marca no llega a la página.
+const DIRECT: &str = "direct:";
+
+/// La dirección para abrir sin marco, o `None` si va dentro del marco.
+fn direct(url: &str) -> Option<&str> {
+    url.strip_prefix(DIRECT)
+}
+
+/// Pide abrir una página sin marco (ver [`DIRECT`]).
+pub fn direct_url(url: &str) -> String {
+    format!("{DIRECT}{url}")
 }
 
 /// El panel solo abre el marco propio (WebView2 lo carga como `data:`) y el servidor local de la app.
@@ -79,10 +122,19 @@ fn area(bounds: Bounds) -> wry::Rect {
     wry::Rect { position: PhysicalPosition::new(bounds[0], bounds[1]).into(), size: PhysicalSize::new(bounds[2], bounds[3]).into() }
 }
 
-fn build(context: &mut WebContext, url: &str, bounds: Bounds, background: Rgba) -> Result<WebView, String> {
+fn build(context: &mut WebContext, url: &str, bounds: Bounds, background: Rgba, reply: Reply) -> Result<WebView, String> {
     let handle = win::main_window().and_then(|window| NonZeroIsize::new(window.0 as isize)).ok_or("la ventana todavía no está lista")?;
-    WebViewBuilder::new_with_web_context(context)
-        .with_html(framed(url, background))
+    let builder = WebViewBuilder::new_with_web_context(context);
+    let builder = match direct(url) {
+        Some(page) => builder.with_url(page),
+        None => builder.with_html(framed(url, background)),
+    };
+    builder
+        .with_ipc_handler(move |request| {
+            if let Some(handler) = IPC.get() {
+                handler(&request.uri().to_string(), request.body(), reply.clone());
+            }
+        })
         .with_bounds(area(bounds))
         .with_background_color(background)
         .with_autoplay(true)
@@ -95,6 +147,7 @@ fn build(context: &mut WebContext, url: &str, bounds: Bounds, background: Rgba) 
 
 struct Browser {
     context: WebContext,
+    reply: Reply,
     view: Option<WebView>,
     current: String,
     background: Rgba,
@@ -115,7 +168,9 @@ impl Browser {
                 if let Some(view) = &self.view {
                     let _ = view.set_background_color(background);
                     let _ = view.set_bounds(area(bounds));
-                    if self.current != url {
+                    if let (true, Some(page)) = (self.current != url, direct(&url)) {
+                        let _ = view.load_url(page);
+                    } else if self.current != url {
                         let _ = view.load_html(&framed(&url, background));
                     } else if self.background != background {
                         // Cambió el tema: se repinta el borde sin recargar el overlay
@@ -124,7 +179,7 @@ impl Browser {
                     }
                     let _ = view.set_visible(true);
                 } else {
-                    match build(&mut self.context, &url, bounds, background) {
+                    match build(&mut self.context, &url, bounds, background, self.reply.clone()) {
                         Ok(view) => self.view = Some(view),
                         Err(e) => {
                             FAILED.store(true, Ordering::Relaxed);
@@ -135,11 +190,16 @@ impl Browser {
                 self.current = url;
                 self.background = background;
             }
+            Order::Eval(script) => {
+                if let Some(view) = &self.view {
+                    let _ = view.evaluate_script(&script);
+                }
+            }
         }
     }
 }
 
-fn run(orders: Receiver<Order>, ready: Sender<u32>, folder: PathBuf) {
+fn run(orders: Receiver<Order>, outbox: Sender<Order>, ready: Sender<u32>, folder: PathBuf) {
     let mut message = MSG::default();
     // SAFETY: crea la cola de mensajes de este hilo antes de avisar quién es.
     let id = unsafe {
@@ -147,7 +207,8 @@ fn run(orders: Receiver<Order>, ready: Sender<u32>, folder: PathBuf) {
         GetCurrentThreadId()
     };
     let _ = ready.send(id);
-    let mut browser = Browser { context: WebContext::new(Some(folder)), view: None, current: String::new(), background: (0, 0, 0, 0) };
+    let reply = Reply { orders: outbox, thread: id };
+    let mut browser = Browser { context: WebContext::new(Some(folder)), reply, view: None, current: String::new(), background: (0, 0, 0, 0) };
     // SAFETY: es el bucle de mensajes común de un hilo de Windows.
     unsafe {
         while GetMessageW(&raw mut message, None, 0, 0).as_bool() {
@@ -187,7 +248,8 @@ impl WebPane {
             let (orders, inbox) = channel();
             let (ready, thread) = channel();
             let folder = hub::store::data_dir().join("webview");
-            std::thread::spawn(move || run(inbox, ready, folder));
+            let outbox = orders.clone();
+            std::thread::spawn(move || run(inbox, outbox, ready, folder));
             let Ok(thread) = thread.recv() else { return };
             *worker = Some(Worker { orders, thread });
         }
@@ -284,6 +346,13 @@ mod tests {
         assert_eq!(frame_size("http://127.0.0.1:3000/?preview=1#frame=9x9"), (1920, 1080));
         assert_eq!(frame_size("http://127.0.0.1:3000/"), (1920, 1080));
         assert!(framed("http://127.0.0.1:3000/#frame=600x900", (0, 0, 0, 255)).contains("width:600px;height:900px"));
+    }
+
+    #[test]
+    fn solo_las_paginas_directas_van_sin_marco() {
+        assert_eq!(direct(&direct_url("http://127.0.0.1:3011/?edit=1")), Some("http://127.0.0.1:3011/?edit=1"));
+        assert_eq!(direct("http://127.0.0.1:3011/?edit=1"), None);
+        assert!(!allowed(&direct_url("https://kick.com/")));
     }
 
     #[test]

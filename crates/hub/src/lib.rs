@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod bus;
+pub mod canvas;
 pub mod casino;
 pub mod chaos;
 pub mod chat_look;

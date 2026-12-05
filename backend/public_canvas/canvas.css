@@ -1,0 +1,35 @@
+/* El lienzo (docs/specs/002-lienzo.md): una escena de 1920×1080 que se achica o agranda entera hasta entrar en la
+   fuente de OBS. Cada elemento es una caja con posición y tamaño fijos. Solo se animan transform y opacity. */
+
+html, body { height: 100%; }
+body { background: transparent; overflow: hidden; }
+
+#viewport { position: absolute; inset: 0; overflow: hidden; }
+
+#stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: 0 0;
+}
+
+.item { position: absolute; }
+.item.is-hidden { display: none; }
+
+/* Texto: los mismos contornos que el chat */
+.item-text {
+    display: flex;
+    align-items: center;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+    overflow: hidden;
+}
+.item-text > span { width: 100%; }
+.item-text[data-outline="thick"] { text-shadow: 0 0 2px #000, 1px 1px 1px #000, -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000; }
+.item-text[data-outline="thin"] { text-shadow: 0 0 2px #000, 0 0 1px #000; }
+.item-text[data-outline="shadow"] { text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85); }
+
+.item-image img { width: 100%; height: 100%; display: block; }
