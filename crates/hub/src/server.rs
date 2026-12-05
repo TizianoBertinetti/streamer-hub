@@ -57,7 +57,7 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
         // Los personajes guardan imágenes y voces en los datos de la app, no en la carpeta del programa
         let store = config.store.dir();
         let backend = &config.backend_dir;
-        let alerts_custom = store.join("backend").join("public_alerts").join("custom");
+        let alerts_custom = crate::alerts::custom_dir(store);
         let data: Vec<(&str, PathBuf)> = match tool.tool.public_dir.as_str() {
             "public_aichar" => ["chars", "speech", "vendor"].map(|folder| (folder, crate::aichar::public_dir(store).join(folder))).into(),
             // Los sonidos, imágenes e insignias propios también viven en los datos de la app
