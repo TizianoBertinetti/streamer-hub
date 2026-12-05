@@ -182,7 +182,7 @@ pub fn css_for(settings: &Value, tool: &str) -> String {
     let mut out = String::new();
     if preset.key != DEFAULT_PRESET || !accent.is_empty() || font != "default" || lacquer != DEFAULT_LACQUER {
         out.push_str(&variables(preset, accent, font, lacquer));
-        if tool == "alerts" {
+        if tool == "alerts" || tool == "canvas" {
             out.push_str(ALERT_REDS);
         }
     }

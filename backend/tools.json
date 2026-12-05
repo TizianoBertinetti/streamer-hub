@@ -64,5 +64,11 @@
     "defaultPort": 3010,
     "publicDir": "public_aichar",
     "obsPath": "/"
+  },
+  "canvas": {
+    "name": "Lienzo",
+    "defaultPort": 3011,
+    "publicDir": "public_canvas",
+    "obsPath": "/"
   }
 }
