@@ -62,7 +62,7 @@ centro.
 | `backend/public_canvas/` (nuevo) | La página del lienzo para OBS y, con `?edit=1`, el editor |
 | `backend/public_shared/` | El chat y las alertas pasan acá como piezas que se montan en un contenedor. Las páginas de chat y alertas de siempre las usan igual que el lienzo |
 | `crates/app/src/canvas_page.rs` (nuevo) | La pantalla Lienzo |
-| Datos de la app → `canvas/` | Las imágenes elegidas se copian acá, con un nombre propio |
+| Datos de la app → `canvas/` | Las imágenes elegidas se copian acá, con un nombre propio. Al arrancar la app se borran las que la escena ya no usa (no al guardar: deshacer puede volver a traerlas) |
 
 ### Formato de la escena
 

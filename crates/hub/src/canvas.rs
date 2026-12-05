@@ -139,6 +139,22 @@ pub fn import_image(store: &Path, source: &Path) -> Result<String, String> {
     Ok(name)
 }
 
+/// Borra las imágenes que la escena ya no usa. Corre al arrancar, no al guardar: mientras el editor está abierto,
+/// deshacer puede volver a traer una imagen borrada. Solo toca archivos con nombre propio del lienzo.
+pub fn prune_images(store: &Path, scene: &Value) -> usize {
+    let used: Vec<&str> = scene["items"].as_array().into_iter().flatten().filter_map(|item| item["props"]["file"].as_str()).collect();
+    let Ok(entries) = std::fs::read_dir(image_dir(store)) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+        if is_file && is_image_name(&name) && !used.contains(&name.as_str()) && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +235,23 @@ mod tests {
         assert!(image_dir(&dir).join(&name).exists());
         std::fs::write(dir.join("x.exe"), b"x").unwrap();
         assert!(import_image(&dir, &dir.join("x.exe")).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn al_arrancar_se_borran_las_imagenes_que_no_se_usan() {
+        let dir = std::env::temp_dir().join(format!("hub-canvas-prune-{}", std::process::id()));
+        let images = image_dir(&dir);
+        std::fs::create_dir_all(&images).unwrap();
+        for name in ["img-1.png", "img-2.png", "otro.txt"] {
+            std::fs::write(images.join(name), b"x").unwrap();
+        }
+        let scene = normalize(&json!({ "items": [{ "id": "i", "kind": "image", "props": { "file": "img-1.png" } }] }));
+        assert_eq!(prune_images(&dir, &scene), 1);
+        assert!(images.join("img-1.png").exists());
+        assert!(!images.join("img-2.png").exists());
+        assert!(images.join("otro.txt").exists(), "lo que no es del lienzo no se toca");
+        assert_eq!(prune_images(&dir.join("no-existe"), &scene), 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

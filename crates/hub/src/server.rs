@@ -45,7 +45,12 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
     bus.start_forwarder();
     bus.set_overlay_theme(config.section(crate::overlay_theme::SECTION, &crate::overlay_theme::default_settings()));
     bus.set_overlay_state(crate::chat_look::EVENT, config.chat_look());
-    bus.set_overlay_state(crate::canvas::EVENT, config.canvas());
+    let scene = config.canvas();
+    let pruned = crate::canvas::prune_images(config.store.dir(), &scene);
+    if pruned > 0 {
+        tracing::info!("Lienzo: imágenes sin usar borradas: {pruned}");
+    }
+    bus.set_overlay_state(crate::canvas::EVENT, scene);
     for tool in &config.tools {
         let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone(), tool: tool.id.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);
