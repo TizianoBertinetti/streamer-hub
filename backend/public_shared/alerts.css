@@ -1,25 +1,24 @@
-/* Overlay de alertas: un "papel" por evento, sellado con un hanko distinto según el tipo.
-   Colores y fuentes compartidos en /shared/overlay.css. */
+/* Overlay de alertas como pieza (/shared/alerts.js): un "papel" por evento, sellado con un hanko distinto según
+   el tipo. Todo va encerrado en .hub-alerts. Colores y fuentes compartidos en /shared/overlay.css. */
 
-body {
-  background: transparent;
-  width: 100vw;
-  height: 100vh;
+.hub-alerts {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   font-family: var(--f-ui);
   display: flex;
   justify-content: center;
   user-select: none;
+  pointer-events: none;
 }
-body.pos-top { align-items: flex-start; }
-body.pos-center { align-items: center; }
-body.pos-bottom { align-items: flex-end; }
+.hub-alerts.pos-top { align-items: flex-start; }
+.hub-alerts.pos-center { align-items: center; }
+.hub-alerts.pos-bottom { align-items: flex-end; }
 
-#alerts-container {
+.hub-alerts-stack {
   display: flex;
   justify-content: center;
   padding: 48px 24px;
-  pointer-events: none;
 }
 
 /* ---------- Tarjeta ---------- */

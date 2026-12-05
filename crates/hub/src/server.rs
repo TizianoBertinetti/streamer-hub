@@ -45,16 +45,27 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
     bus.start_forwarder();
     bus.set_overlay_theme(config.section(crate::overlay_theme::SECTION, &crate::overlay_theme::default_settings()));
     bus.set_overlay_state(crate::chat_look::EVENT, config.chat_look());
+    bus.set_overlay_state(crate::canvas::EVENT, config.canvas());
     for tool in &config.tools {
         let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone(), tool: tool.id.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);
         // Los personajes guardan imágenes y voces en los datos de la app, no en la carpeta del programa
         let store = config.store.dir();
+        let backend = &config.backend_dir;
+        let alerts_custom = store.join("backend").join("public_alerts").join("custom");
         let data: Vec<(&str, PathBuf)> = match tool.tool.public_dir.as_str() {
             "public_aichar" => ["chars", "speech", "vendor"].map(|folder| (folder, crate::aichar::public_dir(store).join(folder))).into(),
             // Los sonidos, imágenes e insignias propios también viven en los datos de la app
-            "public_alerts" => vec![("custom", store.join("backend").join("public_alerts").join("custom"))],
+            "public_alerts" => vec![("custom", alerts_custom)],
             "public" => vec![("custom", crate::chat_style::badge_dir(store))],
+            // El lienzo dibuja el chat y las alertas: sirve sus archivos bajo /chat y /alerts
+            "public_canvas" => vec![
+                ("images", crate::canvas::image_dir(store)),
+                ("chat/custom", crate::chat_style::badge_dir(store)),
+                ("chat/icons", backend.join("public").join("icons")),
+                ("alerts/custom", alerts_custom),
+                ("alerts/sounds", backend.join("public_alerts").join("sounds")),
+            ],
             _ => Vec::new(),
         };
         let router = tool_router(state, public, config.backend_dir.join("public_shared"), data);

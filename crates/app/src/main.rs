@@ -16,6 +16,7 @@
 
 mod aichar_page;
 mod alerts_page;
+mod canvas_page;
 mod chat_look_page;
 mod chat_text;
 mod chatmod_page;
@@ -109,6 +110,10 @@ fn main() {
     let saved = config.as_ref().map(|c| c.store.settings()).unwrap_or_default();
     let minimized = std::env::args().any(|a| a == win::MINIMIZED_ARG) || saved["start_minimized"].as_bool().unwrap_or(false);
     win::start(saved["tray"].as_bool().unwrap_or(false), minimized);
+    // El editor del lienzo guarda por el canal interno del panel web
+    if let Some((c, tool)) = config.as_ref().ok().and_then(|c| Some((c, c.tools.iter().find(|t| t.id == "canvas")?))) {
+        canvas_page::install(c.clone(), net_tx.clone(), format!("http://127.0.0.1:{}/", tool.port));
+    }
     let voices_add = voices_page::VoicesAdd::new(net_tx.clone());
     let images = images::Images::new(net_tx.clone());
     let chatmod = config.as_ref().ok().map(|c| chatmod_page::ChatModPage::new(c.clone(), net_tx.clone()));
