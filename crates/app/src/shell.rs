@@ -173,6 +173,7 @@ fn tool_body(ui: &Ui, tool: &tools::Tool) -> BoxedWidget {
         "multichat" => pages::chat(ui),
         "tts" => tts_page::page(ui),
         "alerts" => alerts_page::page(ui),
+        "canvas" => canvas_page::page(ui),
         "subathon" => subathon_page::page(ui),
         "community" => community_page::page(ui),
         "videoshare" => videoshare_page::page(ui),

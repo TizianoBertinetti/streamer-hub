@@ -243,6 +243,18 @@ impl Config {
         crate::chat_look::normalize(&self.section(crate::chat_look::SECTION, &serde_json::json!({})), &defaults)
     }
 
+    /// La escena del lienzo, ya validada.
+    pub fn canvas(&self) -> Value {
+        crate::canvas::normalize(&self.store.settings()[crate::canvas::SECTION])
+    }
+
+    /// Guarda la escena que manda el editor y devuelve la que quedó.
+    pub fn save_canvas(&self, scene: &Value) -> Result<Value, String> {
+        let clean = crate::canvas::normalize(scene);
+        self.store.set_value(crate::canvas::SECTION, clean.clone())?;
+        Ok(clean)
+    }
+
     /// Insignias del chat (`chatStyle` de config.json).
     pub fn chat_style(&self) -> crate::chat_style::ChatStyle {
         crate::chat_style::ChatStyle::from_value(&self.raw()["chatStyle"])

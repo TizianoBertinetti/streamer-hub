@@ -1,30 +1,11 @@
-/* MultiChat para OBS. Los tamaños salen de --k y el resto de la apariencia, de los data-* del body (script.js).
-   Colores y fuentes compartidos en /shared/overlay.css. Solo se animan transform y opacity. */
+/* La página del MultiChat. El chat en sí está en /shared/chat.css. Colores y fuentes en /shared/overlay.css. */
 
 html, body { height: 100%; }
 
 body {
     background: transparent; /* Para OBS */
-    font-family: var(--chat-font, var(--f-ui));
-    color: var(--kinari);
     overflow: hidden;
 }
-
-/* Valores iniciales: la app los cambia en el elemento raíz */
-:root { --k: 1; --gap: 6px; --box: 0.6; --fade: 500ms; }
-
-/* En OBS no hay scroll: los mensajes viejos quedan fuera del recuadro y se borran al pasar el tope */
-#chat-container {
-    position: fixed;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: var(--gap);
-    padding: 16px;
-    overflow: hidden;
-}
-body[data-direction="top"] #chat-container { justify-content: flex-start; }
 
 /* En un navegador se puede scrollear (ventana flotante, Chrome) */
 body.browser-mode { background: var(--lacquer-solid); overflow-y: auto; }
@@ -35,126 +16,3 @@ body.browser-mode::-webkit-scrollbar-thumb { background: var(--lacquer-line); }
 /* Vista previa de la app: fondo a elección */
 body[data-bg="dark"] { background: #33302B; }
 body[data-bg="light"] { background: #D9D4CA; }
-
-/* ---------- Mensaje ---------- */
-.msg {
-    position: relative;
-    flex-shrink: 0;
-    padding: 2px 12px 3px 0;
-    font-size: calc(18px * var(--k));
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-}
-.msg-line, .msg-head { position: relative; }
-.msg-head { display: flex; align-items: center; gap: calc(6px * var(--k)); }
-.msg-head .msg-user { margin-right: 0; }
-
-.msg-user { font-weight: 700; margin-right: 8px; letter-spacing: 0.2px; }
-.msg-text { font-weight: 500; color: var(--kinari); }
-.msg-text + .msg-user, .msg-text + .badges, .msg-text + .platform-icon { margin-left: 8px; }
-
-.platform-icon {
-    width: calc(18px * var(--k));
-    height: calc(18px * var(--k));
-    vertical-align: middle;
-    margin-right: calc(6px * var(--k));
-    display: none;
-}
-body.many-platforms .platform-icon { display: inline-block; }
-
-.emote { height: calc(28px * var(--k)); vertical-align: middle; margin: 0 2px; }
-
-.badges { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; margin-right: 6px; }
-.badge-icon, .badge-img { width: calc(18px * var(--k)); height: calc(18px * var(--k)); display: block; box-sizing: border-box; }
-.badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 5px 2px;
-    font-size: calc(10px * var(--k));
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    color: var(--on-shu);
-    text-shadow: none;
-}
-.b-sub      { background: #2E6B45; }
-.b-mod      { background: #2D4C74; }
-.b-vip      { background: var(--shu); }
-.b-streamer { background: var(--kinari); color: var(--ink); }
-.b-owner    { background: #A8741A; }
-
-/* A quién contesta: una línea, cortada si no entra */
-.msg-reply {
-    position: relative;
-    font-size: calc(13px * var(--k));
-    color: var(--kinari-2);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.reward-title {
-    padding: 0 5px;
-    margin-right: 2px;
-    background: var(--shu);
-    color: var(--on-shu);
-    font-weight: 700;
-    text-shadow: none;
-}
-
-/* Contorno: el grueso es el de siempre */
-body[data-outline="thick"] .msg {
-    text-shadow: 0 0 2px #000, 1px 1px 1px #000, -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000;
-}
-body[data-outline="thin"] .msg { text-shadow: 0 0 2px #000, 0 0 1px #000; }
-body[data-outline="shadow"] .msg { text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85); }
-
-/* Fondo por mensaje: un recuadro de laca debajo, con su opacidad */
-body[data-background="box"] .msg { padding: 5px 12px 6px 10px; }
-body[data-background="box"] .msg::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: var(--lacquer-solid);
-    opacity: var(--box);
-}
-
-/* Mención a la palabra clave (solo en un navegador) */
-.msg.mention { background: rgba(200, 64, 43, 0.22); border-left: 5px solid var(--shu); padding-left: 8px; }
-
-/* Alertas dentro del chat: tarjeta de papel con sello */
-.chat-alert {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 2px 0;
-    padding: 10px 14px 10px 10px;
-    background: var(--paper);
-    color: var(--ink);
-    border: 2px solid var(--ink);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
-    font-size: calc(16px * var(--k));
-}
-.chat-alert .seal { width: calc(44px * var(--k)); height: calc(44px * var(--k)); font-size: calc(26px * var(--k)); transform: rotate(-3deg); }
-.chat-alert .seal::after { inset: 4px; border-width: 1px; }
-.chat-alert img { width: calc(44px * var(--k)); height: calc(44px * var(--k)); object-fit: contain; }
-.chat-alert .alert-title { font-family: var(--f-display); font-size: calc(19px * var(--k)); line-height: 1.2; }
-.chat-alert .alert-user { font-size: calc(14px * var(--k)); font-weight: 600; color: var(--ink-2); margin-top: 2px; }
-
-/* ---------- Movimiento ---------- */
-body[data-enter="slide"] .enter { animation: chat-slide 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-body[data-enter="slide"][data-direction="top"] .enter { animation-name: chat-slide-down; }
-body[data-enter="fade"] .enter { animation: chat-fade 0.3s ease-out both; }
-
-/* Al vencer: se desvanece en el tiempo elegido */
-.leaving { opacity: 0; transition: opacity var(--fade) ease-out; }
-
-@keyframes chat-slide      { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@keyframes chat-slide-down { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
-@keyframes chat-fade       { from { opacity: 0; } to { opacity: 1; } }
-
-/* Con menos movimiento pedido, los mensajes igual aparecen: solo cambia la opacidad */
-@media (prefers-reduced-motion: reduce) {
-    @keyframes chat-slide      { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes chat-slide-down { from { opacity: 0; } to { opacity: 1; } }
-}

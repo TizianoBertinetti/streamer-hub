@@ -1,0 +1,104 @@
+/* Editor del lienzo: barra arriba, escena al medio y panel a la derecha. Colores y fuentes de /shared/overlay.css. */
+
+body.editing {
+    background: var(--lacquer-solid);
+    color: var(--kinari);
+    font-family: var(--f-ui);
+    font-size: 13px;
+}
+
+/* La escena: el fondo cuadriculado indica lo transparente */
+body.editing #viewport { top: 44px; right: 300px; background: #1C1A17; }
+body.editing #stage {
+    background-color: #2A2824;
+    background-image: linear-gradient(45deg, #24221E 25%, transparent 25%, transparent 75%, #24221E 75%),
+        linear-gradient(45deg, #24221E 25%, transparent 25%, transparent 75%, #24221E 75%);
+    background-size: 40px 40px;
+    background-position: 0 0, 20px 20px;
+    outline: 2px solid var(--lacquer-line);
+}
+
+body.editing .item { outline: 2px dashed rgba(236, 230, 218, 0.28); outline-offset: -2px; cursor: move; }
+body.editing .item.selected { outline-color: transparent; }
+body.editing .item-chat::after,
+body.editing .item-alerts::after,
+body.editing .item-image:not(:has(img[src]))::after {
+    content: attr(data-label);
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    padding: 3px 8px;
+    background: rgba(0, 0, 0, 0.55);
+    color: var(--kinari);
+    font: 600 22px var(--f-ui);
+    pointer-events: none;
+}
+
+/* ---------- Barra ---------- */
+#bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--lacquer-line);
+}
+#bar .spacer { flex: 1; }
+#bar .warning { color: var(--shu); font-weight: 600; margin-left: 8px; }
+
+button {
+    font: inherit;
+    color: var(--kinari);
+    background: transparent;
+    border: 1px solid var(--lacquer-line);
+    padding: 5px 10px;
+    cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--kinari-2); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.primary { background: var(--shu); border-color: var(--shu); color: var(--on-shu); font-weight: 600; }
+button.danger:hover { border-color: var(--shu); color: var(--shu); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--shu); outline-offset: 1px; }
+
+/* ---------- Panel ---------- */
+#panel {
+    position: absolute;
+    top: 44px;
+    right: 0;
+    bottom: 0;
+    width: 300px;
+    overflow-y: auto;
+    border-left: 1px solid var(--lacquer-line);
+}
+#panel section { padding: 14px 14px 16px; border-bottom: 1px solid var(--lacquer-line); }
+#panel h2 { font: 400 18px var(--f-display); margin-bottom: 10px; }
+#panel .hint { color: var(--kinari-2); line-height: 1.4; margin: 6px 0 10px; }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.field .label { color: var(--kinari-2); font-size: 12px; }
+.field input, .field select, .field textarea {
+    font: inherit;
+    color: var(--kinari);
+    background: #1C1A17;
+    border: 1px solid var(--lacquer-line);
+    padding: 5px 7px;
+    min-width: 0;
+}
+.field textarea { resize: vertical; }
+.field input[type="color"] { height: 30px; padding: 2px; }
+.field input[type="range"] { accent-color: var(--shu); }
+
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.layer { display: flex; gap: 4px; margin-bottom: 4px; }
+.layer .name { flex: 1; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.layer.on .name { border-color: var(--shu); }
+.layer.off .name { color: var(--kinari-3); }
+
+/* Los tiradores de Moveable en el color del acento */
+.moveable-control-box { --moveable-color: var(--shu); }

@@ -5,7 +5,7 @@ App de escritorio para streamers (Windows) con overlays para OBS y un relay ofic
 | Capa | Carpeta | Stack |
 |---|---|---|
 | App y núcleo | `crates/app`, `crates/hub` | Rust, Tokio, CreamUI, axum + Socket.IO |
-| Overlays de OBS (11) | `backend/public_*`, `backend/public` | HTML/CSS/JS sin build, van dentro del `.exe` |
+| Overlays de OBS (12) | `backend/public_*`, `backend/public` | HTML/CSS/JS sin build, van dentro del `.exe` |
 | Relay y panel | `relay/` | TypeScript, Workers, Durable Objects, Next.js |
 
 Identidad visual y movimiento de las tres: [DESIGN.md](DESIGN.md).
@@ -42,6 +42,11 @@ El resto de los comandos y reglas están en [relay/CLAUDE.md](relay/CLAUDE.md): 
 - Sin dependencias remotas nuevas ni paso de build.
 - El servidor escucha solo en 127.0.0.1 y valida Host y Origin (`origin.rs`). No relajarlo.
 - Los nombres de eventos de Socket.IO son contrato con `crates/hub`.
+- El chat y las alertas viven en `public_shared/` (`chat.js`, `alerts.js`) como piezas que se montan en un
+  contenedor: las usan sus páginas sueltas y el lienzo (`public_canvas`). Su CSS va encerrado en `.hub-chat` y
+  `.hub-alerts`.
+- El editor del lienzo guarda por el canal interno de WebView2 (`webview::set_ipc_handler`), no por HTTP: el
+  servidor local no acepta escrituras.
 
 ## Reglas: relay/
 
