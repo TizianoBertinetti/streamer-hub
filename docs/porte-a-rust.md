@@ -18,7 +18,7 @@ como referencia privada; este repositorio es la versión en Rust.
 | TikTok por Euler Stream: chat, insignias, regalos (con combos), follows, suscripciones | hecho (protobuf con `prost`) |
 | Texto a voz con las voces de Windows (SAPI): comandos, `!voz`, permisos, cooldown, filtros, cola, canjes y alertas | hecho (`tts.py` portado con sus tests) |
 | Interfaz con el diseño de la versión anterior, en tema claro y oscuro | hecho |
-| Ajustes: tema, tamaño del texto, inicio con Windows, bandeja, copia de seguridad (mismo formato que antes) y foto del perfil de Kick | hecho |
+| Ajustes: tema, tamaño del texto, inicio con Windows, bandeja, copia de seguridad con los archivos de cada herramienta (lee también las copias de antes; ver [003](specs/003-copia-con-archivos.md)) y foto del perfil de Kick | hecho |
 | Streamlabs y StreamElements | hecho |
 | Resumen, Extensible, Ahora suena, Votaciones y metas, Puntos, Casino, Sorteos, Emotes, VideoShare, Canciones y Kick Plays | hecho |
 | Chaos Mod (GTA San Andreas y RDR2), Control Deck, Personajes IA y Clipper | hecho |

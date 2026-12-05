@@ -4,8 +4,14 @@
 
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 
 pub const ALERT_TYPES: [&str; 8] = ["follow", "sub", "resub", "gift", "bits", "donation", "raid", "other"];
+
+/// La carpeta de los sonidos e imágenes propios de las alertas, dentro de los datos de la app.
+pub fn custom_dir(store: &Path) -> PathBuf {
+    store.join("backend").join("public_alerts").join("custom")
+}
 
 /// Un evento antes de normalizar: lo arma cada plataforma.
 #[derive(Debug, Clone, Default)]

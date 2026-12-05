@@ -169,7 +169,7 @@ impl AlertsForm {
     pub fn sync(&self) {
         let picked = self.media_pick.take();
         let Some((media, path)) = picked else { return };
-        let folder = self.config.store.dir().join("backend").join("public_alerts").join("custom");
+        let folder = hub::alerts::custom_dir(self.config.store.dir());
         let (prefix, allowed) = match media {
             Media::GeneralSound => ("sonido".to_string(), &SOUND_EXT[..]),
             Media::Sound(kind) => (format!("sonido_{kind}"), &SOUND_EXT[..]),

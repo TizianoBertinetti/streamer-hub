@@ -549,7 +549,11 @@ fn export_backup(config: &Config) -> Option<(bool, String)> {
         .add_filter("Copia de Streamer Hub", &["zip"])
         .save_file()?;
     Some(match backup::export_backup(&config.store, &path) {
-        Ok(count) => (true, format!("○ Copia guardada ({count} archivos): {}", path.file_name().unwrap_or_default().to_string_lossy())),
+        Ok(report) => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let left = report.skipped_text().map(|list| format!(". Quedaron afuera: {list}")).unwrap_or_default();
+            (true, format!("○ Copia guardada ({} archivos): {name}{left}", report.files))
+        }
         Err(e) => (false, format!("× {e}")),
     })
 }
@@ -566,8 +570,11 @@ fn import_backup(config: &Config) -> Option<(bool, String)> {
         .set_description(format!(
             "Se van a reemplazar tus ajustes por los de la copia del {}.
 
+Trae: {}. Los archivos con el mismo nombre se reemplazan; los demás quedan como están.
+
 Lo que tenés ahora queda guardado en la carpeta _archive. La app se va a cerrar para aplicarlos: después abrila de nuevo.",
-            info.created
+            info.created,
+            info.summary()
         ))
         .set_buttons(rfd::MessageButtons::YesNo)
         .show();
@@ -585,7 +592,7 @@ Lo que tenés ahora queda guardado en la carpeta _archive. La app se va a cerrar
 fn backup_panel(form: &SettingsForm) -> BoxedWidget {
     let (export, import) = (form.clone(), form.clone());
     let mut body = vec![
-        paragraph("Guarda en un .zip tus ajustes y los usuarios de cada plataforma. Sirve para no perderlos o para pasarlos a otra PC.", pal().ink_2, 13.0),
+        paragraph("Guarda en un .zip tus ajustes, los usuarios de cada plataforma y los archivos que cargaste (sonidos, imágenes, personajes, insignias). Las claves no se guardan. Sirve para no perderlos o para pasarlos a otra PC.", pal().ink_2, 13.0),
         line(8.0, vec![button("Exportar…", Kind::Primary, move || run_backup(&export, export_backup)), button("Importar…", Kind::Normal, move || run_backup(&import, import_backup))]),
     ];
     body.extend(status_line(&form.backup_status));
