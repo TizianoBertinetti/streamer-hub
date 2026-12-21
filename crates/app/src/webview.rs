@@ -158,6 +158,8 @@ impl Browser {
         match order {
             Order::Hide => {
                 if let Some(view) = &self.view {
+                    // Si el foco quedaba en la página, el teclado seguiría yendo a la vista escondida
+                    let _ = view.focus_parent();
                     let _ = view.set_visible(false);
                     // Sin esto, el overlay escondido seguiría sonando
                     let _ = view.load_url(BLANK);
