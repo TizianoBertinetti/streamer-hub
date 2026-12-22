@@ -21,21 +21,6 @@ Kick ──webhooks firmados──▶ Worker ──▶ Durable Object (uno por c
 > el historial y los resúmenes con IA (fase 4) están publicados y con tests, pero **todavía sin probar con un directo real**.
 > Relay: `https://relay-oficial.tizianob.workers.dev` · Panel: `https://relay-oficial-panel.tizianob.workers.dev`
 
-## Cómo se construye
-
-Con **especificación primero** y agentes de IA. Cada parte empieza como un documento en [`specs/`](specs/) con su
-fecha; después se implementa con tests en el runtime real de Workers. Las reglas para los agentes están en
-[`CLAUDE.md`](CLAUDE.md). **[Cómo se construyó](docs/como-se-construyo.md)** cuenta qué decidí yo, qué hizo el agente,
-qué se encontró en el código viejo y qué hubo que corregir.
-
-| Especificación | Tema |
-|---|---|
-| [001-vision](specs/001-vision.md) | Problema, solución, alcance y riesgos |
-| [002-contrato-app](specs/002-contrato-app.md) | Rutas y mensajes que la app de escritorio ya usa: no se pueden romper |
-| [003-relay-typescript](specs/003-relay-typescript.md) | Port del relay a TypeScript y cinco arreglos de seguridad y robustez |
-| [004-panel](specs/004-panel.md) | Panel web: login con Kick, estado del canal y eventos en vivo |
-| [005-historial-ia](specs/005-historial-ia.md) | Historial de streams y resúmenes con Claude Haiku, con la clave de cada streamer cifrada |
-
 ## Estructura
 
 | Carpeta | Qué hay |
@@ -43,7 +28,6 @@ qué se encontró en el código viejo y qué hubo que corregir.
 | `apps/relay` | El Worker y el Durable Object por canal |
 | `apps/panel` | El panel en Next.js, publicado en Cloudflare con OpenNext |
 | `packages/shared` | Tipos del contrato, compartidos por el relay, el panel y los tests |
-| `specs` | Especificaciones |
 
 ## Desarrollo
 

@@ -1,4 +1,4 @@
-// El lienzo (docs/specs/002-lienzo.md): dibuja la escena que manda la app (evento «canvas»).
+// El lienzo: dibuja la escena que manda la app (evento «canvas»).
 // Con ?edit=1 además carga el editor, que muestra chat y alertas de ejemplo y guarda por el canal interno de la app.
 // Todo texto de la escena entra con textContent.
 (() => {

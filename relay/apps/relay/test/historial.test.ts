@@ -1,4 +1,4 @@
-// Historial de streams y resúmenes con IA (specs/005), contra un Kick y un Claude falsos
+// Historial de streams y resúmenes con IA, contra un Kick y un Claude falsos
 import type { EstadoPanel, StreamPanel } from '@relay-oficial/shared';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';

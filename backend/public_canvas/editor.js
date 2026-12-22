@@ -1,4 +1,4 @@
-// Editor del lienzo (docs/specs/002-lienzo.md). Lo carga canvas.js con ?edit=1.
+// Editor del lienzo. Lo carga canvas.js con ?edit=1.
 // Guarda por el canal interno de la app (window.ipc, de WebView2): en un navegador común no puede guardar nada.
 // La app valida todo lo que llega (crates/hub/src/canvas.rs); los límites de acá son para que el editor no mienta.
 (() => {

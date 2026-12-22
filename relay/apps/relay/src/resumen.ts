@@ -1,4 +1,4 @@
-// Resumen de un stream con la API de Claude, con la clave del propio streamer (specs/005).
+// Resumen de un stream con la API de Claude, con la clave del propio streamer.
 
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';

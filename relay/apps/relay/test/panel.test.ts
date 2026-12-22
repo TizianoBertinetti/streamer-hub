@@ -1,4 +1,4 @@
-// Rutas del relay para el panel web (specs/004)
+// Rutas del relay para el panel web
 import type { EstadoPanel, TicketWs } from '@relay-oficial/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { olvidarClaveDeKick } from '../src/kick';

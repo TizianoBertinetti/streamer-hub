@@ -1,4 +1,4 @@
-// Historial de streams en el SQLite del Durable Object de cada canal (specs/005-historial-ia.md).
+// Historial de streams en el SQLite del Durable Object de cada canal.
 // Solo SQL y cuentas: no habla con nadie de afuera, así se prueba directo.
 
 import type { EstadoResumen, ResumenIA, StreamPanel } from '@relay-oficial/shared';

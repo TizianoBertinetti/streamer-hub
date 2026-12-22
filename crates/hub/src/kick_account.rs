@@ -475,7 +475,7 @@ async fn relay_login(handle: &Handle) -> Result<String, String> {
     if base.is_empty() {
         return Err("El relay de Kick todavía no está publicado.".to_string());
     }
-    // El relay manda el navegador a este puerto con un código: sin él no entrega la sesión (spec 006)
+    // El relay manda el navegador a este puerto con un código: sin él no entrega la sesión
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let pair = random_token();

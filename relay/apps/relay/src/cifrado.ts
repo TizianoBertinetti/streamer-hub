@@ -1,4 +1,4 @@
-// Cifrado de las claves de Anthropic de cada streamer (specs/005).
+// Cifrado de las claves de Anthropic de cada streamer.
 // AES-256-GCM con una clave derivada por HKDF de CLAVE_MAESTRA y el id del canal: una clave cifrada no sirve
 // en otro canal, y la maestra nunca se usa directo.
 

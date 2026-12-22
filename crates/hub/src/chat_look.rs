@@ -1,4 +1,4 @@
-//! Cómo se ve el chat en OBS (`docs/specs/001-chat-nuevo.md`).
+//! Cómo se ve el chat en OBS.
 //!
 //! Se guarda en la sección `chat_look` de los ajustes y llega al overlay como el evento `chat_look`.
 //! Todo lo que entra se recorta a sus rangos: un archivo roto o ajeno deja los valores iniciales,

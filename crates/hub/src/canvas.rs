@@ -1,4 +1,4 @@
-//! El lienzo: chat, alertas, textos e imágenes en una sola fuente de OBS (`docs/specs/002-lienzo.md`).
+//! El lienzo: chat, alertas, textos e imágenes en una sola fuente de OBS.
 //!
 //! La escena se guarda en la sección `canvas` de los ajustes y llega a la página como el evento `canvas`.
 //! Viene del editor web, así que todo pasa por [`normalize`]: lo que no se entiende se descarta.

@@ -1,7 +1,7 @@
 'use client';
 
 // Eventos del canal en vivo: el navegador pide un ticket al panel y abre el WebSocket del relay con él.
-// La sesión nunca llega al navegador (specs/004).
+// La sesión nunca llega al navegador.
 
 import type { MensajeWs, TicketWs } from '@relay-oficial/shared';
 import { useEffect, useRef, useState } from 'react';

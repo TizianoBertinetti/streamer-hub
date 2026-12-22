@@ -1,4 +1,4 @@
-// Content-Security-Policy del panel (specs/007).
+// Content-Security-Policy del panel.
 
 /** El único servidor ajeno al panel al que se conecta el navegador: el WebSocket del relay. */
 const RELAY_WS = 'wss://relay-oficial.tizianob.workers.dev';

@@ -8,7 +8,7 @@
 
 Todo lo que un streamer usa en varios programas, en una sola app de escritorio.
 
-Chat de Kick, Twitch, YouTube y TikTok en un solo lugar, alertas y overlays para OBS, texto a voz, clips automáticos, personajes con IA que responden al chat y herramientas para la comunidad. Es un programa nativo en Rust para Windows; la versión anterior, en Python y Node, ocupaba casi 1 GB instalada ([cómo fue el pase](docs/porte-a-rust.md)).
+Chat de Kick, Twitch, YouTube y TikTok en un solo lugar, alertas y overlays para OBS, texto a voz, clips automáticos, personajes con IA que responden al chat y herramientas para la comunidad. Es un programa nativo en Rust para Windows; la versión anterior, en Python y Node, ocupaba casi 1 GB instalada.
 
 > **Es una beta (0.1.0).** Lo único usado en un directo real hasta ahora es leer el chat. El resto pasa los tests pero no se probó en vivo, y la app lo marca como «Experimental».
 
@@ -105,7 +105,7 @@ flowchart LR
 
 ## Relay oficial de Kick
 
-Kick manda sus eventos oficiales solo por webhook y pide una clave secreta que no puede viajar en un `.exe`. Por eso la cuenta de Kick pasa por un relay publicado una sola vez para todos: [`relay/`](relay/), en TypeScript sobre Cloudflare Workers y Durable Objects, con un panel web en Next.js e historial de streams resumido por IA ([cómo se construyó](relay/docs/como-se-construyo.md)).
+Kick manda sus eventos oficiales solo por webhook y pide una clave secreta que no puede viajar en un `.exe`. Por eso la cuenta de Kick pasa por un relay publicado una sola vez para todos: [`relay/`](relay/), en TypeScript sobre Cloudflare Workers y Durable Objects, con un panel web en Next.js e historial de streams resumido por IA ([README del relay](relay/README.md)).
 
 Con la cuenta conectada, el canal propio llega por el relay. Si en Chat → Panel se escribe el canal de otra persona, se lee por el chat público, y comandos, puntos y lista de moderación quedan en pausa para Kick.
 
@@ -161,7 +161,24 @@ cargo test --workspace          # tests
 
 Un tag `vX.Y.Z` corre [release.yml](.github/workflows/release.yml), que deja la release en borrador. Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md).
 
-Las variables para probar con otros canales o carpetas, y qué trae y qué no el `.exe`, están en [detalles técnicos](docs/detalles-tecnicos.md).
+Para probar con otros canales o carpetas, antes de abrir la app:
+
+| Variable | Para qué |
+|---|---|
+| `HUB_KICK`, `HUB_TWITCH`, `HUB_YOUTUBE`, `HUB_TIKTOK` | Canal a leer en cada plataforma |
+| `HUB_BACKEND` | Otra carpeta `backend/` en lugar de la que va dentro del `.exe` |
+| `HUB_PORT_OFFSET` | Corre todos los puertos (3100–3110) |
+
+Servidor sin ventana: `cargo run -p hub --example serve -- <carpeta backend> <kick> <corrimiento> <twitch> <youtube> <tiktok>` (`-` deja una plataforma sin conectar).
+
+## Detalles técnicos
+
+- **Ajustes:** `%APPDATA%\Streamer Hub\rust`. Cada guardado deja una copia `.bak`; si un archivo se daña, la app vuelve a esa copia y conserva el dañado como `.danado`.
+- **Qué trae el `.exe`:** los overlays, los efectos y el mod de RDR2. Los extrae a `%APPDATA%\Streamer Hub\rust\backend`. No trae el motor de voces neuronales, `edge-tts`, el reconocimiento de voz ni Live2D.
+- **Texto a voz:** voces de Windows (SAPI), sin nada extra; neuronales (Piper), con `espeak-ng` y ONNX Runtime en la carpeta `motor-voz`; y en línea con `edge-tts`, que manda el texto a Microsoft. Las voces SAPI de 32 bits (Loquendo) no cargan.
+- **Reconocimiento de voz:** [whisper.cpp](https://github.com/ggml-org/whisper.cpp), que se baja desde Personajes IA junto con el modelo (unos 200 MB en total).
+- **TikTok:** la conexión la firma [Euler Stream](https://www.eulerstream.com/), que sin cuenta tiene un límite de conexiones.
+- **Chaos Mod:** en RDR2 usa [nuestro fork de ChaosModRDR](https://github.com/TizianoBertinetti/ChaosModRDR); en GTA San Andreas, el [Trilogy Chaos Mod](https://github.com/gta-chaos-mod/Trilogy-ASI-Script) original, que se instala aparte.
 
 ## Estructura
 
@@ -171,7 +188,6 @@ Las variables para probar con otros canales o carpetas, y qué trae y qué no el
 | `crates/app` | La ventana, en [CreamUI](https://github.com/sammwyy/creamui) |
 | `backend/` | Overlays, efectos y recursos que van dentro del `.exe` |
 | `relay/` | El relay oficial de Kick y su panel web ([README](relay/README.md)) |
-| `docs/` | [Detalles técnicos](docs/detalles-tecnicos.md) y [el pase de Python a Rust](docs/porte-a-rust.md) |
 | `tools/` | Armado de la release e instalador, avisos de terceros y `generar_alerta.py` (el sonido por defecto) |
 
 ## Plataformas sin API oficial

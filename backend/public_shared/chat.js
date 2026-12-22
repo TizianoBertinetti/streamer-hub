@@ -1,4 +1,4 @@
-// MultiChat para OBS como pieza que se monta en un contenedor (docs/specs/001 y 002).
+// MultiChat para OBS como pieza que se monta en un contenedor.
 // La usan la página del chat y el lienzo. Todo texto del chat entra con textContent, y los mensajes que llegan
 // juntos se dibujan una vez por cuadro. Cada montaje tiene su propio estado: el CSS va encerrado en .hub-chat.
 window.HubChat = {

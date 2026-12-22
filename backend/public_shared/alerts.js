@@ -1,4 +1,4 @@
-// Overlay de alertas como pieza que se monta en un contenedor (docs/specs/002-lienzo.md).
+// Overlay de alertas como pieza que se monta en un contenedor.
 // La usan la página de Alertas y el lienzo. Todo texto del evento entra con textContent; el CSS va en .hub-alerts.
 window.HubAlerts = {
   /**

@@ -192,7 +192,7 @@ export async function pedirClavePublica(): Promise<string> {
 let clavePublica: CryptoKey | null = null;
 let clavePublicaAt = 0;
 let forzadaAt = 0;
-/** Cada webhook con firma inválida pide la clave de nuevo: se limita (specs/007). */
+/** Cada webhook con firma inválida pide la clave de nuevo: se limita. */
 const ENTRE_FORZADAS_MS = 60 * 1000;
 
 /** La clave de Kick para verificar firmas, guardada una hora. `forzar` la pide de nuevo (por si rotó). */

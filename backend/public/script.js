@@ -1,4 +1,4 @@
-// MultiChat para OBS (docs/specs/001-chat-nuevo.md). El chat en sí está en /shared/chat.js, que también usa el lienzo.
+// MultiChat para OBS. El chat en sí está en /shared/chat.js, que también usa el lienzo.
 const params = new URLSearchParams(location.search);
 
 // En OBS, y en la vista previa de la app, el chat se dibuja como en el stream; en un navegador se puede scrollear

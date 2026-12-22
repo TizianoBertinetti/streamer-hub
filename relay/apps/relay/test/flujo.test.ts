@@ -1,4 +1,4 @@
-// Login, pair, /kick y /logout contra un Kick falso (specs/002 y arreglos A1, A3 y A5)
+// Login, pair, /kick y /logout contra un Kick falso
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claveSesion, VIDA_SESION_S } from '../src/sesiones';

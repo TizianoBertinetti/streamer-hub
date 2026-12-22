@@ -1,4 +1,4 @@
-//! Lienzo: chat, alertas, textos e imágenes en una sola fuente de OBS (`docs/specs/002-lienzo.md`).
+//! Lienzo: chat, alertas, textos e imágenes en una sola fuente de OBS.
 //!
 //! El editor es la página del lienzo con `?edit=1`, abierta sin marco en el panel web. Guarda por el canal
 //! interno de WebView2: el servidor local sigue sin aceptar escrituras. Todo lo que llega pasa por

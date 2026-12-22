@@ -1,5 +1,5 @@
 //! Copia de seguridad: los ajustes (sin claves), los usuarios de cada plataforma y los archivos que se cargaron en
-//! cada herramienta (`docs/specs/003-copia-con-archivos.md`).
+//! cada herramienta.
 //!
 //! También lee las copias de la app en Python (formato 1): de ellas restaura los ajustes y los sonidos y personajes,
 //! que van a las mismas carpetas. Lo demás (emotes, puntos) se ignora y la app en Python nunca se modifica.

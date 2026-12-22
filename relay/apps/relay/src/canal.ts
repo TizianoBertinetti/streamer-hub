@@ -24,7 +24,7 @@ const VISTOS_MS = 24 * 60 * 60 * 1000;
 
 export type ResultadoEvento = 'ok' | 'repetido' | 'sin-login';
 
-/** La clave de Anthropic del streamer, cifrada (specs/005). */
+/** La clave de Anthropic del streamer, cifrada. */
 interface ClaveIA {
     cifrado: Cifrado;
     final: string;
@@ -58,7 +58,7 @@ export class Canal extends DurableObject<Env> {
         this.historial.crearTablas();
     }
 
-    /** Anota un ticket del panel. KV no puede leer y borrar de una vez; este objeto sí (specs/007). */
+    /** Anota un ticket del panel. KV no puede leer y borrar de una vez; este objeto sí. */
     async anotarTicket(hash: string, vence: number): Promise<void> {
         this.sql.exec('DELETE FROM tickets WHERE vence < ?', Date.now());
         this.sql.exec('INSERT OR REPLACE INTO tickets (hash, vence) VALUES (?, ?)', hash, vence);
@@ -71,14 +71,14 @@ export class Canal extends DurableObject<Env> {
 
     /**
      * Después del login: tokens, usuario y las suscripciones que creó Kick. Los ids se unen con los que ya había,
-     * porque un segundo login (por ejemplo, desde el panel) no debe impedir que el logout los dé de baja (specs/004).
+     * porque un segundo login (por ejemplo, desde el panel) no debe impedir que el logout los dé de baja.
      */
     async preparar(tokens: Tokens, user: UsuarioKick, suscripciones: string[]): Promise<void> {
         const antes = (await this.ctx.storage.get<string[]>('suscripciones')) ?? [];
         await this.ctx.storage.put({ tokens, user, suscripciones: [...new Set([...antes, ...suscripciones])] });
     }
 
-    /** Lo que muestra el panel (specs/004). */
+    /** Lo que muestra el panel. */
     async estado(): Promise<EstadoPanel> {
         const [user, tokens, suscripciones, ultimoEvento, ia] = await Promise.all([
             this.usuario(),
@@ -99,7 +99,7 @@ export class Canal extends DurableObject<Env> {
         };
     }
 
-    /** Los últimos streams, con estadísticas y resumen (specs/005). */
+    /** Los últimos streams, con estadísticas y resumen. */
     async streams(): Promise<StreamPanel[]> {
         return this.historial.listar(20);
     }

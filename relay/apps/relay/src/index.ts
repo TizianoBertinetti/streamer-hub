@@ -1,4 +1,4 @@
-// Relay oficial de Kick para Streamer Hub. Rutas y contrato: specs/002-contrato-app.md.
+// Relay oficial de Kick para Streamer Hub.
 //
 // Una sola app de Kick para todos: cada streamer inicia sesión con Kick desde Streamer Hub y el relay recibe
 // por webhook los eventos de su canal y se los pasa a su app por WebSocket. La clave secreta de la app de Kick
@@ -49,7 +49,7 @@ function bearer(request: Request): string {
 interface EstadoLogin {
     verifier: string;
     pair: string;
-    /** Adónde vuelve el navegador con el código (specs/006). */
+    /** Adónde vuelve el navegador con el código. */
     vuelta: { panel: true } | { puerto: number };
 }
 
@@ -89,7 +89,7 @@ async function login(request: Request, url: URL, env: Env): Promise<Response> {
 async function callback(url: URL, env: Env): Promise<Response> {
     const state = url.searchParams.get('state') ?? '';
     const guardado = await env.RELAY_KV.get<EstadoLogin>(`state:${state}`, 'json');
-    // Sin `vuelta` válida es un login empezado antes de la spec 006
+    // Sin `vuelta` válida es un login viejo
     if (!guardado || typeof guardado.vuelta !== 'object') return pagina('Se venció el login', 'Volvé a tocar «Conectar con Kick» en Streamer Hub.', 400);
     await env.RELAY_KV.delete(`state:${state}`);
     if (url.searchParams.get('error')) return pagina('No se conectó', 'Cancelaste el permiso en Kick.', 400);
@@ -110,7 +110,7 @@ async function callback(url: URL, env: Env): Promise<Response> {
     const session = tokenAlAzar(32);
     await guardarSesion(env.RELAY_KV, session, user.id, await stubDelCanal.generacion());
     const resultado: RespuestaPair = { ok: true, session, user };
-    // La sesión se retira con X y C. C viaja solo en esta redirección, al navegador que autorizó (specs/006)
+    // La sesión se retira con X y C. C viaja solo en esta redirección, al navegador que autorizó
     const codigo = tokenAlAzar(32);
     const pendiente: PairPendiente = { resultado, codigo: await sha256(codigo) };
     await env.RELAY_KV.put(`pair:${guardado.pair}`, JSON.stringify(pendiente), { expirationTtl: DIEZ_MINUTOS });
@@ -170,7 +170,7 @@ async function sesionVigente(env: Env, session: string | null) {
 }
 
 async function webSocket(request: Request, url: URL, env: Env): Promise<Response> {
-    // El panel entra con un ticket de un solo uso; la app, con su sesión (specs/004)
+    // El panel entra con un ticket de un solo uso; la app, con su sesión
     const ticket = url.searchParams.get('ticket');
     if (ticket !== null) {
         const dato = await canalDelTicket(env.RELAY_KV, ticket);
@@ -203,7 +203,7 @@ async function conSesion(request: Request, ruta: string, env: Env): Promise<Resp
             return Response.json(cuerpo, { status });
         }
         case 'POST /logout':
-            // La app cierra sesión: se olvida el canal entero (contrato de la spec 002)
+            // La app cierra sesión: se olvida el canal entero
             await borrarSesion(env.RELAY_KV, session);
             await stub.olvidar();
             return Response.json({ ok: true });
@@ -276,7 +276,7 @@ export default {
             if (RUTAS_CON_SESION.has(ruta)) return await conSesion(request, ruta, env);
             return new Response('no', { status: 404 });
         } catch (e) {
-            // El detalle va solo a los logs: puede traer datos internos (specs/007)
+            // El detalle va solo a los logs: puede traer datos internos
             const detalle = e instanceof Error ? e.message : String(e);
             console.error(JSON.stringify({ mensaje: 'pedido fallido', ruta, detalle }));
             return pagina('Algo falló', 'El relay no pudo completar el pedido. Probá de nuevo.', 500);

@@ -1,4 +1,4 @@
-/* El lienzo (docs/specs/002-lienzo.md): una escena de 1920×1080 que se achica o agranda entera hasta entrar en la
+/* El lienzo: una escena de 1920×1080 que se achica o agranda entera hasta entrar en la
    fuente de OBS. Cada elemento es una caja con posición y tamaño fijos. Solo se animan transform y opacity. */
 
 html, body { height: 100%; }

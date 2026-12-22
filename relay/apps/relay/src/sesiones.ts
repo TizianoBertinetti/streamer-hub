@@ -36,7 +36,7 @@ export async function borrarSesion(kv: KVNamespace, session: string): Promise<vo
     await kv.delete(await claveSesion(session));
 }
 
-// --- Tickets del WebSocket para el panel (specs/004): un solo uso, 60 segundos ---
+// --- Tickets del WebSocket para el panel: un solo uso, 60 segundos ---
 
 export async function crearTicket(kv: KVNamespace, userId: number): Promise<string> {
     const ticket = tokenAlAzar(24);

@@ -1,4 +1,4 @@
-// Lógica de sesión del panel, sin dependencias de Next.js para poder probarla sola (specs/004).
+// Lógica de sesión del panel, sin dependencias de Next.js para poder probarla sola.
 
 import { PAIR_RE } from '@relay-oficial/shared';
 

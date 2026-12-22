@@ -1,4 +1,4 @@
-//! Chat → Apariencia: cómo se ve el chat en OBS, con la vista previa al lado (`docs/specs/001-chat-nuevo.md`).
+//! Chat → Apariencia: cómo se ve el chat en OBS, con la vista previa al lado.
 
 use crate::kit::*;
 use crate::section_form::{field, SectionForm};

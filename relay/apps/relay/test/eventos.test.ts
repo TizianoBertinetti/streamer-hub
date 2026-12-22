@@ -1,4 +1,4 @@
-// Webhooks y WebSocket: lo que la app recibe (specs/002 y arreglos A2 y A4)
+// Webhooks y WebSocket: lo que la app recibe
 import { BUFFER_MAX, WS_SESION_CERRADA, type MensajeWs } from '@relay-oficial/shared';
 import { env } from 'cloudflare:workers';
 import { listDurableObjectIds, runInDurableObject } from 'cloudflare:test';

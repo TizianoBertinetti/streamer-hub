@@ -1,13 +1,13 @@
-// Contrato entre el relay y Streamer Hub (specs/002-contrato-app.md).
+// Contrato entre el relay y Streamer Hub.
 // Cambiar algo acá rompe la app de escritorio: hacerlo solo junto con un cambio en la app.
 
 /** Código que genera la app para unir el login del navegador con su sesión. */
 export const PAIR_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
-/** Código de un solo uso que el relay entrega solo al navegador que autorizó (specs/006). */
+/** Código de un solo uso que el relay entrega solo al navegador que autorizó. */
 export const CODIGO_RE = /^[A-Za-z0-9_-]{43}$/;
 
-/** El puerto local donde la app espera la vuelta del login. `null` si no sirve (specs/006). */
+/** El puerto local donde la app espera la vuelta del login. `null` si no sirve. */
 export function puertoDeVuelta(texto: string | null): number | null {
     if (!texto || !/^[0-9]{4,5}$/.test(texto)) return null;
     const puerto = Number(texto);
@@ -89,7 +89,7 @@ export function pedidoPermitido(method: string, path: string): boolean {
     );
 }
 
-// --- API del panel (specs/004-panel.md). No es parte del contrato con la app. ---
+// --- API del panel. No es parte del contrato con la app. ---
 
 /** Respuesta de `GET /api/estado`. */
 export interface EstadoPanel {
@@ -110,7 +110,7 @@ export interface TicketWs {
 /** Vida de un ticket del WebSocket, en segundos (el mínimo que acepta Workers KV). */
 export const VIDA_TICKET_S = 60;
 
-// --- Historial y resúmenes con IA (specs/005-historial-ia.md) ---
+// --- Historial y resúmenes con IA ---
 
 export const TONOS = ['tranquilo', 'picante', 'festivo', 'tenso'] as const;
 

@@ -5,15 +5,15 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  // redact_query_string: la sesión del WebSocket y los códigos del login van en la URL (specs/007)
+  // redact_query_string: la sesión del WebSocket y los códigos del login van en la URL
   "observability": { "enabled": true, "redact_query_string": true },
-  // Límite de /login por IP (specs/007). namespace_id: un entero propio de la cuenta
+  // Límite de /login por IP. namespace_id: un entero propio de la cuenta
   "ratelimits": [{ "name": "LIMITE_LOGIN", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
     // URL pública del Worker: también va en la app de Kick como Redirect URI (<esta>/callback)
     // y Webhook URL (<esta>/webhook)
     "PUBLIC_URL": "https://relay-oficial.tizianob.workers.dev",
-    // El panel web: el login con `vuelta=panel` termina en <esta>/entrar (specs/004)
+    // El panel web: el login con `vuelta=panel` termina en <esta>/entrar
     "PANEL_URL": "https://relay-oficial-panel.tizianob.workers.dev"
   },
   // Secretos: `wrangler secret put` en producción, `.dev.vars` en local
