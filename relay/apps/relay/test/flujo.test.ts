@@ -154,6 +154,18 @@ describe('POST /kick', () => {
 });
 
 describe('POST /logout', () => {
+    it('también deja sin efecto las otras sesiones del canal, aunque se reconecte', async () => {
+        await instalarKickFalso();
+        const app = await iniciarSesion();
+        const panel = await iniciarSesion();
+        const con = (session: string) => ({ headers: { Authorization: `Bearer ${session}` } });
+        expect((await relay('/api/estado', con(panel.session))).status).toBe(200);
+        await relay('/logout', { method: 'POST', ...con(app.session) });
+        const nueva = await iniciarSesion();
+        expect((await relay('/api/estado', con(panel.session))).status).toBe(401);
+        expect((await relay('/api/estado', con(nueva.session))).status).toBe(200);
+    });
+
     it('A3: da de baja las suscripciones en Kick y borra la sesión', async () => {
         const kick = await instalarKickFalso();
         const { session } = await iniciarSesion();

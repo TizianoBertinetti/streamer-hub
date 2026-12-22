@@ -104,10 +104,11 @@ async function callback(url: URL, env: Env): Promise<Response> {
     const user = await usuarioActual(tokens.access);
     if (!user) return pagina('No se conectó', 'Kick no devolvió tu usuario.', 502);
     const suscripciones = await suscribir(tokens.access);
-    await canal(env, user.id).preparar(tokens, user, suscripciones);
+    const stubDelCanal = canal(env, user.id);
+    await stubDelCanal.preparar(tokens, user, suscripciones);
 
     const session = tokenAlAzar(32);
-    await guardarSesion(env.RELAY_KV, session, user.id);
+    await guardarSesion(env.RELAY_KV, session, user.id, await stubDelCanal.generacion());
     const resultado: RespuestaPair = { ok: true, session, user };
     // La sesión se retira con X y C. C viaja solo en esta redirección, al navegador que autorizó (specs/006)
     const codigo = tokenAlAzar(32);
@@ -161,6 +162,13 @@ async function webhook(request: Request, env: Env): Promise<Response> {
 
 const sinSesion = (): Response => new Response('sesión inválida', { status: 401 });
 
+/** La sesión, solo si el canal no se desconectó después de crearla. */
+async function sesionVigente(env: Env, session: string | null) {
+    const sesion = await leerSesion(env.RELAY_KV, session);
+    if (!sesion) return null;
+    return (sesion.generacion ?? 0) === (await canal(env, sesion.userId).generacion()) ? sesion : null;
+}
+
 async function webSocket(request: Request, url: URL, env: Env): Promise<Response> {
     // El panel entra con un ticket de un solo uso; la app, con su sesión (specs/004)
     const ticket = url.searchParams.get('ticket');
@@ -171,7 +179,7 @@ async function webSocket(request: Request, url: URL, env: Env): Promise<Response
         return (await stub.consumirTicket(dato.hash)) ? stub.fetch(request) : sinSesion();
     }
     const session = url.searchParams.get('session');
-    const sesion = await leerSesion(env.RELAY_KV, session);
+    const sesion = await sesionVigente(env, session);
     if (!sesion || !session) return sinSesion();
     await renovarSiHaceFalta(env.RELAY_KV, session, sesion);
     return canal(env, sesion.userId).fetch(request);
@@ -179,7 +187,7 @@ async function webSocket(request: Request, url: URL, env: Env): Promise<Response
 
 async function conSesion(request: Request, ruta: string, env: Env): Promise<Response> {
     const session = bearer(request);
-    const sesion = await leerSesion(env.RELAY_KV, session);
+    const sesion = await sesionVigente(env, session);
     if (!sesion) return sinSesion();
     const stub = canal(env, sesion.userId);
 

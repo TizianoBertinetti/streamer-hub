@@ -11,7 +11,14 @@ export const metadata: Metadata = {
 export default function Layout({ children }: { children: ReactNode }) {
     return (
         <html lang="es-AR">
-            <body>{children}</body>
+            <body>
+                {children}
+                <footer>
+                    <a href="https://github.com/TizianoBertinetti/streamer-hub/blob/master/backend/POLITICA_DE_DATOS.md" rel="noreferrer">
+                        Qué datos guarda el relay
+                    </a>
+                </footer>
+            </body>
         </html>
     );
 }

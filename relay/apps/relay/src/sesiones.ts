@@ -10,14 +10,16 @@ const RENOVAR_CADA_MS = 24 * 60 * 60 * 1000;
 export interface Sesion {
     userId: number;
     renovada: number;
+    /** Cuántas veces se había desconectado el canal al crearla: si cambió, ya no vale. Las viejas no la tienen. */
+    generacion?: number;
 }
 
 export async function claveSesion(session: string): Promise<string> {
     return `session:${await sha256(session)}`;
 }
 
-export async function guardarSesion(kv: KVNamespace, session: string, userId: number): Promise<void> {
-    const valor: Sesion = { userId, renovada: Date.now() };
+export async function guardarSesion(kv: KVNamespace, session: string, userId: number, generacion: number): Promise<void> {
+    const valor: Sesion = { userId, renovada: Date.now(), generacion };
     await kv.put(await claveSesion(session), JSON.stringify(valor), { expirationTtl: VIDA_SESION_S });
 }
 
@@ -27,7 +29,7 @@ export async function leerSesion(kv: KVNamespace, session: string | null): Promi
 }
 
 export async function renovarSiHaceFalta(kv: KVNamespace, session: string, sesion: Sesion): Promise<void> {
-    if (Date.now() - sesion.renovada > RENOVAR_CADA_MS) await guardarSesion(kv, session, sesion.userId);
+    if (Date.now() - sesion.renovada > RENOVAR_CADA_MS) await guardarSesion(kv, session, sesion.userId, sesion.generacion ?? 0);
 }
 
 export async function borrarSesion(kv: KVNamespace, session: string): Promise<void> {

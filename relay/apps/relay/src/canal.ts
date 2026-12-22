@@ -183,6 +183,11 @@ export class Canal extends DurableObject<Env> {
         }
     }
 
+    /** Cuántas veces se desconectó el canal. */
+    async generacion(): Promise<number> {
+        return (await this.ctx.storage.get<number>('generacion')) ?? 0;
+    }
+
     async usuario(): Promise<UsuarioKick | undefined> {
         return this.ctx.storage.get<UsuarioKick>('user');
     }
@@ -283,7 +288,10 @@ export class Canal extends DurableObject<Env> {
             // Si Kick falla, igual se olvida todo acá: sin login, sus webhooks se ignoran (A2)
         }
         await this.ctx.storage.deleteAlarm();
+        const siguiente = (await this.generacion()) + 1;
         await this.ctx.storage.deleteAll();
+        // Lo único que queda: un contador que deja sin efecto las sesiones anteriores, también las del panel
+        await this.ctx.storage.put('generacion', siguiente);
         this.crearTablas();
         for (const ws of this.ctx.getWebSockets()) ws.close(WS_SESION_CERRADA, 'sesión cerrada');
     }
