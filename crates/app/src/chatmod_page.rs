@@ -240,6 +240,7 @@ fn relay_panel(page: &ChatModPage, state: &AccountState) -> BoxedWidget {
     } else {
         body.push(note("El relay oficial todavía no está publicado: por ahora el chat llega como siempre y para escribir hace falta tu propia app."));
     }
+    body.push(note("Con el relay, los eventos de tu canal (chat incluido) pasan por un servidor del autor en Cloudflare. Qué guarda: Ajustes → «Qué datos guarda la app»."));
     body.extend(status_line(&page.relay_status));
     panel("Kick (oficial)", body)
 }

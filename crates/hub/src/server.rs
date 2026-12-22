@@ -40,7 +40,8 @@ struct AppState {
 }
 
 /// Levanta todos los puertos. Devuelve cuando están escuchando; los servidores siguen en tareas.
-pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
+/// Un puerto que no se puede abrir no frena a los demás: devuelve un aviso por cada uno.
+pub async fn start(config: Arc<Config>, bus: Bus) -> Vec<String> {
     let ports = Arc::new(config.ports());
     bus.start_forwarder();
     bus.set_overlay_theme(config.section(crate::overlay_theme::SECTION, &crate::overlay_theme::default_settings()));
@@ -51,6 +52,7 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
         tracing::info!("Lienzo: imágenes sin usar borradas: {pruned}");
     }
     bus.set_overlay_state(crate::canvas::EVENT, scene);
+    let mut failed = Vec::new();
     for tool in &config.tools {
         let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone(), tool: tool.id.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);
@@ -75,16 +77,20 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
         };
         let router = tool_router(state, public, config.backend_dir.join("public_shared"), data);
         let addr = SocketAddr::from(([127, 0, 0, 1], tool.port));
-        let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AddrInUse {
-                format!(
-                    "El puerto {} ({}) ya está en uso. ¿Está abierta la app en Python u otra copia?",
+        let listener = match tokio::net::TcpListener::bind(addr).await {
+            Ok(listener) => listener,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                failed.push(format!(
+                    "El puerto {} ({}) ya está en uso: cerrá el programa que lo ocupa o cambialo en Ajustes y abrí la app de nuevo.",
                     tool.port, tool.tool.name
-                )
-            } else {
-                format!("No se pudo abrir el puerto {} ({}): {e}", tool.port, tool.tool.name)
+                ));
+                continue;
             }
-        })?;
+            Err(e) => {
+                failed.push(format!("No se pudo abrir el puerto {} ({}): {e}", tool.port, tool.tool.name));
+                continue;
+            }
+        };
         bus.log(format!("○ {} en http://127.0.0.1:{}", tool.tool.name, tool.port));
         tokio::spawn(async move {
             if let Err(e) = axum::serve(listener, router).await {
@@ -92,7 +98,7 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Result<(), String> {
             }
         });
     }
-    Ok(())
+    failed
 }
 
 fn tool_router(state: AppState, public: PathBuf, shared: PathBuf, data: Vec<(&str, PathBuf)>) -> Router {
@@ -283,6 +289,24 @@ async fn api_alerts_config(State(st): State<AppState>) -> Json<Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn un_puerto_ocupado_no_frena_a_los_demas() {
+        use crate::config::{Tool, ToolPort};
+        let root = std::env::temp_dir().join(format!("hub_puertos_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = Arc::new(crate::store::Store::open_at(root.join("datos"), &root.join("backend")).unwrap());
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let tool = |id: &str, port: u16| ToolPort { id: id.to_string(), tool: Tool { name: id.to_string(), default_port: port, public_dir: "public_x".into(), obs_path: "/".into() }, port };
+        let tools = vec![tool("ocupado", taken.local_addr().unwrap().port()), tool("libre", free)];
+        let config = Arc::new(Config { store, backend_dir: root.join("backend"), tools, port_offset: 0 });
+        let failed = start(config, Bus::new()).await;
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0].contains("ocupado") && failed[0].contains("ya está en uso"), "{}", failed[0]);
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", free)).await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn la_config_publica_no_lleva_nada_de_mas() {

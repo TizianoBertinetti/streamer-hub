@@ -33,6 +33,8 @@ const LEGACY_DEPTH: usize = 8;
 const WALK_DEPTH: usize = 10;
 /// Las claves nunca van en la copia: el .zip se comparte o se sube a la nube.
 const SECRET_KEYS: [&str; 4] = ["obs_password", "aichar.gemini_key", "aichar.openai_key", "kick_relay.session"];
+/// A dónde se mandan esas claves: al importar valen los de esta PC, así una copia ajena no puede desviarlas.
+const DESTINATION_KEYS: [&str; 3] = ["obs_host", "aichar.openai_base", "kick_relay.url"];
 /// Ningún archivo de ajustes real llega a esto: frena un .zip armado para llenar la memoria.
 const MAX_JSON_BYTES: u64 = 32 * 1024 * 1024;
 const MB: u64 = 1024 * 1024;
@@ -208,9 +210,16 @@ fn without_secrets(mut data: Value) -> Value {
     data
 }
 
-/// Las claves que ya había en esta PC se conservan al importar.
+/// Las claves que ya había en esta PC se conservan al importar, y los destinos nunca salen de la copia.
 fn keep_secrets(mut data: Value, current: &Value) -> Value {
-    for key in SECRET_KEYS {
+    for key in DESTINATION_KEYS {
+        if let Some((parent, last)) = secret_parent(&mut data, key) {
+            if let Some(map) = parent.as_object_mut() {
+                map.remove(last);
+            }
+        }
+    }
+    for key in SECRET_KEYS.into_iter().chain(DESTINATION_KEYS) {
         let value = match key.split_once('.') {
             Some((section, last)) => current.get(section).and_then(|s| s.get(last)),
             None => current.get(key),
@@ -678,6 +687,23 @@ mod tests {
 
         // Lo restaurado queda en disco, no solo en memoria
         assert_eq!(store_in(&root, "destino").settings()["tts"]["cooldown"], 9);
+    }
+
+    #[test]
+    fn importar_no_cambia_a_donde_se_mandan_las_claves() {
+        let copy = json!({
+            "obs_host": "ajeno",
+            "aichar": { "openai_base": "https://ajeno.example", "provider": "openai" },
+            "kick_relay": { "url": "https://ajeno.example" },
+        });
+        let restored = keep_secrets(copy.clone(), &json!({ "kick_relay": { "url": "https://mio.example" } }));
+        assert_eq!(restored["kick_relay"]["url"], "https://mio.example");
+        assert!(restored["aichar"].get("openai_base").is_none());
+        assert!(restored.get("obs_host").is_none());
+        assert_eq!(restored["aichar"]["provider"], "openai");
+
+        let restored = keep_secrets(copy, &json!({}));
+        assert!(restored["kick_relay"].get("url").is_none());
     }
 
     #[test]

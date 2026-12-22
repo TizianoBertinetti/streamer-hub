@@ -38,6 +38,7 @@ mod overlays;
 mod pages;
 mod points_page;
 mod preview_page;
+mod requirements;
 mod section_form;
 mod settings_page;
 mod shell;
@@ -98,6 +99,7 @@ fn load_config() -> Result<Arc<Config>, String> {
 }
 
 fn main() {
+    win::mark_running();
     let log = hub::app_log::AppLog::open(&hub::store::data_dir().join("logs"), env!("CARGO_PKG_VERSION"));
     log.catch_panics();
     tracing_subscriber::fmt().with_env_filter("info,hub=info").with_ansi(false).with_writer(move || log.clone()).init();
@@ -150,7 +152,11 @@ fn main() {
     ui.emotes = emotes;
     ui.videoshare = videoshare;
     // Al cerrar hay que soltar las teclas de Kick Plays antes de que termine el proceso
-    let kickplays_on_exit = kickplays.clone();
+    if let Some(page) = kickplays.clone() {
+        win::on_exit(move || {
+            page.engine.borrow().release_now();
+        });
+    }
     ui.kickplays = kickplays;
     ui.chaos = chaos;
     ui.deck = deck;
@@ -208,8 +214,5 @@ fn main() {
             );
         })
         .run();
-    if let Some(page) = kickplays_on_exit {
-        page.engine.borrow().release_now();
-    }
     win::shutdown();
 }

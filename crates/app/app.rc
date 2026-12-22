@@ -1,1 +1,29 @@
 1 ICON "assets/streamer_hub.ico"
+
+// Los datos que Windows muestra en Propiedades → Detalles. La versión sale de Cargo (ver build.rs)
+1 VERSIONINFO
+FILEVERSION VERSION_COMMAS
+PRODUCTVERSION VERSION_COMMAS
+FILEOS 0x40004L
+FILETYPE 0x1L
+{
+    BLOCK "StringFileInfo"
+    {
+        // 0x0C0A: español; 0x04B0: Unicode
+        BLOCK "0c0a04b0"
+        {
+            VALUE "CompanyName", "Tiziano Bertinetti"
+            VALUE "FileDescription", "Streamer Hub"
+            VALUE "FileVersion", VERSION_TEXT
+            VALUE "InternalName", "streamer_hub"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Tiziano Bertinetti. Codigo MIT; el ejecutable se distribuye bajo GPL-3.0"
+            VALUE "OriginalFilename", "streamer_hub.exe"
+            VALUE "ProductName", "Streamer Hub"
+            VALUE "ProductVersion", VERSION_TEXT
+        }
+    }
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation", 0x0C0A, 0x04B0
+    }
+}

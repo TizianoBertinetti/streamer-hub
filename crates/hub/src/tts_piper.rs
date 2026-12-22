@@ -49,11 +49,23 @@ struct VoiceConfig {
     num_speakers: u32,
 }
 
+/// Las dos cosas que tiene que tener la carpeta del motor.
+fn complete(dir: &Path) -> bool {
+    dir.join(RUNTIME_DLL).is_file() && dir.join(ESPEAK_DATA).is_dir()
+}
+
+/// La carpeta `motor-voz` junto al .exe (así la deja el instalador), los archivos sueltos al lado o los de
+/// `%APPDATA%`.
+fn find_engine(beside_exe: Option<PathBuf>, in_appdata: Option<PathBuf>) -> Option<PathBuf> {
+    let bundled = beside_exe.as_ref().map(|dir| dir.join("motor-voz"));
+    [bundled, beside_exe, in_appdata].into_iter().flatten().find(|dir| complete(dir))
+}
+
 /// La carpeta donde están el motor y los datos de pronunciación, si está completa.
 pub fn engine_dir() -> Option<PathBuf> {
     let beside_exe = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
     let in_appdata = std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("Streamer Hub").join("motor-voz"));
-    [beside_exe, in_appdata].into_iter().flatten().find(|dir| dir.join(RUNTIME_DLL).is_file() && dir.join(ESPEAK_DATA).is_dir())
+    find_engine(beside_exe, in_appdata)
 }
 
 /// Parte el texto donde hay puntuación seguida de un espacio o del final, como hace espeak-ng ("3,5"
@@ -239,6 +251,19 @@ pub fn spawn(engine: PathBuf) -> mpsc::Sender<PiperJob> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_motor_puede_venir_en_su_carpeta_junto_al_exe() {
+        let root = std::env::temp_dir().join(format!("hub_motor_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let engine = root.join("motor-voz");
+        std::fs::create_dir_all(engine.join(ESPEAK_DATA)).unwrap();
+        assert_eq!(find_engine(Some(root.clone()), None), None);
+        std::fs::write(engine.join(RUNTIME_DLL), "").unwrap();
+        assert_eq!(find_engine(Some(root.clone()), None), Some(engine.clone()));
+        assert_eq!(find_engine(None, Some(engine.clone())), Some(engine));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     fn map() -> HashMap<String, Vec<i64>> {
         [("_", 0), ("^", 1), ("$", 2), (" ", 3), ("a", 14), ("\u{301}", 120), ("h", 20)]

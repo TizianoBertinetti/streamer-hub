@@ -122,7 +122,7 @@ pub fn sheet(key: &str) -> Option<&'static [Doc]> {
         "points" => Some(&[
             Heading("Puntos del canal"),
             Text("Puntos propios de la app: el chat los gana participando y los gasta en el casino y en los sorteos. Son independientes de los puntos de Kick y de las otras plataformas."),
-            Bullets(&["En **Puntos → Cómo se ganan** elegí cuántos da cada mensaje (con espera entre uno y otro), un follow, una sub, una sub regalada, una raid o acertar una predicción.", "Desde el chat: `!puntos` muestra el saldo y `!dar` le pasa puntos a otro (los comandos se pueden cambiar).", "La tabla **Saldos** muestra quién tiene más; se guarda sola y entra en la copia de seguridad."]),
+            Bullets(&["En **Puntos → Cómo se ganan** elegí cuántos da cada mensaje (con espera entre uno y otro), un follow, una sub, una sub regalada, una raid o acertar una predicción.", "Desde el chat: `!puntos` muestra el saldo y `!dar` le pasa puntos a otro (los comandos se pueden cambiar).", "La tabla **Saldos** muestra quién tiene más; se guarda sola. **No** entra en la copia de seguridad: para pasarla a otra PC, copiá `points.json` a mano (la carpeta figura en Ajustes)."]),
             Heading("Sorteos"),
             Bullets(&["Escribí el premio y abrí el sorteo: el chat se anota con la palabra elegida (por defecto `!sorteo`).", "Podés limitarlo a subs, darles más chances a los subs y cobrar la entrada en puntos.", "«Sacar ganador» elige a uno de los anotados; si no contesta, volvé a sacar."]),
             Heading("Casino"),

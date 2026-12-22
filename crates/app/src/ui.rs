@@ -21,6 +21,10 @@ pub struct Ui {
     pub status: Signal<PlatformStatus>,
     /// None: arrancando.
     pub server: Signal<Option<bool>>,
+    pub port_problems: Signal<Vec<String>>,
+    pub new_version: Signal<Option<String>>,
+    /// Lo que hay en la PC; se vuelve a mirar al terminar de instalar algo desde la app.
+    pub found: Signal<requirements::Found>,
     pub log: Signal<Vec<String>>,
     pub received: Signal<u64>,
     pub scroll: AutoScrollController,
@@ -84,6 +88,9 @@ impl Ui {
             chat: Signal::new(Vec::new()),
             status: Signal::new(PlatformStatus::default()),
             server: Signal::new(None),
+            port_problems: Signal::new(Vec::new()),
+            new_version: Signal::new(None),
+            found: Signal::new(requirements::detect()),
             log: Signal::new(Vec::new()),
             received: Signal::new(0),
             scroll: AutoScrollController::new(),
@@ -244,6 +251,8 @@ impl Ui {
                         page.set_connected(up);
                     }
                 }
+                HubEvent::PortProblems(problems) => self.port_problems.set(problems),
+                HubEvent::NewVersion(version) => self.new_version.set(Some(version)),
                 HubEvent::Video(result) => {
                     if let Some(page) = &self.videoshare {
                         page.job_done(result);
@@ -285,6 +294,9 @@ impl Ui {
                 }
                 HubEvent::Neural(event) => self.voices_add.on_event(self, event),
                 HubEvent::Mic(event) => {
+                    if matches!(event, hub::mic::MicEvent::Installed(Ok(()))) {
+                        self.found.set(requirements::detect());
+                    }
                     if let Some(page) = &self.aichar {
                         page.on_mic(event);
                     }

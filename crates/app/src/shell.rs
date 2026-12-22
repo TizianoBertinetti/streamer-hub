@@ -121,6 +121,10 @@ pub(crate) fn status_bar(ui: &Ui) -> BoxedWidget {
     let mut badges = vec![plain_badge(light, "Servidor")];
     badges.extend(Platform::ALL.iter().map(|p| plain_badge(pages::platform_light(&status, *p).0, p.label())));
     badges.push(spacer());
+    if let Some(version) = ui.new_version.get() {
+        badges.push(small_button(&format!("Hay una versión nueva: {version}"), Kind::Ghost, || settings_page::open_url(hub::update::RELEASES_URL)));
+    }
+    badges.push(Box::new(label(concat!("v", env!("CARGO_PKG_VERSION")), pal().ink_3, 12.0)));
     if let Ok(form) = &ui.settings {
         badges.push(Box::new(label("Puertos locales", pal().ink_3, 12.0)));
         badges.push(Box::new(label(form.port_summary(), pal().ai, 12.0)));
@@ -218,7 +222,8 @@ pub(crate) fn content(ui: &Ui, tool: &tools::Tool) -> BoxedWidget {
         set_stacked(false);
         body
     };
-    let header = tool_header(tool.number, tool.title, tool.description, header_actions(ui, tool, help_open, preview_open));
+    let description = tools::description(tool);
+    let header = tool_header(tool.number, tool.title, &description, header_actions(ui, tool, help_open, preview_open));
     let mut page = vec![header];
     if help_open || !matches!(tool.key, "multichat" | "commands" | "tts" | "alerts" | "subathon" | "community" | "points" | "emotes" | "videoshare" | "chaos" | "deck" | "aichar" | "clipper") {
         page.push(hairline(pal().line_strong));

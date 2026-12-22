@@ -1,7 +1,8 @@
 //! Los ajustes propios de la versión en Rust, en `%APPDATA%\Streamer Hub\rust`.
 //!
-//! La primera vez copia los de la app en Python (`hub_settings.json` y `backend/config.json`) y
-//! desde ahí usa los suyos: la app en Python nunca se toca, así las dos pueden convivir.
+//! Si la app se corre con `HUB_BACKEND` apuntando al `backend` de la app en Python, la primera vez copia sus ajustes
+//! (`hub_settings.json` y `backend/config.json`) y desde ahí usa los propios: la app en Python nunca se toca. La app
+//! instalada no la encuentra sola: se pasa con una copia de seguridad (Ajustes → Importar).
 
 use crate::sync::LockExt;
 use serde_json::{json, Value};

@@ -28,7 +28,9 @@ async fn main() {
     let config = Arc::new(Config::load(&backend, offset).expect("config"));
     let bus = Bus::new();
     let mut rx = bus.subscribe();
-    hub::server::start(config.clone(), bus.clone()).await.expect("servidor");
+    for problem in hub::server::start(config.clone(), bus.clone()).await {
+        eprintln!("{problem}");
+    }
     let _kick = hub::kick::spawn(bus.clone(), pick(kick, config.kick_username()));
     let _twitch = hub::twitch::spawn(bus.clone(), pick(twitch, config.twitch_username()));
     let _youtube = hub::youtube::spawn(bus.clone(), pick(youtube, config.youtube_id()));

@@ -72,7 +72,7 @@ fn online_panel(ui: &Ui, page: &VoicesAdd, state: &TtsState) -> BoxedWidget {
         select(&names, &page.online, move |i| selected.set(i)),
     ];
     if !state.online_engine {
-        body.push(note("Falta el paquete edge-tts de Python. Instalalo con «pip install edge-tts» y reabrí la app."));
+        body.push(note("Falta el paquete edge-tts de Python. Instalalo con «py -m pip install edge-tts» y reabrí la app."));
     } else {
         let (key, name, _) = ONLINE[page.online_chosen.get().min(ONLINE.len() - 1)];
         let added = chosen.iter().any(|c| c == key);

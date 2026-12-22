@@ -173,6 +173,7 @@ pub struct SettingsForm {
     autostart: Signal<bool>,
     start_minimized: Signal<bool>,
     tray: Signal<bool>,
+    check_updates: Signal<bool>,
     boot_status: Status,
     backup_status: Status,
     scroll: SmoothScroll,
@@ -218,6 +219,7 @@ impl SettingsForm {
             autostart: Signal::new(win::autostart_enabled()),
             start_minimized: Signal::new(settings["start_minimized"].as_bool().unwrap_or(false)),
             tray: Signal::new(settings["tray"].as_bool().unwrap_or(false)),
+            check_updates: Signal::new(hub::update::enabled(&settings)),
             boot_status: Signal::new(None),
             backup_status: Signal::new(None),
             scroll: SmoothScroll::default(),
@@ -526,6 +528,27 @@ fn boot_panel(form: &SettingsForm) -> BoxedWidget {
     panel("Inicio y bandeja", body)
 }
 
+/// Abre una dirección en el navegador del usuario.
+pub fn open_url(url: &str) {
+    let _ = std::process::Command::new("explorer").arg(url).spawn();
+}
+
+/// La versión instalada y el aviso de versiones nuevas.
+fn version_panel(form: &SettingsForm) -> BoxedWidget {
+    let checked = form.check_updates.get();
+    let (signal, config) = (form.check_updates.clone(), form.config.clone());
+    let body = vec![
+        paragraph(concat!("Streamer Hub ", env!("CARGO_PKG_VERSION")), pal().ink, 13.0),
+        check("Avisar cuando haya una versión nueva", checked, move || match config.store.set_value(hub::update::SETTING, (!checked).into()) {
+            Ok(()) => signal.set(!checked),
+            Err(e) => tracing::warn!("{e}"),
+        }),
+        note("Al abrir, la app le pregunta a GitHub cuál es la última versión publicada. No manda datos tuyos. El cambio vale desde la próxima vez que la abras."),
+        line(8.0, vec![small_button("Ver las descargas", Kind::Ghost, || open_url(hub::update::RELEASES_URL))]),
+    ];
+    panel("Versión", body)
+}
+
 /// Los diálogos van en su propio hilo: Windows no llega a mostrar un mensaje modal en el hilo de la
 /// ventana, que nunca se queda sin eventos, y la app quedaría congelada esperando una respuesta invisible.
 fn run_backup(form: &SettingsForm, work: fn(&Config) -> Option<(bool, String)>) {
@@ -596,7 +619,7 @@ fn backup_panel(form: &SettingsForm) -> BoxedWidget {
         line(8.0, vec![button("Exportar…", Kind::Primary, move || run_backup(&export, export_backup)), button("Importar…", Kind::Normal, move || run_backup(&import, import_backup))]),
     ];
     body.extend(status_line(&form.backup_status));
-    body.push(note("La copia no lleva tus claves (OBS, IA): al importar se conservan las de esta PC. Lo que había antes queda en _archive."));
+    body.push(note("La copia no lleva tus claves (OBS, IA) ni los puntos. Al importar se conservan las claves de esta PC y las direcciones a las que se mandan (OBS, OpenAI y relay). Lo que había antes queda en _archive."));
     body.push(note(format!("Tus datos se guardan en {}", form.config.store.dir().display())));
     let logs = form.config.store.dir().join("logs");
     body.push(line(8.0, vec![small_button("Abrir el registro de la app", Kind::Ghost, move || {
@@ -637,5 +660,5 @@ fn ports_panel(form: &SettingsForm) -> BoxedWidget {
 }
 
 pub fn page(form: &SettingsForm) -> BoxedWidget {
-    scroll_page(&form.scroll, vec![columns(vec![profile_panel(form), appearance_panel(form)], vec![boot_panel(form), backup_panel(form)]), ports_panel(form)])
+    scroll_page(&form.scroll, vec![columns(vec![profile_panel(form), appearance_panel(form)], vec![boot_panel(form), backup_panel(form), version_panel(form)]), ports_panel(form)])
 }

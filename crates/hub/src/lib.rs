@@ -30,6 +30,7 @@ pub mod chat_mood;
 pub mod chat_style;
 pub mod kick_account;
 pub mod mic;
+pub mod update;
 pub mod whisper;
 pub mod kick;
 pub mod kick_events;

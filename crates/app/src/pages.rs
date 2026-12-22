@@ -2,7 +2,7 @@
 
 use crate::kit::*;
 use crate::theme::*;
-use crate::{chat_text, settings_page, tools, Row, Ui, MAX_CHAT};
+use crate::{chat_text, requirements, settings_page, tools, Row, Ui, MAX_CHAT};
 use creamui_core::layout::{AlignItems, Dimension, FlexWrap, LengthPercentage, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Styled as _, TextAlign};
 use creamui_image::{Image, ImageData, ImageFit};
@@ -189,18 +189,18 @@ pub fn log_line(content: &str) -> BoxedWidget {
 
 pub fn home(ui: &Ui) -> BoxedWidget {
     let tts = ui.tts.get();
-    let requirement = |name: &str, ok: bool, missing: &str| {
-        let badge = if ok { status_badge(Light::Ok, "Instalado") } else { status_badge(Light::Warn, missing) };
-        status_row(Box::new(label(name, pal().ink, 13.0)), badge)
-    };
     let (light, content) = server_light(ui.server.get());
-    let mut needs = vec![
-        status_row(Box::new(label("Servidor local", pal().ink, 13.0)), status_badge(light, content)),
-        requirement("Voces neuronales", tts.neural_engine, "Falta el motor"),
-        requirement("Voces en línea", tts.online_engine, "Falta edge-tts"),
-    ];
-    if !tts.online_engine {
-        needs.push(note("Las voces en línea necesitan el paquete edge-tts. Lo demás anda igual."));
+    let mut needs = vec![status_row(Box::new(label("Servidor local", pal().ink, 13.0)), status_badge(light, content))];
+    needs.extend(ui.port_problems.get().iter().map(note));
+    let mut found = ui.found.get();
+    // El micrófono también sirve con faster-whisper de Python: lo informa Personajes IA
+    found.whisper |= ui.aichar.as_ref().is_some_and(|page| page.has_recognition());
+    for need in requirements::list(found, tts.neural_engine, tts.online_engine) {
+        let badge = if need.ok { status_badge(Light::Ok, "Instalado") } else { status_badge(Light::Warn, need.missing) };
+        needs.push(status_row(Box::new(label(need.name, pal().ink, 13.0)), badge));
+        if !need.ok {
+            needs.push(note(need.help));
+        }
     }
     let mut page = vec![columns(vec![panel("Estado general", vec![rows(7.0, status_rows(ui))])], vec![panel("Requisitos", vec![rows(7.0, needs)])])];
 

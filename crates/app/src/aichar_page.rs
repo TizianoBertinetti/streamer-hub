@@ -213,6 +213,11 @@ impl AiCharPage {
         self.apply_mic();
     }
 
+    /// Si ya se sabe que hay con qué pasar la voz a texto.
+    pub fn has_recognition(&self) -> bool {
+        self.whisper.get() == Some(true)
+    }
+
     pub fn on_mic(&self, event: MicEvent) {
         match event {
             MicEvent::State(state) => {

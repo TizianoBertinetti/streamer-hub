@@ -69,8 +69,11 @@ pub fn parse_answer(line: &str) -> Option<Result<Transcript, String>> {
 }
 
 /// Versión fija de whisper.cpp que se baja (la oficial, solo procesador, unos 9 MB).
+/// El SHA-256 es el que publica GitHub para ese archivo: si cambia la versión, hay que cambiar los dos.
 pub const ENGINE_URL: &str = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip";
-const MODELS_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
+const ENGINE_SHA256: &str = "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b";
+/// Los modelos, de una revisión fija del repositorio (no de `main`, que puede cambiar).
+const MODELS_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
 const CLI: &str = "whisper-cli.exe";
 const SETTINGS: &str = "whisper.json";
 
@@ -80,6 +83,15 @@ pub fn model_file(model: &str) -> &'static str {
         "medium" => "ggml-medium-q5_0.bin",
         "large-v3-turbo" => "ggml-large-v3-turbo-q5_0.bin",
         _ => "ggml-small-q5_1.bin",
+    }
+}
+
+/// El SHA-256 de cada archivo en la revisión fija.
+fn model_sha256(model: &str) -> &'static str {
+    match model {
+        "medium" => "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+        "large-v3-turbo" => "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        _ => "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
     }
 }
 
@@ -137,7 +149,7 @@ pub async fn install_engine(dir: &Path, model: &str, progress: impl Fn(f64)) -> 
 
 async fn download_engine(dir: &Path, progress: &impl Fn(f64)) -> Result<(), String> {
     let zip = dir.join("whisper.zip");
-    crate::tts_external::download_file(ENGINE_URL, &zip, &|f| progress(f * 0.05)).await?;
+    crate::tts_external::download_checked(ENGINE_URL, &zip, Some(ENGINE_SHA256), &|f| progress(f * 0.05)).await?;
     let (from, to) = (zip.clone(), dir.to_path_buf());
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let file = std::fs::File::open(&from).map_err(|e| e.to_string())?;
@@ -167,7 +179,7 @@ async fn ensure_model(dir: &Path, model: &str, progress: &impl Fn(f64)) -> Resul
     let path = dir.join("models").join(file);
     if !path.is_file() {
         tokio::fs::create_dir_all(dir.join("models")).await.map_err(|e| e.to_string())?;
-        crate::tts_external::download_file(&format!("{MODELS_URL}{file}"), &path, progress).await.map_err(|e| format!("No se pudo bajar el modelo: {e}"))?;
+        crate::tts_external::download_checked(&format!("{MODELS_URL}{file}"), &path, Some(model_sha256(model)), progress).await.map_err(|e| format!("No se pudo bajar el modelo: {e}"))?;
     }
     Ok(path)
 }
@@ -339,6 +351,16 @@ mod tests {
         let wav = to_wav(&samples);
         assert_eq!((&wav[..4], &wav[36..40], wav.len()), (&b"RIFF"[..], &b"data"[..], 48));
         assert_eq!(i16::from_le_bytes([wav[46], wav[47]]), -32767);
+    }
+
+    #[test]
+    fn lo_que_se_baja_tiene_revision_fija_y_hash() {
+        assert!(!MODELS_URL.contains("/main/"));
+        let hashes = [ENGINE_SHA256, model_sha256("small"), model_sha256("medium"), model_sha256("large-v3-turbo")];
+        for (i, hash) in hashes.iter().enumerate() {
+            assert!(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()), "{hash}");
+            assert!(!hashes[i + 1..].contains(hash));
+        }
     }
 
     #[test]

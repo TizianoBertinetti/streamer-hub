@@ -41,7 +41,7 @@ const fn nav_of(key: &str, title: &'static str) -> &'static str {
 
 /// Los textos de `descriptions` en `create_home_page`.
 const fn card_of(key: &str) -> &'static str {
-    const CARDS: [(&str, &str); 18] = [
+    const CARDS: &[(&str, &str)] = &[
         ("multichat", "Chat unificado de Kick, TikTok, Twitch y YouTube."),
         ("tts", "Lectura en voz alta del chat, los canjes y las alertas."),
         ("deck", "Botonera con hotkeys globales y control de OBS."),
@@ -98,6 +98,18 @@ pub const INDEX: &[Entry] = &[
     tool("settings", "19", "Ajustes", "Perfil de Kick, puertos y fuentes para OBS."),
 ];
 
+/// Lo único usado en un directo real hasta ahora (leer el chat) y lo que no depende de nada de afuera.
+const STABLE: [&str; 3] = ["home", "multichat", "settings"];
+
+/// La descripción del encabezado, con el aviso en lo que todavía no se probó en vivo.
+pub fn description(tool: &Tool) -> String {
+    if STABLE.contains(&tool.key) {
+        tool.description.to_string()
+    } else {
+        format!("{} Experimental: todavía no se probó en un directo real.", tool.description)
+    }
+}
+
 pub fn tools() -> impl Iterator<Item = &'static Tool> {
     INDEX.iter().filter_map(|e| match e {
         Entry::Tool(t) => Some(t),
@@ -108,6 +120,13 @@ pub fn tools() -> impl Iterator<Item = &'static Tool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marca_como_experimental_lo_no_probado() {
+        for t in tools() {
+            assert_eq!(description(t).contains("Experimental"), !STABLE.contains(&t.key), "{}", t.key);
+        }
+    }
 
     #[test]
     fn numeros_correlativos_y_claves_unicas() {

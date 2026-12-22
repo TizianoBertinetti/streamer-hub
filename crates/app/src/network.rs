@@ -79,12 +79,19 @@ pub fn network(
         let mut video = tokio::time::interval(Duration::from_millis(33));
         video.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut pending: Vec<HubEvent> = Vec::new();
-        match hub::server::start(config.clone(), bus.clone()).await {
-            Ok(()) => pending.push(HubEvent::Server(true)),
-            Err(e) => {
-                pending.push(HubEvent::Server(false));
-                pending.push(HubEvent::Log(format!("× {e}")));
-            }
+        let failed = hub::server::start(config.clone(), bus.clone()).await;
+        pending.push(HubEvent::Server(failed.len() < config.tools.len()));
+        pending.extend(failed.iter().map(|problem| HubEvent::Log(format!("× {problem}"))));
+        if !failed.is_empty() {
+            pending.push(HubEvent::PortProblems(failed));
+        }
+        if hub::update::enabled(&config.store.settings()) {
+            let bus = bus.clone();
+            tokio::spawn(async move {
+                if let Some(version) = hub::update::check(env!("CARGO_PKG_VERSION")).await {
+                    bus.send_app(HubEvent::NewVersion(version));
+                }
+            });
         }
         let mut accounts = config.accounts();
         if accounts.kick.is_empty() && std::env::var("HUB_KICK").is_err() {

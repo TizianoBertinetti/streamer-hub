@@ -1,4 +1,4 @@
-//! Mete dentro del `.exe` el ícono y los overlays, así la app anda sola en cualquier PC.
+//! Mete dentro del `.exe` el ícono, los datos de versión y los overlays, así la app anda sola en cualquier PC.
 
 use std::path::{Path, PathBuf};
 
@@ -76,6 +76,10 @@ fn embed_overlays() {
 fn main() {
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=assets/streamer_hub.ico");
-    embed_resource::compile("app.rc", embed_resource::NONE).manifest_optional().expect("no se pudo incluir el ícono");
+    // La única versión es la del Cargo.toml del workspace
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let commas = format!("{},{},{},0", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"), env!("CARGO_PKG_VERSION_PATCH"));
+    let macros = [format!("VERSION_COMMAS={commas}"), format!("VERSION_TEXT=\"{version}\"")];
+    embed_resource::compile("app.rc", &macros).manifest_optional().expect("no se pudo incluir el ícono");
     embed_overlays();
 }

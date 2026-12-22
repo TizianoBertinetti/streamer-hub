@@ -204,6 +204,10 @@ pub enum HubEvent {
     Tick,
     /// Si el servidor local pudo arrancar.
     Server(bool),
+    /// Puertos de overlays que no se pudieron abrir (los demás andan).
+    PortProblems(Vec<String>),
+    /// Hay una versión más nueva publicada.
+    NewVersion(String),
     /// Resultado de una copia de seguridad: (salió bien, texto).
     BackupNotice(bool, String),
     /// Cómo está la cola del Texto a voz.

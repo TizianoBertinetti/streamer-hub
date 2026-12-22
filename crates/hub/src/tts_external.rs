@@ -47,6 +47,13 @@ pub enum NeuralEvent {
 }
 
 pub(crate) async fn download_file(url: &str, dest: &Path, progress: &impl Fn(f64)) -> Result<(), String> {
+    download_checked(url, dest, None, progress).await
+}
+
+/// Como `download_file`, pero si se sabe el SHA-256 del archivo, uno distinto se borra y no queda en `dest`.
+pub(crate) async fn download_checked(url: &str, dest: &Path, sha256: Option<&str>, progress: &impl Fn(f64)) -> Result<(), String> {
+    use sha2::Digest as _;
+    let mut hasher = sha2::Sha256::new();
     let response = reqwest::get(url).await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
     let total = response.content_length().unwrap_or(0) as f64;
     let part = dest.with_extension("part");
@@ -55,6 +62,7 @@ pub(crate) async fn download_file(url: &str, dest: &Path, progress: &impl Fn(f64
     let mut received = 0.0;
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await.map_err(|e| e.to_string())?;
+        hasher.update(&chunk);
         received += chunk.len() as f64;
         if total > 0.0 {
             progress(received / total);
@@ -62,6 +70,13 @@ pub(crate) async fn download_file(url: &str, dest: &Path, progress: &impl Fn(f64
     }
     tokio::io::AsyncWriteExt::flush(&mut file).await.map_err(|e| e.to_string())?;
     drop(file);
+    if let Some(expected) = sha256 {
+        let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if !got.eq_ignore_ascii_case(expected) {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err("El archivo bajado no coincide con el esperado (SHA-256): no se guardó. Probá de nuevo.".to_string());
+        }
+    }
     let (part, dest) = (part.to_path_buf(), dest.to_path_buf());
     tokio::task::spawn_blocking(move || crate::store::replace_file(&part, &dest)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
@@ -305,6 +320,30 @@ mod tests {
     use crate::tts::{default_command_for, short_voice_name};
     use serde_json::json;
     use std::collections::HashSet;
+
+    #[tokio::test]
+    async fn lo_bajado_con_otro_hash_no_queda_guardado() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/archivo", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let _ = socket.read(&mut [0; 2048]).await;
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhola").await;
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("hub_hash_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("modelo.bin");
+        let wrong = "0".repeat(64);
+        assert!(download_checked(&url, &dest, Some(&wrong), &|_| {}).await.unwrap_err().contains("SHA-256"));
+        assert!(!dest.exists() && !dest.with_extension("part").exists());
+        // El SHA-256 de «hola»
+        let right = "b221d9dbb083a7f33428d7c2a3c3198ae925614d70210e28716ccaa7cd4ddb79";
+        download_checked(&url, &dest, Some(right), &|_| {}).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"hola");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn nombres_y_comandos_sin_repetir() {

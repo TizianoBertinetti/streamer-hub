@@ -4,12 +4,13 @@
 //! minimizó y la bandeja está activada, la saca de la barra de tareas.
 
 use crate::theme::is_dark;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use winreg::enums::HKEY_CURRENT_USER;
@@ -130,8 +131,34 @@ fn remove_icon() {
     }
 }
 
-/// Saca el ícono antes de cerrar: si no, queda uno fantasma hasta pasarle el mouse.
+/// Deja la marca de «la app está abierta» que mira el desinstalador (`tools/instalador.iss`). Windows la borra
+/// al terminar el proceso.
+pub fn mark_running() {
+    // SAFETY: el nombre es una constante; el identificador no se cierra a propósito.
+    if let Err(e) = unsafe { CreateMutexW(None, false, w!("StreamerHubRustAbierta")) } {
+        tracing::warn!("No se pudo marcar la app como abierta: {e}");
+    }
+}
+
+thread_local! {
+    static ON_EXIT: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Algo para hacer antes de cerrar. Se anota y se corre en el hilo de la interfaz.
+pub fn on_exit(action: impl FnOnce() + 'static) {
+    ON_EXIT.with(|list| list.borrow_mut().push(Box::new(action)));
+}
+
+fn run_exit_actions() {
+    for action in ON_EXIT.with(|list| list.take()) {
+        action();
+    }
+}
+
+/// Lo que va antes de cerrar, sea desde la ventana o después de importar una copia. Además saca el ícono: si
+/// no, queda uno fantasma hasta pasarle el mouse.
 pub fn shutdown() {
+    run_exit_actions();
     remove_icon();
 }
 
@@ -283,6 +310,16 @@ pub fn start(tray: bool, start_minimized: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn al_cerrar_corre_lo_anotado_una_sola_vez() {
+        let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counter = runs.clone();
+        on_exit(move || counter.set(counter.get() + 1));
+        run_exit_actions();
+        run_exit_actions();
+        assert_eq!(runs.get(), 1);
+    }
 
     #[test]
     fn el_arranque_con_windows_se_anota_y_se_borra() {
