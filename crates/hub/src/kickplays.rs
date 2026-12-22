@@ -199,6 +199,8 @@ impl Held {
 enum KeyOrder {
     Press(Vec<String>, Duration),
     ReleaseAll,
+    /// Suelta todo y avisa cuando terminó (al cerrar la app).
+    ReleaseAllNow(Sender<()>),
 }
 
 /// Hilo que aprieta y suelta las teclas a tiempo, sin depender de la interfaz.
@@ -210,6 +212,10 @@ fn key_worker(keyboard: Arc<dyn Keyboard>) -> Sender<KeyOrder> {
             match inbox.recv_timeout(held.next_wait()) {
                 Ok(KeyOrder::Press(keys, hold)) => held.press(keyboard.as_ref(), keys, hold),
                 Ok(KeyOrder::ReleaseAll) => held.release_all(keyboard.as_ref()),
+                Ok(KeyOrder::ReleaseAllNow(done)) => {
+                    held.release_all(keyboard.as_ref());
+                    let _ = done.send(());
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
                     held.release_all(keyboard.as_ref());
@@ -265,6 +271,13 @@ impl KickPlays {
     /// Los comandos ejecutados desde la última vez.
     pub fn take_executed(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.executed)
+    }
+
+    /// Suelta ya las teclas apretadas y espera a que el hilo de teclas lo haga. Para antes de cerrar la app:
+    /// si el proceso termina con una tecla abajo, el juego la sigue viendo apretada.
+    pub fn release_now(&self) -> bool {
+        let (done, wait) = channel();
+        self.orders.send(KeyOrder::ReleaseAllNow(done)).is_ok() && wait.recv_timeout(Duration::from_millis(500)).is_ok()
     }
 
     pub fn take_state_dirty(&mut self) -> bool {
@@ -540,6 +553,17 @@ mod tests {
         *keyboard.process.lock().unwrap() = "gta_sa.exe".to_string();
         *keyboard.title.lock().unwrap() = "OBS".to_string();
         assert!(!e.window_ok());
+    }
+
+    #[test]
+    fn al_cerrar_suelta_las_teclas_apretadas() {
+        let (mut e, keyboard) = engine();
+        e.settings["commands"] = json!([{ "command": "w", "keys": "W", "hold_ms": 5000 }]);
+        e.handle_chat(&chat("ana", "w"), 0.0);
+        assert_eq!(e.take_executed().len(), 1);
+        assert!(e.release_now());
+        let pressed = keyboard.pressed.lock().unwrap().clone();
+        assert_eq!(pressed, vec![("W".to_string(), true), ("W".to_string(), false)]);
     }
 
     #[test]

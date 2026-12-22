@@ -149,6 +149,8 @@ fn main() {
     ui.points = points;
     ui.emotes = emotes;
     ui.videoshare = videoshare;
+    // Al cerrar hay que soltar las teclas de Kick Plays antes de que termine el proceso
+    let kickplays_on_exit = kickplays.clone();
     ui.kickplays = kickplays;
     ui.chaos = chaos;
     ui.deck = deck;
@@ -206,5 +208,8 @@ fn main() {
             );
         })
         .run();
+    if let Some(page) = kickplays_on_exit {
+        page.engine.borrow().release_now();
+    }
     win::shutdown();
 }
