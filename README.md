@@ -1,18 +1,46 @@
 # Streamer Hub
 
 [![CI](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/TizianoBertinetti/streamer-hub/actions/workflows/ci.yml)
-![Rust](https://img.shields.io/badge/Rust-Tokio-B7410E?logo=rust&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&logoColor=white)
-![TypeScript](https://img.shields.io/badge/relay-TypeScript%20%2B%20Cloudflare-3178C6?logo=typescript&logoColor=white)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue)](LICENSE)
 
-Todo lo que un streamer usa en varios programas, en una sola app de escritorio.
+App de escritorio para Windows que junta en un solo programa lo que un streamer suele tener en varios: el chat de Kick, Twitch, YouTube y TikTok, las alertas, el texto a voz, los clips y la botonera. Es un ejecutable nativo en Rust; la versión anterior, en Python y Node, ocupaba casi 1 GB instalada.
 
-Chat de Kick, Twitch, YouTube y TikTok en un solo lugar, alertas y overlays para OBS, texto a voz, clips automáticos, personajes con IA que responden al chat y herramientas para la comunidad. Es un programa nativo en Rust para Windows; la versión anterior, en Python y Node, ocupaba casi 1 GB instalada.
+Los overlays (chat, alertas, metas, encuestas, Lienzo y más) los sirve la propia app en tu PC, y se agregan a OBS como fuentes de navegador.
 
 > **Es una beta (0.1.0).** Lo único usado en un directo real hasta ahora es leer el chat. El resto pasa los tests pero no se probó en vivo, y la app lo marca como «Experimental».
 
-## Requisitos
+![Pantalla de inicio de Streamer Hub](docs/capturas/app.png)
+
+## Qué hace
+
+| Módulo | Qué hace |
+|---|---|
+| Chat unificado | Kick, Twitch, YouTube y TikTok juntos, con insignias, emotes, menciones, filtros, escribir y moderar desde la app, y una ventana flotante. |
+| Alertas y overlays para OBS | Follows, subs, regalos, raids, bits, Super Chats y KICKs, con sonidos e imágenes propios, 12 overlays servidos por la app (chat, alertas, metas, encuestas…) y temas editables en vivo. |
+| Lienzo | Chat, alertas, textos e imágenes en una sola fuente de OBS, ubicados arrastrándolos en la app. |
+| Texto a voz | Voces de Windows, neuronales (Piper) y en línea, con `!voz`, permisos, filtros, diccionario, cola y plantillas para las alertas. |
+| Clipper | Detecta los mejores momentos por picos de chat y de voz, los edita en 9:16 con subtítulos (Whisper), música, textos y recorte que sigue la cara, y los sube a YouTube. |
+| Personajes IA | Responden al chat con Gemini u OpenAI, con voz, avatar PNG o Live2D, moderación y límites de uso. |
+| Comunidad | Puntos, casino, sorteos, votaciones y metas, comandos propios, mensajes automáticos, VideoShare, pedidos de canciones y Kick Plays. |
+| Control Deck | Botonera y atajos globales para OBS, con reglas que reaccionan a los eventos del stream. |
+| Chaos Mod | El chat vota efectos en GTA San Andreas y Red Dead Redemption 2. |
+| Streamlabs y StreamElements | Sus donaciones entran como alertas. |
+
+## Descargar e instalar
+
+Las descargas están en [Releases](https://github.com/TizianoBertinetti/streamer-hub/releases/latest). Si todavía no hay ninguna publicada, no hay nada para bajar: hay que [compilarlo](#compilar-y-probar).
+
+1. Bajá `StreamerHub-<versión>-instalador.exe` (o `-portable.zip` si preferís no instalar).
+2. Opcional, para verificar la descarga: en PowerShell, `Get-FileHash .\StreamerHub-<versión>-instalador.exe` y compará con `SHA256SUMS.txt` de la misma release.
+3. Ejecutalo. **Todavía no está firmado**, así que SmartScreen puede mostrar «Windows protegió su PC»: «Más información» → «Ejecutar de todas formas». Algún antivirus puede desconfiar, porque la app registra atajos globales, puede apretar teclas (Kick Plays) y trae un mod `.asi` para RDR2. Hacelo solo si lo bajaste de la página de arriba.
+4. Se instala para tu usuario, sin permisos de administrador, en `%LOCALAPPDATA%\Programs\Streamer Hub`.
+
+El zip portable se descomprime en cualquier carpeta y se abre `streamer_hub.exe`; los ajustes quedan igual en `%APPDATA%\Streamer Hub`.
+
+Para actualizar, bajá la versión nueva e instalala encima (cerrá antes la app). Cuando hay una, la app lo avisa abajo; se apaga en Ajustes → Versión.
+
+### Requisitos
 
 - Windows 10 u 11 de 64 bits.
 - [OBS Studio](https://obsproject.com/) para mostrar los overlays.
@@ -32,29 +60,6 @@ Algunas herramientas piden algo más. La app no instala nada sola: en **Inicio �
 | Chaos Mod de Red Dead Redemption 2 | [Script Hook RDR2](http://www.dev-c.com/rdr2/scripthookrdr2/), que trae el cargador de ASI (`dinput8.dll`) | se copian a mano a la carpeta del juego; el mod lo instala la app. Solo modo historia |
 | Clipper → subir a YouTube | un ID de cliente OAuth tuyo | se crea en un proyecto de [Google Cloud](https://console.cloud.google.com/) y se carga en la app |
 
-## Descargar e instalar
-
-Las descargas están en [Releases](https://github.com/TizianoBertinetti/streamer-hub/releases/latest). Si todavía no hay ninguna publicada, no hay nada para bajar: hay que [compilarlo](#compilar).
-
-1. Bajá `StreamerHub-<versión>-instalador.exe` (o `-portable.zip` si preferís no instalar).
-2. Opcional, para verificar la descarga: en PowerShell, `Get-FileHash .\StreamerHub-<versión>-instalador.exe` y compará con `SHA256SUMS.txt` de la misma release.
-3. Ejecutalo. **Todavía no está firmado**, así que SmartScreen puede mostrar «Windows protegió su PC»: «Más información» → «Ejecutar de todas formas». Algún antivirus puede desconfiar, porque la app registra atajos globales, puede apretar teclas (Kick Plays) y trae un mod `.asi` para RDR2. Hacelo solo si lo bajaste de la página de arriba.
-4. Se instala para tu usuario, sin permisos de administrador, en `%LOCALAPPDATA%\Programs\Streamer Hub`.
-
-El zip portable se descomprime en cualquier carpeta y se abre `streamer_hub.exe`; los ajustes quedan igual en `%APPDATA%\Streamer Hub`.
-
-Para actualizar, bajá la versión nueva e instalala encima (cerrá antes la app). Cuando hay una, la app lo avisa abajo; se apaga en Ajustes → Versión.
-
-## Primer uso
-
-1. El asistente te pide tu usuario de Kick. TikTok, Twitch y YouTube se cargan después en Chat → Panel.
-2. En OBS: Herramientas → Ajustes del servidor WebSocket → habilitarlo, y copiá la contraseña en el asistente (sirve para el Control Deck, las reglas y el Clipper; se puede saltear).
-3. Agregá cada link que muestra la app como Fuente → Navegador (1920×1080). Todos están en Ajustes → Puertos y fuentes para OBS.
-4. Mandá una alerta de prueba: tiene que verse en la escena.
-5. Cada herramienta tiene un botón «Ayuda» arriba a la derecha.
-
-Los overlays usan los puertos 3000 a 3011 de tu PC. Si otro programa ocupa uno, los demás andan igual: Inicio dice cuál es, y se cambia en Ajustes.
-
 ### Desinstalar
 
 Cerrá la app (clic derecho en el ícono de la bandeja → Salir) y desinstalala desde Configuración → Aplicaciones de Windows. En la versión portable, borrá la carpeta.
@@ -65,101 +70,77 @@ Quedan y hay que borrar a mano si querés sacar todo: `%APPDATA%\Streamer Hub` (
 
 La app instalada no encuentra sola los datos de aquella versión. En la app vieja exportá la copia de seguridad y en esta usá Ajustes → Copia de seguridad → Importar. Entran los ajustes (sin claves), los usuarios, y los sonidos y personajes; los puntos y los emotes no.
 
-## Qué hace
+## Primer uso
 
-| Módulo | Qué hace |
-|---|---|
-| Chat unificado | Kick, Twitch, YouTube y TikTok juntos, con insignias, emotes, menciones, filtros, escribir y moderar desde la app, y una ventana flotante. |
-| Alertas y overlays para OBS | Follows, subs, regalos, raids, bits, Super Chats y KICKs, con sonidos e imágenes propios, 12 overlays servidos por la app (chat, alertas, metas, encuestas…) y temas editables en vivo. |
-| Lienzo | Chat, alertas, textos e imágenes en una sola fuente de OBS, ubicados arrastrándolos en la app. |
-| Texto a voz | Voces de Windows, neuronales (Piper) y en línea, con `!voz`, permisos, filtros, diccionario, cola y plantillas para las alertas. |
-| Clipper | Detecta los mejores momentos por picos de chat y de voz, los edita en 9:16 con subtítulos (Whisper), música, textos y recorte que sigue la cara, y los sube a YouTube. |
-| Personajes con IA | Responden al chat con Gemini u OpenAI, con voz, avatar PNG o Live2D, moderación y límites de uso. |
-| Comunidad | Puntos, casino, sorteos, votaciones y metas, comandos propios, mensajes automáticos, VideoShare, pedidos de canciones y Kick Plays. |
-| Control Deck | Botonera y atajos globales para OBS, con reglas que reaccionan a los eventos del stream. |
-| Chaos Mod | El chat vota efectos en GTA San Andreas y Red Dead Redemption 2. |
-| Streamlabs y StreamElements | Sus donaciones entran como alertas. |
+1. El asistente te pide tu usuario de Kick. TikTok, Twitch y YouTube se cargan después en Chat → Panel.
+2. En OBS: Herramientas → Ajustes del servidor WebSocket → habilitarlo, y copiá la contraseña en el asistente (sirve para el Control Deck, las reglas y el Clipper; se puede saltear).
+3. Agregá cada link que muestra la app como Fuente → Navegador (1920×1080). Todos están en Ajustes → Puertos y fuentes para OBS.
+4. Mandá una alerta de prueba: tiene que verse en la escena.
+5. Cada herramienta tiene un botón «Ayuda» arriba a la derecha.
 
-## Arquitectura
+Los overlays usan los puertos 3000 a 3011 de tu PC. Si otro programa ocupa uno, los demás andan igual: Inicio dice cuál es, y se cambia en Ajustes (se aplica al reiniciar la app).
+
+## Cómo funciona por dentro
+
+El repositorio tiene tres piezas: el núcleo sin interfaz (`crates/hub`), la ventana (`crates/app`, en [CreamUI](https://github.com/sammwyy/creamui)) y los overlays en HTML (`backend/`), que van dentro del `.exe` y se extraen a `%APPDATA%\Streamer Hub\rust\backend`. Aparte está el relay de Kick (`relay/`), que corre en Cloudflare.
 
 ```mermaid
 flowchart LR
-    subgraph Plataformas
-        K["Kick (Relay oficial o Pusher)"]
-        TW["Twitch"]
-        YT["YouTube"]
-        TK["TikTok"]
+    PL["Twitch, YouTube, TikTok"]
+    KP["Kick: chat público (Pusher)"]
+    KA["Kick: API oficial"]
+
+    subgraph CF["Cloudflare (relay/)"]
+        W["Worker"]
+        DO["Durable Object por canal"]
+        W --> DO
     end
 
-    subgraph Hub["crates/hub (núcleo Tokio)"]
-        ENG["Chat, Alertas, TTS, Clipper, IA y Chaos"]
-        SRV["Servidor axum y Socket.IO"]
+    subgraph EXE["streamer_hub.exe"]
+        CON["Conectores (crates/hub)"]
+        BUS["Bus de eventos"]
+        SRV["axum + Socket.IO, un puerto por herramienta"]
+        TTS["Texto a voz"]
+        UI["Ventana (crates/app)"]
+        CON --> BUS
+        BUS --> SRV
+        BUS --> TTS
+        BUS -->|"lotes cada 100 ms"| UI
     end
 
-    Plataformas --> ENG
-    ENG --- APP["crates/app (ventana CreamUI)"]
-    ENG --> SRV
-    SRV --> OBS["12 Overlays OBS y Lienzo"]
-    ENG --> MODS["Chaos Mods (GTA SA / RDR2)"]
+    PL --> CON
+    KP --> CON
+    KA -->|"webhook firmado"| W
+    DO -->|"WebSocket"| CON
+    SRV --> OBS["Fuentes de navegador en OBS"]
+    CON <-->|"obs-websocket"| OBSW["OBS Studio"]
+    CON <-->|"WebSocket local"| MOD["Mods de GTA SA y RDR2"]
 ```
 
-## Relay oficial de Kick
+Todo pasa por el bus: los conectores de cada plataforma publican mensajes y alertas, y el bus los reparte a los overlays (Socket.IO), a la voz y a la ventana. Las herramientas tienen un motor en `crates/hub` que no toca red ni procesos y una página en `crates/app`, así que sus reglas se prueban sin conectarse a nada.
 
-Kick manda sus eventos oficiales solo por webhook y pide una clave secreta que no puede viajar en un `.exe`. Por eso la cuenta de Kick pasa por un relay publicado una sola vez para todos: [`relay/`](relay/), en TypeScript sobre Cloudflare Workers y Durable Objects, con un panel web en Next.js e historial de streams resumido por IA ([README del relay](relay/README.md)).
+Decisiones técnicas, con lo que costaron:
 
-Con la cuenta conectada, el canal propio llega por el relay. Si en Chat → Panel se escribe el canal de otra persona, se lee por el chat público, y comandos, puntos y lista de moderación quedan en pausa para Kick.
+- **Un ejecutable nativo en Rust en vez de PySide6 y Node.** Baja el peso y el consumo: el `.exe` pesa unos 33 MB, y con el chat de un canal grande y los 11 servidores de entonces medimos ~46 MB de RAM y ~3 % de un núcleo (noviembre de 2026, con una versión anterior). Costo: hubo que reescribir las herramientas y portar sus tests.
+- **Lotes de 100 ms hacia la ventana, en vez de un aviso por evento.** En una prueba con 200 mensajes por segundo, la ventana pasó de 91 % a 14 % de un núcleo. Costo: hasta 100 ms de demora en pantalla.
+- **Colas con tope (4.096 eventos).** Si algo se atrasa, se pierden eventos y queda en el registro, en vez de frenar la lectura del chat o crecer sin límite.
+- **Kick por un relay en Cloudflare.** Kick entrega sus eventos oficiales solo por webhook a una URL pública y pide una clave secreta, y ninguna de las dos cosas puede ir dentro de un `.exe`. Costo: todos dependen de una cuenta y una app de Kick del autor; por eso la app también lee el chat público sin cuenta. Con la cuenta conectada, el canal propio llega por el relay; si en Chat → Panel se escribe el canal de otra persona, se lee por el chat público y los comandos, los puntos y la moderación quedan en pausa para Kick.
+- **El Lienzo se guarda por el canal interno de WebView2, no por HTTP.** Una página cualquiera abierta en la PC no puede mandar una escena. Costo: el editor solo guarda dentro de la app.
 
-## Tamaño y rendimiento
+El servidor local escucha solo en `127.0.0.1`, comprueba `Host` y `Origin` contra los puertos propios y no acepta escrituras por HTTP.
 
-`streamer_hub.exe` pesa unos 33 MB (32.998.400 bytes, compilado en diciembre de 2026). Los 14,9 MB que figuraban antes son de la primera versión (18/11/2026), que tenía unas 9.800 líneas de Rust; hoy son unas 43.000, con todas las herramientas portadas después.
-
-Reparto aproximado, medido con el mapa del enlazador en una compilación sin LTO de 33,1 MB, anterior al mod de RDR2 actual (unos 0,3 MB más grande):
-
-| Parte | MB |
-|---|---|
-| Ventana y herramientas (`crates/app`, incluye código genérico de librerías y 1,3 MB de overlays y mod) | ~11,7 |
-| Núcleo (`crates/hub`) | ~6,9 |
-| Interfaz, texto e imágenes (CreamUI y sus librerías, WebView2) | ~4,6 |
-| Red y TLS | ~4,6 |
-| Expresiones regulares | ~1,7 |
-| `espeak-ng` | ~0,5 |
-| Otras librerías, runtime de C++ y datos sin atribuir | el resto |
-
-El motor de voces (`motor-voz`, unos 27 MB) va aparte.
-
-Las mediciones de memoria y procesador son de una versión anterior (noviembre de 2026) y no se repitieron con esta:
-
-- Con el chat en vivo de un canal grande y 11 servidores: ~46 MB de RAM y ~3 % de un núcleo.
-- Con las 4 plataformas a la vez (Kick ~25 mensajes/s + Twitch + YouTube + TikTok): ~53 MB de RAM y ~13 % de un núcleo.
-- Con una voz neuronal cargada: ~255 MB de RAM.
-
-## Limitaciones
-
-- Solo Windows.
-- Sin firma de código todavía.
-- Sin probar en vivo: alertas en OBS, texto a voz, Clipper, Personajes IA, juegos, puntos y el resto de lo marcado «Experimental». El instalador tampoco se probó en una Windows recién instalada.
-- El relay de Kick depende de un servidor y una app de Kick del autor: puede caerse o tener límites.
-- Kick (chat por Pusher), YouTube y TikTok se leen sin API oficial (ver más abajo).
-
-## Datos y privacidad
-
-Los ajustes y datos quedan en tu PC, en `%APPDATA%\Streamer Hub`. Si conectás la cuenta de Kick con el relay, tus eventos pasan por un servidor del autor en Cloudflare; algunas herramientas mandan parte del chat a terceros. Está detallado en [Qué datos guarda y a dónde van](backend/POLITICA_DE_DATOS.md). No hay estadísticas de uso ni informes de errores.
-
-## Reportar un problema
-
-Abrí un [issue](https://github.com/TizianoBertinetti/streamer-hub/issues) con la versión (se ve abajo en la app), qué hiciste, qué esperabas y qué pasó. El registro está en `%APPDATA%\Streamer Hub\rust\logs`: revisalo antes de pegarlo y sacá nombres o mensajes de tu chat. Nunca pegues claves.
-
-## Compilar
+## Compilar y probar
 
 Necesita Windows 10/11, [Rust](https://rustup.rs) estable, CMake y Visual Studio Build Tools (para el motor de voces).
 
 ```powershell
 cargo run --release -p app      # la app
 cargo test --workspace          # tests
+cargo clippy --workspace --all-targets -- -D warnings
 ./tools/release.ps1 -OrtDir <ONNX Runtime>   # paquete en dist\ (necesita Python e Inno Setup 6)
 ```
 
-Un tag `vX.Y.Z` corre [release.yml](.github/workflows/release.yml), que deja la release en borrador. Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md).
+Un tag `vX.Y.Z` corre [release.yml](.github/workflows/release.yml), que deja la release en borrador. Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md). El relay, con Node 20 o más nuevo, se arma desde `relay/` (ver su [README](relay/README.md)).
 
 Para probar con otros canales o carpetas, antes de abrir la app:
 
@@ -167,32 +148,37 @@ Para probar con otros canales o carpetas, antes de abrir la app:
 |---|---|
 | `HUB_KICK`, `HUB_TWITCH`, `HUB_YOUTUBE`, `HUB_TIKTOK` | Canal a leer en cada plataforma |
 | `HUB_BACKEND` | Otra carpeta `backend/` en lugar de la que va dentro del `.exe` |
-| `HUB_PORT_OFFSET` | Corre todos los puertos (3100–3110) |
+| `HUB_PORT_OFFSET` | Corre todos los puertos (3100–3111 con 100) |
+| `HUB_DATA_DIR` | Otra carpeta de datos, para no tocar los reales |
 
 Servidor sin ventana: `cargo run -p hub --example serve -- <carpeta backend> <kick> <corrimiento> <twitch> <youtube> <tiktok>` (`-` deja una plataforma sin conectar).
 
-## Detalles técnicos
+## Limitaciones
 
-- **Ajustes:** `%APPDATA%\Streamer Hub\rust`. Cada guardado deja una copia `.bak`; si un archivo se daña, la app vuelve a esa copia y conserva el dañado como `.danado`.
-- **Qué trae el `.exe`:** los overlays, los efectos y el mod de RDR2. Los extrae a `%APPDATA%\Streamer Hub\rust\backend`. No trae el motor de voces neuronales, `edge-tts`, el reconocimiento de voz ni Live2D.
-- **Texto a voz:** voces de Windows (SAPI), sin nada extra; neuronales (Piper), con `espeak-ng` y ONNX Runtime en la carpeta `motor-voz`; y en línea con `edge-tts`, que manda el texto a Microsoft. Las voces SAPI de 32 bits (Loquendo) no cargan.
+- Solo Windows.
+- Sin firma de código todavía.
+- Sin probar en vivo: alertas en OBS, texto a voz, Clipper, Personajes IA, juegos, puntos y el resto de lo marcado «Experimental». El instalador tampoco se probó en una Windows recién instalada.
+- El relay de Kick depende de un servidor y una app de Kick del autor: puede caerse o tener límites. Si se cae con la sesión iniciada, la app no pasa sola al chat público: hay que desconectar la cuenta.
+- Kick (chat por Pusher, cuando no se usa el relay), YouTube (sin API key) y TikTok (por [Euler Stream](https://www.eulerstream.com/), que sin cuenta tiene un límite de conexiones) se leen igual que en sus páginas web, no por una API oficial. Pueden dejar de andar si la plataforma cambia algo, y sus términos de uso pueden no permitirlo: cada uno lo usa bajo su responsabilidad.
+- El historial del chat guarda como máximo 200 mensajes, aunque se elijan más minutos.
+- Las voces SAPI de 32 bits (Loquendo) no cargan.
+
+## Datos y privacidad
+
+Los ajustes y datos quedan en tu PC, en `%APPDATA%\Streamer Hub\rust`. Cada guardado deja una copia `.bak`; si un archivo se daña, la app vuelve a esa copia y conserva el dañado como `.danado`. Las claves y tokens se cifran con DPAPI, atados a tu usuario de Windows.
+
+Si conectás la cuenta de Kick con el relay, tus eventos pasan por un servidor del autor en Cloudflare; algunas herramientas mandan parte del chat a terceros (Gemini u OpenAI en Personajes IA, Microsoft en las voces en línea). Está detallado en [Qué datos guarda y a dónde van](backend/POLITICA_DE_DATOS.md). No hay estadísticas de uso ni informes de errores.
+
+Notas de terceros:
+
+- **Texto a voz:** voces de Windows (SAPI), sin nada extra; neuronales (Piper), con `espeak-ng` y ONNX Runtime en la carpeta `motor-voz` (unos 27 MB, va aparte del `.exe`); y en línea con `edge-tts`, que manda el texto a Microsoft.
 - **Reconocimiento de voz:** [whisper.cpp](https://github.com/ggml-org/whisper.cpp), que se baja desde Personajes IA junto con el modelo (unos 200 MB en total).
-- **TikTok:** la conexión la firma [Euler Stream](https://www.eulerstream.com/), que sin cuenta tiene un límite de conexiones.
 - **Chaos Mod:** en RDR2 usa [nuestro fork de ChaosModRDR](https://github.com/TizianoBertinetti/ChaosModRDR); en GTA San Andreas, el [Trilogy Chaos Mod](https://github.com/gta-chaos-mod/Trilogy-ASI-Script) original, que se instala aparte.
+- El `.exe` trae los overlays, los efectos y el mod de RDR2. No trae el motor de voces neuronales, `edge-tts`, el reconocimiento de voz ni Live2D.
 
-## Estructura
+## Reportar un problema
 
-| Carpeta | Qué hay |
-|---|---|
-| `crates/hub` | El núcleo sin interfaz: configuración, servidor de overlays (`axum` + Socket.IO), conexión con cada plataforma, alertas, texto a voz y el resto de las herramientas |
-| `crates/app` | La ventana, en [CreamUI](https://github.com/sammwyy/creamui) |
-| `backend/` | Overlays, efectos y recursos que van dentro del `.exe` |
-| `relay/` | El relay oficial de Kick y su panel web ([README](relay/README.md)) |
-| `tools/` | Armado de la release e instalador, avisos de terceros y `generar_alerta.py` (el sonido por defecto) |
-
-## Plataformas sin API oficial
-
-Kick (chat por Pusher, cuando no se usa el relay), YouTube (sin API key) y TikTok (por Euler Stream) se leen igual que en sus páginas web, no por una API oficial. Pueden dejar de andar si la plataforma cambia algo, y sus términos de uso pueden no permitirlo: cada uno lo usa bajo su responsabilidad. Para Kick, el camino oficial es el relay de `relay/`.
+Abrí un [issue](https://github.com/TizianoBertinetti/streamer-hub/issues) con la versión (se ve abajo en la app), qué hiciste, qué esperabas y qué pasó. El registro está en `%APPDATA%\Streamer Hub\rust\logs`: revisalo antes de pegarlo y sacá nombres o mensajes de tu chat. Nunca pegues claves.
 
 ## Licencia
 
