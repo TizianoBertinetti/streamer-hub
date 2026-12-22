@@ -176,11 +176,12 @@ impl ChaosPage {
         let logs = engine.take_logs();
         let state = engine.take_changed().then(|| engine.overlay_state());
         drop(engine);
-        for order in orders {
-            let _ = self.net.send(NetCommand::ChaosLink(order));
-        }
+        // Primero lo pendiente: si la orden es cortar, el `idle` de Detener tiene que salir por la conexión vieja
         for message in outgoing {
             let _ = self.net.send(NetCommand::ChaosSend(message.to_string()));
+        }
+        for order in orders {
+            let _ = self.net.send(NetCommand::ChaosLink(order));
         }
         for effect in fired {
             let _ = self.net.send(NetCommand::OverlayEvent("chaos_effect", effect));
