@@ -1,1 +1,8 @@
 /target
+/dist
+
+# Skills de los agentes: cada uno instala las suyas
+.agents/
+.claude/
+
+*.tsbuildinfo
