@@ -67,4 +67,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = Get-ChildItem dist -File | ForEach-Object FullName
-          gh release create $env:GITHUB_REF_NAME @files --draft --verify-tag --title "Streamer Hub $env:GITHUB_REF_NAME" --notes "Ver CHANGELOG.md. Verificá la descarga con SHA256SUMS.txt."
+          # Las notas son la sección de esta versión en CHANGELOG.md
+          $version = [regex]::Escape($env:GITHUB_REF_NAME.TrimStart('v'))
+          $section = [regex]::Match((Get-Content CHANGELOG.md -Raw -Encoding utf8), "(?ms)^## \[$version\][^\n]*\n(.*?)(?=^## \[|\z)")
+          if (-not $section.Success) { throw "CHANGELOG.md no tiene la sección de $env:GITHUB_REF_NAME" }
+          "$($section.Groups[1].Value.Trim())`n`nVerificá la descarga con SHA256SUMS.txt." | Set-Content "$env:RUNNER_TEMP\notas.md" -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME @files --draft --verify-tag --title "Streamer Hub $env:GITHUB_REF_NAME" --notes-file "$env:RUNNER_TEMP\notas.md"
