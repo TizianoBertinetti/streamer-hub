@@ -37,7 +37,26 @@ pub const NEURAL: [(&str, &str); 8] = [
 
 /// Carpeta de cada voz en el repositorio de Piper.
 const NEURAL_REPO: [&str; 8] = ["es/es_AR/daniela/high/", "es/es_MX/claude/high/", "es/es_MX/ald/medium/", "es/es_ES/davefx/medium/", "es/es_ES/sharvard/medium/", "en/en_US/ryan/high/", "en/en_US/amy/medium/", "pt/pt_BR/faber/medium/"];
-const REPO: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/";
+/// Un commit fijo, con el SHA-256 de cada modelo y de su configuración: lo que se baja es lo que se revisó.
+const REPO: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/";
+const NEURAL_SHA256: [(&str, &str); 8] = [
+    // es_AR-daniela-high
+    ("7ceb1fc0dab349418c5b54a639ae9ee595212d7c9ea422220d8419163d5cc985", "aedbf69647e1d754c62ecf8e0366ca5f16af3e768e3c6b5329af6eb6bde3852b"),
+    // es_MX-claude-high
+    ("3ef40a71ea63852cd8ab7e6fa7d2ecdcfa67a0b47c9c48e3f10e02ee02083ea0", "1afc81f703c0e4cb3b4d7c0dca096b8b54a98806807f0170cf5eb5557723c12d"),
+    // es_MX-ald-medium
+    ("6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10", "94bd0137c7736b2b13ec5c04943e4a0a121b2793ad4bf20c64d625365839edc9"),
+    // es_ES-davefx-medium
+    ("d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07", "7d82d069eccca0f87963bd23c33166fe1ef6d24a6b231543931bfe692397f256"),
+    // es_ES-sharvard-medium
+    ("234dc4cf0fdb53ccb76b9b2c4d7ef1330364762674c1b78c1b62d8608c528a54", "c3d92a576c2fb5ac5120c9feeb6dd09e6577a564e20c75b91981ee1ceb441a90"),
+    // en_US-ryan-high
+    ("b3990d7606e183ec8dbfba70a4607074f162de1a0c412e0180d1ff60bb154eca", "c6d3b98f08315cb4bebf0d49d50fc4ff491b503c64b940cd3d5ca28543b48011"),
+    // en_US-amy-medium
+    ("cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c", "27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5"),
+    // pt_BR-faber-medium
+    ("75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc", "6b6801319e5a70aa4d75c63343515f55d1cd671ecd1ac511586bc16216812261"),
+];
 
 /// Cómo va la bajada de una voz neuronal.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,11 +65,7 @@ pub enum NeuralEvent {
     Done(Result<String, String>),
 }
 
-pub(crate) async fn download_file(url: &str, dest: &Path, progress: &impl Fn(f64)) -> Result<(), String> {
-    download_checked(url, dest, None, progress).await
-}
-
-/// Como `download_file`, pero si se sabe el SHA-256 del archivo, uno distinto se borra y no queda en `dest`.
+/// Baja un archivo; si se pasa su SHA-256 y es otro, se borra y no queda en `dest`.
 pub(crate) async fn download_checked(url: &str, dest: &Path, sha256: Option<&str>, progress: &impl Fn(f64)) -> Result<(), String> {
     use sha2::Digest as _;
     let mut hasher = sha2::Sha256::new();
@@ -87,8 +102,9 @@ pub async fn download_neural(key: &str, progress: impl Fn(f64)) -> Result<String
     let folder = voices_dir();
     tokio::fs::create_dir_all(&folder).await.map_err(|e| e.to_string())?;
     let base = format!("{REPO}{}{key}", NEURAL_REPO[index]);
-    download_file(&format!("{base}.onnx.json"), &folder.join(format!("{key}.onnx.json")), &|_| {}).await?;
-    download_file(&format!("{base}.onnx"), &folder.join(format!("{key}.onnx")), &progress).await?;
+    let (model, settings) = NEURAL_SHA256[index];
+    download_checked(&format!("{base}.onnx.json"), &folder.join(format!("{key}.onnx.json")), Some(settings), &|_| {}).await?;
+    download_checked(&format!("{base}.onnx"), &folder.join(format!("{key}.onnx")), Some(model), &progress).await?;
     Ok(NEURAL[index].1.to_string())
 }
 
