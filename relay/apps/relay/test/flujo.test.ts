@@ -1,6 +1,8 @@
 // Login, pair, /kick y /logout contra un Kick falso
+import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Canal } from '../src/canal';
 import { claveSesion, VIDA_SESION_S } from '../src/sesiones';
 import { codigoDe, iniciarSesion, instalarKickFalso, relay } from './ayudantes';
 
@@ -121,6 +123,30 @@ describe('POST /kick', () => {
         expect(await r.json()).toEqual({ ok: true, data: { is_sent: true, message_id: 'msg-1' } });
         const chat = kick.pedidos.find((p) => p.url.endsWith('/public/v1/chat'));
         expect(JSON.parse(chat?.body ?? '{}')).toMatchObject({ content: 'hola', broadcaster_user_id: 77 });
+    });
+
+    it('los tokens de Kick quedan cifrados, y los guardados antes sin cifrar siguen sirviendo', async () => {
+        const kick = await instalarKickFalso();
+        const { session } = await iniciarSesion();
+        const ns = env.CANAL as DurableObjectNamespace<Canal>;
+        const canal = ns.get(ns.idFromName('77'));
+        const guardado = () => runInDurableObject(canal, (_o, state) => state.storage.get<object>('tokens'));
+        const escribir = () =>
+            relay('/kick', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${session}` },
+                body: JSON.stringify({ method: 'POST', path: '/public/v1/chat', body: { content: 'hola', type: 'user' } }),
+            });
+        expect(Object.keys((await guardado()) ?? {}).sort()).toEqual(['datos', 'iv']);
+        expect((await escribir()).status).toBe(200);
+
+        // Un login viejo, vencido: se renueva con su refresh y queda cifrado
+        await runInDurableObject(canal, (_o, state) =>
+            state.storage.put('tokens', { access: 'viejo', refresh: 'ref-viejo', expiresAt: 0 }),
+        );
+        expect((await escribir()).status).toBe(200);
+        expect(kick.pedidos.filter((p) => p.url.endsWith('/oauth/token')).at(-1)?.body).toContain('ref-viejo');
+        expect(Object.keys((await guardado()) ?? {}).sort()).toEqual(['datos', 'iv']);
     });
 
     it('rechaza lo que no está en la lista', async () => {

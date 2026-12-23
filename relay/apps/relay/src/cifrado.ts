@@ -1,4 +1,4 @@
-// Cifrado de las claves de Anthropic de cada streamer.
+// Cifrado de lo que se guarda de cada streamer: su clave de Anthropic y los tokens de Kick.
 // AES-256-GCM con una clave derivada por HKDF de CLAVE_MAESTRA y el id del canal: una clave cifrada no sirve
 // en otro canal, y la maestra nunca se usa directo.
 

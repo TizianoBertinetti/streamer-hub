@@ -75,14 +75,18 @@ export class Canal extends DurableObject<Env> {
      */
     async preparar(tokens: Tokens, user: UsuarioKick, suscripciones: string[]): Promise<void> {
         const antes = (await this.ctx.storage.get<string[]>('suscripciones')) ?? [];
-        await this.ctx.storage.put({ tokens, user, suscripciones: [...new Set([...antes, ...suscripciones])] });
+        await this.ctx.storage.put({
+            tokens: await this.cifrarTokens(user.id, tokens),
+            user,
+            suscripciones: [...new Set([...antes, ...suscripciones])],
+        });
     }
 
     /** Lo que muestra el panel. */
     async estado(): Promise<EstadoPanel> {
         const [user, tokens, suscripciones, ultimoEvento, ia] = await Promise.all([
             this.usuario(),
-            this.ctx.storage.get<Tokens>('tokens'),
+            this.ctx.storage.get('tokens'),
             this.ctx.storage.get<string[]>('suscripciones'),
             this.ctx.storage.get<number>('ultimoEvento'),
             this.ctx.storage.get<ClaveIA>('ia'),
@@ -246,16 +250,25 @@ export class Canal extends DurableObject<Env> {
         }
     }
 
+    private cifrarTokens(canal: number, tokens: Tokens): Promise<Cifrado> {
+        return cifrar(this.env.CLAVE_MAESTRA, canal, JSON.stringify(tokens));
+    }
+
     private async tokens(): Promise<Tokens> {
-        let tokens = await this.ctx.storage.get<Tokens>('tokens');
-        if (!tokens) throw new Error('sin sesión de Kick');
+        const [user, guardado] = await Promise.all([this.usuario(), this.ctx.storage.get<Cifrado | Tokens>('tokens')]);
+        if (!user || !guardado) throw new Error('sin sesión de Kick');
+        // Los logins viejos los tienen sin cifrar: quedan cifrados al renovarse
+        let tokens =
+            'datos' in guardado
+                ? (JSON.parse(await descifrar(this.env.CLAVE_MAESTRA, user.id, guardado)) as Tokens)
+                : guardado;
         if (Date.now() > tokens.expiresAt - 60 * 1000) {
             tokens = await renovarTokens({
                 refresh: tokens.refresh,
                 clientId: this.env.KICK_CLIENT_ID,
                 clientSecret: this.env.KICK_CLIENT_SECRET,
             });
-            await this.ctx.storage.put('tokens', tokens);
+            await this.ctx.storage.put('tokens', await this.cifrarTokens(user.id, tokens));
         }
         return tokens;
     }
