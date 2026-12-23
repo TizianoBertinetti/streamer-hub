@@ -79,6 +79,24 @@ fn load_or_import(path: &Path, source: &Path) -> Result<Value, String> {
     Ok(value)
 }
 
+/// El estado guardado de una herramienta; si está dañado, su copia anterior. El segundo valor avisa que estaba dañado
+/// (el archivo queda aparte, como `.json.danado`).
+pub(crate) fn load_state(path: &Path) -> (Option<Value>, bool) {
+    if let Some(value) = read_object(path) {
+        return (Some(value), false);
+    }
+    if !path.is_file() {
+        return (None, false);
+    }
+    let _ = replace_file(path, &path.with_extension("json.danado"));
+    (read_object(&backup_path(path)), true)
+}
+
+/// Guarda el estado de una herramienta, dejando el anterior como `.json.bak`.
+pub(crate) fn save_state(path: &Path, value: &Value) -> Result<(), String> {
+    write_object(path, value)
+}
+
 impl Store {
     /// `HUB_DATA_DIR` cambia la carpeta (para pruebas).
     pub fn open(backend_dir: &Path) -> Result<Self, String> {

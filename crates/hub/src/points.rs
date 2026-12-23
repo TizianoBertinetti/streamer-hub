@@ -65,16 +65,19 @@ impl Points {
     /// `legacy`: los saldos de la app en Python, que se leen una sola vez si acá no hay nada.
     pub fn new(settings: Value, path: Option<PathBuf>, legacy: Option<&Path>) -> Self {
         let mut engine = Points { settings, path, balances: HashMap::new(), last_earn: HashMap::new(), last_command: HashMap::new(), dirty: false, logs: Vec::new(), says: Vec::new() };
-        let own = engine.path.clone();
-        if !own.as_deref().is_some_and(|p| engine.load(p)) {
-            engine.dirty = legacy.is_some_and(|p| engine.load(p));
+        let (own, damaged) = engine.path.as_deref().map_or((None, false), crate::store::load_state);
+        if damaged {
+            engine.logs.push(format!("△ El archivo de los puntos estaba dañado: {}. Quedó aparte como points.json.danado.", if own.is_some() { "se usa la copia anterior" } else { "no había copia anterior" }));
+        }
+        if !engine.load(own) {
+            let legacy = legacy.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok());
+            engine.dirty = engine.load(legacy);
         }
         engine
     }
 
-    fn load(&mut self, path: &Path) -> bool {
-        let Some(data) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return false };
-        let Some(items) = data.as_object() else { return false };
+    fn load(&mut self, data: Option<Value>) -> bool {
+        let Some(items) = data.as_ref().and_then(Value::as_object) else { return false };
         self.balances = items
             .iter()
             .filter(|(_, v)| v.is_object())
@@ -87,8 +90,7 @@ impl Points {
     pub fn save(&mut self) -> Result<(), String> {
         let Some(path) = self.path.clone().filter(|_| self.dirty) else { return Ok(()) };
         let data: serde_json::Map<String, Value> = self.balances.iter().map(|(k, b)| (k.clone(), json!({ "name": b.name, "n": b.n }))).collect();
-        let temp = path.with_extension("json.tmp");
-        std::fs::write(&temp, Value::Object(data).to_string()).and_then(|()| crate::store::replace_file(&temp, &path)).map_err(|e| e.to_string())?;
+        crate::store::save_state(&path, &Value::Object(data))?;
         self.dirty = false;
         Ok(())
     }
@@ -386,6 +388,31 @@ mod tests {
         assert_eq!(p.balance("kick", "ana"), 20);
         p.handle_chat(&chat("nightbot", "publicidad"), 0.0);
         assert_eq!(p.balance("kick", "nightbot"), 0);
+    }
+
+    #[test]
+    fn un_archivo_danado_vuelve_a_la_copia_anterior() {
+        let folder = std::env::temp_dir().join(format!("hub_puntos_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("points.json");
+        let open = || Points::new(default_settings(), Some(path.clone()), None);
+        let mut p = open();
+        assert!(p.take_logs().is_empty());
+        for _ in 0..2 {
+            p.add("kick", "ana", 40);
+            p.save().unwrap();
+        }
+        std::fs::write(&path, "{ roto").unwrap();
+        let mut p = open();
+        assert_eq!(p.balance("kick", "ana"), 40);
+        assert!(p.take_logs()[0].contains("copia anterior"));
+        assert!(folder.join("points.json.danado").is_file());
+        // Lo recuperado queda guardado con el próximo cambio
+        p.add("kick", "ana", 1);
+        p.save().unwrap();
+        assert_eq!(open().balance("kick", "ana"), 41);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

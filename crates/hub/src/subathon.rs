@@ -292,7 +292,11 @@ impl Subathon {
 
     fn load(&mut self) {
         let Some(path) = &self.path else { return };
-        let Some(data) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return };
+        let (data, damaged) = crate::store::load_state(path);
+        if damaged {
+            self.log(format!("△ El archivo del extensible estaba dañado: {}.", if data.is_some() { "se usa la copia anterior" } else { "no había copia anterior" }));
+        }
+        let Some(data) = data else { return };
         let Some(state) = data["state"].as_str().filter(|s| ["idle", "running", "paused", "ended"].contains(s)) else { return };
         self.state = state.to_string();
         self.ends_at = data["ends_at"].as_f64().unwrap_or(0.0);
@@ -308,8 +312,7 @@ impl Subathon {
             "state": self.state, "ends_at": self.ends_at, "remaining": self.left, "started_at": self.started_at,
             "added_total": self.added_total, "counted_follows": self.counted_follows,
         });
-        let temp = path.with_extension("json.tmp");
-        if let Err(e) = std::fs::write(&temp, data.to_string()).and_then(|()| crate::store::replace_file(&temp, &path)) {
+        if let Err(e) = crate::store::save_state(&path, &data) {
             self.log(format!("× No se pudo guardar el extensible: {e}"));
         }
     }
