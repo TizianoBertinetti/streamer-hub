@@ -25,7 +25,6 @@ use tokio_tungstenite::tungstenite::Message;
 
 /// Kick bloquea un User-Agent de Chrome si el pedido no viene de un Chrome de verdad: este corto pasa.
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
-const PUSHER: &str = "wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.4.0&flash=false";
 const NO_WINDOW: u32 = 0x0800_0000;
 pub(crate) const VERTICAL: (i64, i64) = (1080, 1920);
 pub const QUALITIES: [(&str, &str); 3] = [("best", "La mejor (fuente)"), ("720", "720p"), ("480", "480p")];
@@ -546,7 +545,7 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Result<String, Option<u16
 }
 
 /// Chat público del canal, por el websocket de Kick.
-async fn run_chat(id: String, room: i64, channel: i64, state: Arc<Mutex<SourceState>>, emit: Emit) {
+async fn run_chat(client: reqwest::Client, id: String, room: i64, channel: i64, state: Arc<Mutex<SourceState>>, emit: Emit) {
     static EMOTE: OnceLock<Regex> = OnceLock::new();
     let emote = EMOTE.get_or_init(|| Regex::new(r"\[emote:\d+:([^\]]+)\]").expect("expresión fija"));
     let set_ok = |ok: bool| {
@@ -557,7 +556,7 @@ async fn run_chat(id: String, room: i64, channel: i64, state: Arc<Mutex<SourceSt
         }
     };
     loop {
-        if let Ok((mut socket, _)) = tokio_tungstenite::connect_async(PUSHER).await {
+        if let Ok((mut socket, _)) = tokio_tungstenite::connect_async(crate::kick::chat_url(&client, &json!(channel)).await).await {
             while let Some(Ok(frame)) = socket.next().await {
                 let Message::Text(text) = frame else { continue };
                 let Ok(message) = serde_json::from_str::<Value>(text.as_str()) else { continue };
@@ -698,7 +697,7 @@ impl Kick {
                 self.state.locked().name = name.to_string();
             }
             if let (None, Some(room)) = (&chat, info["chatroom"]["id"].as_i64()) {
-                chat = Some(tokio::spawn(run_chat(id.clone(), room, info["id"].as_i64().unwrap_or(0), self.state.clone(), self.emit.clone())));
+                chat = Some(tokio::spawn(run_chat(self.client.clone(), id.clone(), room, info["id"].as_i64().unwrap_or(0), self.state.clone(), self.emit.clone())));
             }
             let stream = &info["livestream"];
             let Some(master) = info["playback_url"].as_str().filter(|_| stream["is_live"] == true) else {

@@ -10,7 +10,10 @@ fn connect(platform: Platform, bus: &Bus, channel: String, relay: &Option<(Strin
             let relay = relay.as_ref().filter(|_| !hub::kick::is_foreign(&channel, &[own_kick]));
             bus.update_status(|status| status.kick_channel = relay.is_none().then(|| channel.clone()));
             match relay {
-                Some((url, session)) => hub::kick_account::spawn_relay_chat(bus.clone(), url.clone(), session.clone()),
+                Some((url, session)) => {
+                    let channel = if channel.is_empty() { own_kick.to_string() } else { channel };
+                    hub::kick_account::spawn_relay_chat(bus.clone(), url.clone(), session.clone(), channel)
+                }
                 None => hub::kick::spawn(bus.clone(), channel),
             }
         }

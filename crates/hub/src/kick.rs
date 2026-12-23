@@ -154,6 +154,12 @@ async fn pusher_credentials(http: &reqwest::Client, channel_id: &Value) -> (Stri
     found.unwrap_or_else(|| (FALLBACK_KEY.into(), FALLBACK_CLUSTER.into()))
 }
 
+/// La dirección del chat con la clave vigente.
+pub(crate) async fn chat_url(http: &reqwest::Client, channel_id: &Value) -> String {
+    let (key, cluster) = pusher_credentials(http, channel_id).await;
+    format!("wss://ws-{cluster}.pusher.com/app/{key}?protocol=7&client=js&version=8.4.0&flash=false")
+}
+
 async fn run(
     bus: &Bus,
     http: &reqwest::Client,
@@ -161,10 +167,7 @@ async fn run(
     delay: &mut Duration,
 ) -> Result<(), KickError> {
     let ch = channel_info(http, username).await?;
-    let (key, cluster) = pusher_credentials(http, &ch.channel_id).await;
-    let url = format!(
-        "wss://ws-{cluster}.pusher.com/app/{key}?protocol=7&client=js&version=8.4.0&flash=false"
-    );
+    let url = chat_url(http, &ch.channel_id).await;
     let (ws, _) = tokio_tungstenite::connect_async(&url)
         .await
         .map_err(|e| KickError::Other(format!("No se pudo abrir el chat ({e})")))?;

@@ -679,12 +679,28 @@ pub fn relay_ws_url(base: &str, session: &str, since: u64) -> String {
     url
 }
 
+/// Fallos seguidos del relay antes de leer el chat por la conexión pública (unos 15 segundos).
+const RELAY_TRIES: u32 = 3;
+
+/// La lectura pública mientras no hay relay. Se corta al soltarla.
+struct Backup(JoinHandle<()>);
+
+impl Drop for Backup {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 enum RelayEnd {
     Retry(String),
     Closed(String),
 }
 
-async fn relay_run(bus: &Bus, base: &str, session: &str, official: &mut Official, since: &mut u64, delay: &mut Duration) -> RelayEnd {
+async fn relay_run(bus: &Bus, base: &str, session: &str, official: &mut Official, since: &mut u64, delay: &mut Duration, backup: &mut Option<Backup>) -> RelayEnd {
+    // Lo que ya se leyó por la conexión pública no se vuelve a pedir: repetiría mensajes y alertas
+    if backup.is_some() && bus.status().is_connected(Platform::Kick) {
+        *since = chrono::Utc::now().timestamp_millis().unsigned_abs();
+    }
     let (socket, _) = match tokio_tungstenite::connect_async(relay_ws_url(base, session, *since)).await {
         Ok(pair) => pair,
         Err(tungstenite::Error::Http(response)) if response.status().as_u16() == 401 => {
@@ -694,6 +710,7 @@ async fn relay_run(bus: &Bus, base: &str, session: &str, official: &mut Official
     };
     let (mut tx, mut rx) = socket.split();
     *delay = Duration::from_secs(2);
+    *backup = None;
     bus.set_platform(Platform::Kick, true, "");
     bus.log("○ [Kick] Conectado por el relay oficial");
     let mut ping = tokio::time::interval(Duration::from_secs(25));
@@ -740,22 +757,33 @@ async fn relay_run(bus: &Bus, base: &str, session: &str, official: &mut Official
     }
 }
 
-/// Chat y eventos de Kick por el relay: reconecta solo y pide lo que pasó mientras estaba cortado.
-pub fn spawn_relay_chat(bus: Bus, base: String, session: String) -> JoinHandle<()> {
+/// Chat y eventos de Kick por el relay: reconecta solo y pide lo que pasó mientras estaba cortado. Si el relay no
+/// vuelve, mientras tanto lee `channel` por la conexión pública.
+pub fn spawn_relay_chat(bus: Bus, base: String, session: String, channel: String) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut official = Official::default();
         let (mut since, mut delay) = (0, Duration::from_secs(2));
+        let (mut backup, mut fails) = (None, 0);
         bus.log("※ [Kick] Conectando por el relay oficial");
         loop {
-            match relay_run(&bus, &base, &session, &mut official, &mut since, &mut delay).await {
+            match relay_run(&bus, &base, &session, &mut official, &mut since, &mut delay, &mut backup).await {
                 RelayEnd::Closed(why) => {
+                    drop(backup);
                     bus.set_platform(Platform::Kick, false, why);
                     return;
                 }
+                // El estado que se muestra es el de la conexión pública
+                RelayEnd::Retry(_) if backup.is_some() => {}
                 RelayEnd::Retry(why) => {
+                    // `delay` vuelve a 2 s solo cuando el relay llegó a conectar
+                    fails = if delay == Duration::from_secs(2) { 1 } else { fails + 1 };
                     let secs = delay.as_secs();
                     bus.set_platform(Platform::Kick, false, format!("Sin conexión con el relay de Kick: reintenta en {secs} s."));
                     bus.log(format!("△ [Kick] Relay: {why}"));
+                    if fails >= RELAY_TRIES && !channel.is_empty() {
+                        bus.log("※ [Kick] El relay no responde: mientras vuelve, el chat se lee por la conexión pública");
+                        backup = Some(Backup(crate::kick::spawn(bus.clone(), channel.clone())));
+                    }
                 }
             }
             tokio::time::sleep(delay).await;
@@ -853,6 +881,37 @@ mod tests {
         let pending = json!({ "status": "pending", "redeemer": { "username": "ana" }, "reward": { "title": "Hidratarse" } });
         let out = k.translate("channel.reward.redemption.updated", &pending, 0.0);
         assert_eq!(out.chat.unwrap().message, "*Canje: Hidratarse*");
+    }
+
+    #[tokio::test]
+    async fn el_respaldo_se_corta_al_soltarlo() {
+        let (alive, mut watch) = unbounded_channel::<()>();
+        let backup = Backup(tokio::spawn(async move {
+            let _alive = alive;
+            std::future::pending::<()>().await;
+        }));
+        tokio::task::yield_now().await;
+        drop(backup);
+        assert!(tokio::time::timeout(Duration::from_secs(5), watch.recv()).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn sin_relay_pasa_a_la_conexion_publica() {
+        let bus = Bus::new();
+        let mut events = bus.subscribe();
+        // Un puerto donde no escucha nadie
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let task = Backup(spawn_relay_chat(bus, format!("http://127.0.0.1:{port}"), "x".into(), "canal de prueba".into()));
+        let mut fails = 0;
+        loop {
+            match events.recv().await.unwrap() {
+                HubEvent::Log(line) if line.contains("Relay:") => fails += 1,
+                HubEvent::Log(line) if line.contains("conexión pública") => break,
+                _ => {}
+            }
+        }
+        drop(task);
+        assert_eq!(fails, RELAY_TRIES);
     }
 
     #[test]
