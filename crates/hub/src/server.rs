@@ -2,7 +2,7 @@
 //! sirviendo las carpetas `backend/public_*` tal cual. Reemplaza a `backend/server.js`.
 
 use crate::bus::Bus;
-use crate::config::Config;
+use crate::config::{Config, ToolPort};
 use crate::origin::{is_allowed_host, is_allowed_origin};
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
@@ -19,6 +19,7 @@ use socketioxide::SocketIo;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
 /// Cliente oficial de Socket.IO 4.8.3 (MIT), el mismo que servía Node en /socket.io/socket.io.js.
@@ -42,7 +43,9 @@ struct AppState {
 /// Levanta todos los puertos. Devuelve cuando están escuchando; los servidores siguen en tareas.
 /// Un puerto que no se puede abrir no frena a los demás: devuelve un aviso por cada uno.
 pub async fn start(config: Arc<Config>, bus: Bus) -> Vec<String> {
-    let ports = Arc::new(config.ports());
+    let (listeners, failed) = open_ports(&config).await;
+    // Solo los puertos abiertos por la app: uno ocupado es de otro programa y no puede pasar por propio
+    let ports = Arc::new(listeners.iter().map(|(tool, _)| tool.port).collect::<Vec<_>>());
     bus.start_forwarder();
     bus.set_overlay_theme(config.section(crate::overlay_theme::SECTION, &crate::overlay_theme::default_settings()));
     bus.set_overlay_state(crate::chat_look::EVENT, config.chat_look());
@@ -52,8 +55,7 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Vec<String> {
         tracing::info!("Lienzo: imágenes sin usar borradas: {pruned}");
     }
     bus.set_overlay_state(crate::canvas::EVENT, scene);
-    let mut failed = Vec::new();
-    for tool in &config.tools {
+    for (tool, listener) in listeners {
         let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone(), tool: tool.id.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);
         // Los personajes guardan imágenes y voces en los datos de la app, no en la carpeta del programa
@@ -76,21 +78,6 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Vec<String> {
             _ => Vec::new(),
         };
         let router = tool_router(state, public, config.backend_dir.join("public_shared"), data);
-        let addr = SocketAddr::from(([127, 0, 0, 1], tool.port));
-        let listener = match tokio::net::TcpListener::bind(addr).await {
-            Ok(listener) => listener,
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-                failed.push(format!(
-                    "El puerto {} ({}) ya está en uso: cerrá el programa que lo ocupa o cambialo en Ajustes y abrí la app de nuevo.",
-                    tool.port, tool.tool.name
-                ));
-                continue;
-            }
-            Err(e) => {
-                failed.push(format!("No se pudo abrir el puerto {} ({}): {e}", tool.port, tool.tool.name));
-                continue;
-            }
-        };
         bus.log(format!("○ {} en http://127.0.0.1:{}", tool.tool.name, tool.port));
         tokio::spawn(async move {
             if let Err(e) = axum::serve(listener, router).await {
@@ -101,14 +88,31 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Vec<String> {
     failed
 }
 
+/// Abre el puerto de cada herramienta. Devuelve los abiertos y un aviso por cada uno que no se pudo.
+async fn open_ports(config: &Config) -> (Vec<(&ToolPort, TcpListener)>, Vec<String>) {
+    let (mut open, mut failed) = (Vec::new(), Vec::new());
+    for tool in &config.tools {
+        match TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], tool.port))).await {
+            Ok(listener) => open.push((tool, listener)),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => failed.push(format!(
+                "El puerto {} ({}) ya está en uso: cerrá el programa que lo ocupa o cambialo en Ajustes y abrí la app de nuevo.",
+                tool.port, tool.tool.name
+            )),
+            Err(e) => failed.push(format!("No se pudo abrir el puerto {} ({}): {e}", tool.port, tool.tool.name)),
+        }
+    }
+    (open, failed)
+}
+
 fn tool_router(state: AppState, public: PathBuf, shared: PathBuf, data: Vec<(&str, PathBuf)>) -> Router {
     let (sio_layer, io) = SocketIo::builder().max_payload(4_000_000).build_layer();
-    state.bus.add_socket_server(io.clone());
     let on_connect_state = state.clone();
     io.ns("/", move |socket: SocketRef| {
         let st = on_connect_state.clone();
         async move { on_connection(socket, st) }
     });
+    // Recién con el espacio «/» creado: emitir antes es un pánico que deja a todos los overlays sin eventos
+    state.bus.add_socket_server(io);
 
     let mut routes = Router::new()
         .route("/api/config", get(api_config))
@@ -304,7 +308,35 @@ mod tests {
         let failed = start(config, Bus::new()).await;
         assert_eq!(failed.len(), 1);
         assert!(failed[0].contains("ocupado") && failed[0].contains("ya está en uso"), "{}", failed[0]);
-        assert!(tokio::net::TcpStream::connect(("127.0.0.1", free)).await.is_ok());
+        // El puerto ocupado es de otro programa: sus páginas no pasan por propias
+        let status = |port: u16| async move {
+            let request = reqwest::Client::new().get(format!("http://127.0.0.1:{free}/socket.io/?EIO=4&transport=polling"));
+            request.header("Origin", format!("http://127.0.0.1:{port}")).send().await.unwrap().status().as_u16()
+        };
+        assert_eq!(status(free).await, 200);
+        assert_eq!(status(taken.local_addr().unwrap().port()).await, 403);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn emitir_mientras_arranca_no_corta_los_eventos() {
+        use crate::config::{Tool, ToolPort};
+        let root = std::env::temp_dir().join(format!("hub_arranque_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = Arc::new(crate::store::Store::open_at(root.join("datos"), &root.join("backend")).unwrap());
+        let tools = (0..40).map(|i| ToolPort { id: i.to_string(), tool: Tool { name: i.to_string(), default_port: 0, public_dir: "public_x".into(), obs_path: "/".into() }, port: 0 }).collect();
+        let config = Arc::new(Config { store, backend_dir: root.join("backend"), tools, port_offset: 0 });
+        let bus = Bus::new();
+        let emitter = bus.clone();
+        let emitting = tokio::spawn(async move {
+            for _ in 0..3000 {
+                emitter.emit_overlays("prueba", &1);
+                tokio::task::yield_now().await;
+            }
+        });
+        assert!(start(config, bus.clone()).await.is_empty());
+        emitting.await.unwrap();
+        assert!(bus.forwarder_alive());
         let _ = std::fs::remove_dir_all(&root);
     }
 

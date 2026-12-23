@@ -86,6 +86,11 @@ impl Bus {
         });
     }
 
+    #[cfg(test)]
+    pub(crate) fn forwarder_alive(&self) -> bool {
+        !self.inner.out.is_closed()
+    }
+
     /// Para la app de escritorio: recibe todo lo que pasa por el bus.
     pub fn subscribe(&self) -> broadcast::Receiver<HubEvent> {
         self.inner.app.subscribe()
