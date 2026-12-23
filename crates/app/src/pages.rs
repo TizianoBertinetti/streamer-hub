@@ -2,6 +2,7 @@
 
 use crate::kit::*;
 use crate::theme::*;
+use crate::tour::{self, Target};
 use crate::{chat_text, requirements, settings_page, tools, Row, Ui, MAX_CHAT};
 use creamui_core::layout::{AlignItems, Dimension, FlexDirection, FlexWrap, LengthPercentage, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Styled as _, TextAlign};
@@ -434,9 +435,9 @@ pub fn chat(ui: &Ui) -> BoxedWidget {
             let mut left = Vec::new();
             let mut right = vec![panel("Estado en vivo", vec![rows(7.0, status_rows(ui))])];
             if let Ok(form) = &ui.settings {
-                left.push(settings_page::accounts_panel(form));
+                left.push(tour::mark(Target::Accounts, Some(&ui.scrolls[1]), settings_page::accounts_panel(form)));
                 left.push(settings_page::filters_panel(form));
-                right.push(settings_page::obs_link_panel(form, "multichat"));
+                right.push(tour::mark(Target::ObsLink("multichat"), Some(&ui.scrolls[1]), settings_page::obs_link_panel(form, "multichat")));
             }
             if let Some(page) = &ui.chatmod {
                 left.push(crate::chatmod_page::mentions_panel(page));

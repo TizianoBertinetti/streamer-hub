@@ -48,12 +48,12 @@ mod summary_page;
 mod theme;
 mod themes_page;
 mod tools;
+mod tour;
 mod tts_page;
 mod ui;
 mod videoshare_page;
 mod voices_page;
 mod webview;
-mod welcome_page;
 mod win;
 
 use creamui_core::layout::{AlignItems, Dimension, FlexDirection, JustifyContent, Size as LayoutSize, Style};
@@ -168,7 +168,10 @@ fn main() {
     ui.aichar = aichar;
     ui.clipper = clipper;
     ui.nowplaying = nowplaying;
-    ui.welcome = Some(welcome_page::Welcome::new(welcome));
+    tour::install(&ui);
+    if welcome {
+        tour::start();
+    }
     ui.themes = themes;
     ui.commands = commands;
     ui.chat_look = chat_look;
@@ -209,12 +212,10 @@ fn main() {
                     };
                     let root = Style { size: LayoutSize { width: Dimension::Length(viewport.width), height: Dimension::Length(viewport.height) }, ..column(0.0) };
                     ui.web.begin();
-                    let main = match ui.welcome.as_ref().filter(|page| page.open.get()) {
-                        Some(page) => RawView::new(main_style).child(welcome_page::page(&ui, page)),
-                        None => RawView::new(main_style).child(sidebar(&ui)).child(content(&ui, tool)),
-                    };
+                    let main = RawView::new(main_style).child(sidebar(&ui)).child(content(&ui, tool));
                     ui.web.finish();
-                    Box::new(RawView::new(root).background(pal().paper).child(Box::new(main)).child(status_bar(&ui)))
+                    let window = RawView::new(root).background(pal().paper).child(Box::new(main)).child(status_bar(&ui));
+                    Box::new(tour::layers(&ui, viewport).into_iter().fold(window, |window, layer| window.child(layer)))
                 },
             );
         })

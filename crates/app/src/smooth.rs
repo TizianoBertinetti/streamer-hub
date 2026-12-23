@@ -43,6 +43,12 @@ impl SmoothScroll {
         self.motion.last.set(None);
     }
 
+    /// Mueve la vista de una sola vez.
+    pub fn jump(&self, delta: f32) {
+        self.controller.set((self.controller.peek() + delta).max(0.0));
+        self.stop();
+    }
+
     /// Suma una muesca de la rueda al destino.
     fn push(&self, delta: f32, max_offset: f32) {
         let m = &self.motion;

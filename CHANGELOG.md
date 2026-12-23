@@ -16,6 +16,7 @@ marca como «Experimental».
 - Clipper, Personajes IA, puntos, casino, sorteos, votaciones, comandos, VideoShare, canciones, Kick Plays,
   Control Deck y Chaos Mod.
 - Instalador por usuario (no pide permisos de administrador), con el motor de las voces neuronales.
+- Visita guiada en el primer arranque: señala en la propia ventana qué tocar para conectar el canal y OBS.
 - Aviso de versión nueva, que se apaga en Ajustes → Versión.
 - Pantalla de requisitos en Inicio: dice qué falta (ffmpeg, edge-tts, etc.) sin instalar nada.
 - Copia de seguridad con los archivos cargados en cada herramienta; lee también las copias de la versión en Python.

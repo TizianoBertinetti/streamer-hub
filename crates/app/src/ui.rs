@@ -75,7 +75,6 @@ pub struct Ui {
     pub preview: Signal<Option<usize>>,
     pub preview_sound: Signal<bool>,
     pub web: webview::WebPane,
-    pub welcome: Option<welcome_page::Welcome>,
 }
 
 impl Ui {
@@ -135,7 +134,6 @@ impl Ui {
             preview: Signal::new(None),
             preview_sound: Signal::new(false),
             web: webview::WebPane::new(),
-            welcome: None,
         }
     }
 
@@ -313,11 +311,7 @@ impl Ui {
                 }
                 HubEvent::Image(url, bytes) => self.images.loaded(url, bytes.as_ref().map(|b| b.as_slice())),
                 HubEvent::ProfilePic(url) => self.avatar.set(url),
-                HubEvent::KickProbe(user, found) => {
-                    if let Some(page) = &self.welcome {
-                        page.on_probe(&user, found);
-                    }
-                }
+                HubEvent::KickProbe(user, found) => tour::on_probe(&user, found),
                 HubEvent::Clip(event) => {
                     if let Some(page) = &self.clipper {
                         page.on_event(event);

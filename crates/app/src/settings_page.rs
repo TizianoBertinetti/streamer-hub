@@ -259,7 +259,7 @@ impl SettingsForm {
         self.ports.iter().find(|p| p.id == id).map(|p| p.url.clone()).unwrap_or_default()
     }
 
-    /// El asistente se abre una sola vez, y solo si todavía no hay ningún usuario cargado.
+    /// La visita guiada se abre sola una vez, y solo si todavía no hay ningún usuario cargado.
     pub fn should_welcome(&self) -> bool {
         if self.config.store.settings()["welcomed"].as_bool().unwrap_or(false) {
             return false;
@@ -279,37 +279,19 @@ impl SettingsForm {
         let _ = self.net.send(NetCommand::TestAlert(hub::alerts::sample_event("sub", "kick", user, 1, "")));
     }
 
-    /// Guarda el usuario de Kick y conecta el chat.
-    pub fn save_kick(&self, user: &str) -> Result<(), String> {
-        if self.config.accounts().kick == user {
-            return Ok(());
-        }
-        self.kick.set_value(user);
-        self.save_accounts();
-        // La primera vez, el perfil es el mismo usuario
-        if self.config.store.settings()["kick_profile"].as_str().is_none_or(|p| p.trim().is_empty()) {
-            self.profile_input.set_value(user);
-            self.save_profile();
-        }
-        match self.accounts_status.peek() {
-            Some((false, e)) => Err(e),
-            _ => Ok(()),
-        }
+    /// Las cuentas, si se acaban de guardar bien.
+    pub fn accounts_saved(&self) -> Option<Accounts> {
+        self.accounts_status.get().filter(|(ok, _)| *ok).map(|_| self.config.accounts())
     }
 
-    /// Los links de esas herramientas, con su botón Copiar: (herramienta, nombre).
-    pub fn welcome_links(&self, tools: &[(&str, &str)]) -> Vec<BoxedWidget> {
-        let mut rows: Vec<BoxedWidget> = tools
-            .iter()
-            .map(|(id, name)| {
-                let url = self.overlay_url(id);
-                let mut cells = vec![name_cell(Box::new(label(*name, pal().ink_2, 13.0)), 110.0)];
-                cells.extend(copy_parts(&url, copy_link(url.clone(), self.link_status.clone())));
-                line(8.0, cells)
-            })
-            .collect();
-        rows.extend(status_line(&self.link_status));
-        rows
+    pub fn link_copied(&self) -> bool {
+        self.link_status.get().is_some_and(|(ok, _)| ok)
+    }
+
+    /// Borra los avisos de cuentas guardadas y de link copiado: la visita guiada espera los próximos.
+    pub fn forget_notices(&self) {
+        self.accounts_status.set(None);
+        self.link_status.set(None);
     }
 
     fn save_accounts(&self) {
@@ -326,6 +308,12 @@ impl SettingsForm {
                 self.tiktok.set_value(saved.tiktok.clone());
                 self.twitch.set_value(saved.twitch.clone());
                 self.youtube.set_value(saved.youtube.clone());
+                // La primera vez el perfil es el mismo usuario, y también si la visita avisó que ese no existía
+                let profile = self.config.store.settings()["kick_profile"].as_str().unwrap_or("").trim().to_lowercase();
+                if !saved.kick.is_empty() && (profile.is_empty() || crate::tour::missing(&profile)) {
+                    self.profile_input.set_value(saved.kick.clone());
+                    self.save_profile();
+                }
                 let _ = self.net.send(NetCommand::Reconnect(saved));
                 (true, "○ Guardado. Reconectando las plataformas que cambiaron.".to_string())
             }
@@ -544,7 +532,7 @@ fn version_panel(form: &SettingsForm) -> BoxedWidget {
             Err(e) => tracing::warn!("{e}"),
         }),
         note("Al abrir, la app le pregunta a GitHub cuál es la última versión publicada. No manda datos tuyos. El cambio vale desde la próxima vez que la abras."),
-        line(8.0, vec![small_button("Ver las descargas", Kind::Ghost, || open_url(hub::update::RELEASES_URL))]),
+        line(8.0, vec![small_button("Ver las descargas", Kind::Ghost, || open_url(hub::update::RELEASES_URL)), small_button("Ver la visita guiada", Kind::Ghost, crate::tour::start)]),
     ];
     panel("Versión", body)
 }

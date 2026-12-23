@@ -5,6 +5,7 @@ use crate::pages::{console, log_line, scroll_page, stack};
 use crate::section_form::{field, SectionForm};
 use crate::settings_page::NetCommand;
 use crate::theme::*;
+use crate::tour::{self, Target};
 use crate::Ui;
 use creamui_core::layout::{AlignItems, Dimension, JustifyContent, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, StateStyle, Styled as _};
@@ -193,15 +194,9 @@ impl DeckPage {
         let _ = self.net.send(NetCommand::Obs(ObsCommand::Connect { host, port, password: self.password.value() }));
     }
 
-    /// El puerto y la contraseña de OBS, para el asistente de primeros pasos.
-    pub fn link_fields(&self) -> (TextController, TextController) {
-        (self.port.clone(), self.password.clone())
-    }
-
-    /// Guarda la conexión con OBS y la prueba.
-    pub fn link_now(&self) {
-        self.save_connection();
-        self.connect();
+    /// La pestaña abierta.
+    pub fn tab_index(&self) -> usize {
+        self.tab.get()
     }
 
     pub fn is_connected(&self) -> bool {
@@ -716,7 +711,7 @@ fn obs_tab(page: &DeckPage) -> BoxedWidget {
         ],
     );
     let right = vec![names_panel("Escenas", page.scenes.get(), "Conectá OBS para verlas."), names_panel("Fuentes de audio", page.inputs.get(), "Conectá OBS para verlas.")];
-    scroll_page(&page.scrolls[1], vec![columns(vec![connection], right)])
+    scroll_page(&page.scrolls[1], vec![columns(vec![tour::mark(Target::ObsConnection, Some(&page.scrolls[1]), connection)], right)])
 }
 
 fn rule_form(page: &DeckPage, editor: &RuleEditor) -> BoxedWidget {
@@ -810,5 +805,5 @@ pub fn page(ui: &Ui) -> BoxedWidget {
         1 => obs_tab(page),
         _ => rules_tab(page),
     };
-    stack(vec![tabs, body])
+    stack(vec![tour::mark(Target::DeckTabs, None, tabs), body])
 }

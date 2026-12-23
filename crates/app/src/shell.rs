@@ -65,7 +65,8 @@ pub(crate) fn sidebar(ui: &Ui) -> BoxedWidget {
                 }
                 let select = ui.tool.clone();
                 let i = index;
-                items.push(nav_item(tool.number, tool.nav, active == i, move || select.set(i)));
+                let item = nav_item(tool.number, tool.nav, active == i, move || select.set(i));
+                items.push(tour::mark(tour::Target::Nav(tool.key), Some(&ui.scrolls[3]), item));
                 index += 1;
             }
         }

@@ -72,8 +72,10 @@ La app instalada no encuentra sola los datos de aquella versión. En la app viej
 
 ## Primer uso
 
-1. El asistente te pide tu usuario de Kick. TikTok, Twitch y YouTube se cargan después en Chat → Panel.
-2. En OBS: Herramientas → Ajustes del servidor WebSocket → habilitarlo, y copiá la contraseña en el asistente (sirve para el Control Deck, las reglas y el Clipper; se puede saltear).
+La primera vez, una visita guiada te señala en la ventana qué tocar y avanza sola a medida que lo hacés. Se puede saltar y repetir desde Ajustes → Versión.
+
+1. En Chat → Panel, cargá tu usuario de Kick, TikTok, Twitch o YouTube.
+2. En OBS: Herramientas → Ajustes del servidor WebSocket → habilitarlo, y copiá la contraseña en Control Deck → OBS (sirve para el Control Deck, las reglas y el Clipper; se puede saltear).
 3. Agregá cada link que muestra la app como Fuente → Navegador (1920×1080). Todos están en Ajustes → Puertos y fuentes para OBS.
 4. Mandá una alerta de prueba: tiene que verse en la escena.
 5. Cada herramienta tiene un botón «Ayuda» arriba a la derecha.

@@ -5,6 +5,7 @@ use crate::kit::*;
 use crate::pages::{console, log_line, scroll_page, stack};
 use crate::settings_page::{self, NetCommand};
 use crate::theme::*;
+use crate::tour::{self, Target};
 use crate::Ui;
 use creamui_core::layout::Dimension;
 use creamui_core::BoxedWidget;
@@ -519,6 +520,13 @@ fn rows_box(children: Vec<BoxedWidget>) -> BoxedWidget {
     list_box(240.0, rows(0.0, children))
 }
 
+impl AlertsForm {
+    /// Vuelve a la pestaña «Panel».
+    pub fn show_panel(&self) {
+        self.tab.set(0);
+    }
+}
+
 pub fn page(ui: &Ui) -> BoxedWidget {
     let Some(form) = &ui.alerts else {
         return paragraph("× No se pudieron leer los ajustes.", pal().err_ink, 13.0);
@@ -531,9 +539,9 @@ pub fn page(ui: &Ui) -> BoxedWidget {
     } else if form.tab.get() == 0 {
         let mut left = vec![general_panel(form), platforms_panel(form)];
         if let Ok(settings) = &ui.settings {
-            left.push(settings_page::obs_link_panel(settings, "alerts"));
+            left.push(tour::mark(Target::ObsLink("alerts"), Some(&form.scroll), settings_page::obs_link_panel(settings, "alerts")));
         }
-        notice.push(columns(left, vec![test_panel(form), activity_panel(ui)]));
+        notice.push(columns(left, vec![tour::mark(Target::AlertTest, Some(&form.scroll), test_panel(form)), activity_panel(ui)]));
         scroll_page(&form.scroll, notice)
     } else {
         notice.push(columns(vec![card_panel(form)], vec![types_panel(form)]));
