@@ -158,7 +158,7 @@ Servidor sin ventana: `cargo run -p hub --example serve -- <carpeta backend> <ki
 - Solo Windows.
 - Sin firma de código todavía.
 - Sin probar en vivo: alertas en OBS, texto a voz, Clipper, Personajes IA, juegos, puntos y el resto de lo marcado «Experimental». El instalador sí se probó en un Windows 11 limpio: instala, abre y desinstala.
-- El relay de Kick depende de un servidor y una app de Kick del autor: puede caerse o tener límites. Si se cae con la sesión iniciada, la app no pasa sola al chat público: hay que desconectar la cuenta.
+- El relay de Kick depende de un servidor y una app de Kick del autor: puede caerse o tener límites. Si se cae con la sesión iniciada, la app lee el chat público después de tres intentos y vuelve sola al relay; mientras tanto no llegan follows, subs ni canjes.
 - Kick (chat por Pusher, cuando no se usa el relay), YouTube (sin API key) y TikTok (por [Euler Stream](https://www.eulerstream.com/), que sin cuenta tiene un límite de conexiones) se leen igual que en sus páginas web, no por una API oficial. Pueden dejar de andar si la plataforma cambia algo, y sus términos de uso pueden no permitirlo: cada uno lo usa bajo su responsabilidad.
 - El historial del chat guarda como máximo 200 mensajes, aunque se elijan más minutos.
 - Las voces SAPI de 32 bits (Loquendo) no cargan.

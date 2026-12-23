@@ -28,7 +28,8 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
                     chat, follows, subs, regalos, KICKs y canjes.
                 </p>
                 <p className="suave">
-                    El panel no guarda el chat ni tus claves. Salir de acá no desconecta Streamer Hub.
+                    Para los resúmenes con IA, el servidor guarda los mensajes del directo en curso y tu clave de Anthropic,
+                    cifrada. Salir de acá no desconecta Streamer Hub.
                 </p>
                 <a className="boton" href="/login">
                     Entrar con Kick

@@ -36,7 +36,7 @@ pub fn sheet(key: &str) -> Option<&'static [Doc]> {
             Heading("Cómo se usa"),
             Bullets(&["En el chat: `!tts hola` lee con la voz por defecto (o con tu voz personal).", "Cada voz tiene su propio comando (ej.: `!helena hola`), editable en el **Panel**.", "Voz personal: `!voz` lista las voces disponibles, `!voz <n|nombre>` fija tu voz preferida para `!tts` y `!voz reset` la borra.", "Moderación por chat (mods y streamer): `!ttsskip` omite el actual, `!ttsclear` vacía la cola, `!ttspause` / `!ttsresume` pausan o reanudan.", "Canjes de Kick: poné el título exacto del canje en **Reglas** y se lee el texto del viewer.", "Alertas del stream: activá **Lectura de alertas** para escuchar follows, subs, bits, etc."]),
             Heading("Voces"),
-            Text("Usa las voces SAPI instaladas en Windows. Las voces viejas de 32 bits (Loquendo: Jorge, Carmen…) también funcionan: instalalas y reiniciá la app."),
+            Text("Usa las voces SAPI instaladas en Windows. Las voces viejas de 32 bits (Loquendo: Jorge, Carmen…) no aparecen: la app es de 64 bits."),
             Heading("Audio en OBS"),
             Text("Por defecto suena por la salida predeterminada (OBS la captura como *Audio del escritorio*). En **Salida de audio** podés mandarlo a otro dispositivo para tenerlo en su propio canal."),
         ]),
