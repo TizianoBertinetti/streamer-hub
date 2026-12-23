@@ -421,10 +421,10 @@ pub fn filters_panel(form: &SettingsForm) -> BoxedWidget {
     let save = form.clone();
     let mut body = vec![
         check("Ocultar los comandos (mensajes que empiezan con !)", hidden, move || hide.set(!hidden)),
-        field("No mostrar a", text_field(&form.hidden_users, "usuarios separados por coma (bots, por ejemplo)", Dimension::Percent(1.0))),
-        field("No mostrar si dice", text_field(&form.hidden_words, "palabras o frases separadas por coma", Dimension::Percent(1.0))),
-        field("Mensajes anteriores", field_line(8.0, vec![text_field(&form.history, "", Dimension::Length(84.0)), Box::new(label("min, hasta 200 mensajes (0 = no mostrar)", pal().ink_3, 12.0))])),
-        note("Al abrir el overlay (o reiniciar la app) se muestran los de los últimos minutos."),
+        field("No mostrar a", text_field(&form.hidden_users, "usuarios, separados por coma", Dimension::Percent(1.0))),
+        field("No mostrar si dice", text_field(&form.hidden_words, "frases, separadas por coma", Dimension::Percent(1.0))),
+        field("Mensajes anteriores", field_line(8.0, vec![text_field(&form.history, "", Dimension::Length(84.0)), Box::new(label("minutos (0 = ninguno)", pal().ink_3, 12.0))])),
+        note("Al abrir el overlay (o reiniciar la app) se muestran los de los últimos minutos, hasta 200."),
         line(8.0, vec![spacer(), button("Guardar filtros", Kind::Normal, move || save.save_filters())]),
     ];
     body.extend(status_line(&form.filters_status));
