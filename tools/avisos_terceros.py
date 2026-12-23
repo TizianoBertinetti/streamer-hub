@@ -15,6 +15,8 @@ STANDARD = ("MIT", "BSL-1.0", "MPL-2.0")
 
 # Lo que no es un crate: (nombre, licencia, origen, archivo de licencia dentro del repo)
 OTHERS = [
+    ("WebView2 SDK (WebView2LoaderStatic.lib, dentro de webview2-com-sys)", "BSD-3-Clause",
+     "https://www.nuget.org/packages/Microsoft.Web.WebView2", "tools/licencias/WebView2.txt"),
     ("Socket.IO (cliente JavaScript 4.8.3)", "MIT", "https://github.com/socketio/socket.io",
      "crates/hub/assets/LICENSE-socket.io.txt"),
     ("PixiJS 6.5.10", "MIT", "https://github.com/pixijs/pixijs", "backend/public_aichar/vendor/LICENSE-pixi.txt"),
