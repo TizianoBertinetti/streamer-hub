@@ -6,8 +6,11 @@
 use crate::theme::is_dark;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use windows::core::{w, BOOL, PCWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use std::sync::OnceLock;
+use std::time::Duration;
+use std::path::Path;
+use windows::core::{w, BOOL, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
@@ -63,6 +66,8 @@ static TRAY_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static ICON: AtomicIsize = AtomicIsize::new(0);
 static BIG_ICON: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicIsize = AtomicIsize::new(0);
+/// El nombre de esta copia (ver `claim_instance`): también es el título de la ventana invisible de la bandeja.
+static INSTANCE: OnceLock<HSTRING> = OnceLock::new();
 
 pub fn main_window() -> Option<HWND> {
     match MAIN_WINDOW.load(Ordering::Relaxed) {
@@ -140,6 +145,53 @@ pub fn mark_running() {
     }
 }
 
+/// Un nombre por carpeta de datos: con otro `HUB_DATA_DIR` se puede abrir una copia de prueba al lado.
+fn instance_name(data_dir: &Path) -> String {
+    let folder: String = data_dir.to_string_lossy().to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    // Windows acepta hasta 260 caracteres; lo que distingue a una carpeta está al final
+    let skip = folder.chars().count().saturating_sub(200);
+    format!("StreamerHubRust-{}", folder.chars().skip(skip).collect::<String>())
+}
+
+/// Reserva el nombre hasta que termine el proceso. `false`: ya lo tiene otro.
+fn reserve(name: &HSTRING) -> bool {
+    // SAFETY: el nombre vive durante la llamada y el error se lee enseguida, en el mismo hilo.
+    unsafe {
+        let Ok(handle) = CreateMutexW(None, false, name) else { return true };
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = CloseHandle(handle);
+            return false;
+        }
+    }
+    true
+}
+
+/// `false` si esta app ya está abierta con los mismos datos; con `show`, además trae al frente la que estaba.
+pub fn claim_instance(data_dir: &Path, show: bool) -> bool {
+    let name = INSTANCE.get_or_init(|| HSTRING::from(instance_name(data_dir)));
+    // La otra puede estar terminando de cerrarse: mientras no tenga ventana, se la espera un poco
+    for _ in 0..25 {
+        if reserve(name) {
+            return true;
+        }
+        // SAFETY: la clase es una constante y el título vive durante la llamada.
+        if let Ok(window) = unsafe { FindWindowW(w!("StreamerHubBandeja"), name) } {
+            if show {
+                let mut process = 0;
+                // SAFETY: `window` es la ventana invisible de la otra copia; si se cerró, las llamadas fallan sin efecto.
+                unsafe {
+                    GetWindowThreadProcessId(window, Some(&raw mut process));
+                    let _ = AllowSetForegroundWindow(process);
+                    let _ = PostMessageW(Some(window), WM_TRAY, WPARAM(0), LPARAM(WM_LBUTTONUP as isize));
+                }
+            }
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
 thread_local! {
     static ON_EXIT: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
 }
@@ -166,7 +218,10 @@ fn restore() {
     if let Some(window) = main_window() {
         // SAFETY: son llamadas sobre una ventana de este proceso.
         unsafe {
-            let _ = ShowWindow(window, SW_RESTORE);
+            // Restaurar una ventana que ya se ve la sacaría de pantalla completa
+            if IsIconic(window).as_bool() || !IsWindowVisible(window).as_bool() {
+                let _ = ShowWindow(window, SW_RESTORE);
+            }
             let _ = SetForegroundWindow(window);
         }
     }
@@ -282,7 +337,7 @@ fn run_tray() -> windows::core::Result<()> {
         let description = WNDCLASSW { lpfnWndProc: Some(tray_proc), hInstance: instance.into(), lpszClassName: class, ..Default::default() };
         RegisterClassW(&raw const description);
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")) as isize, Ordering::Relaxed);
-        let window = CreateWindowExW(WINDOW_EX_STYLE(0), class, w!("Bandeja de Streamer Hub"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
+        let window = CreateWindowExW(WINDOW_EX_STYLE(0), class, INSTANCE.get().unwrap_or(&HSTRING::new()), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
         TRAY_WINDOW.store(window.0 as isize, Ordering::Relaxed);
         ICON.store(load_icon(instance.into(), SM_CXSMICON, SM_CYSMICON), Ordering::Relaxed);
         BIG_ICON.store(load_icon(instance.into(), SM_CXICON, SM_CYICON), Ordering::Relaxed);
@@ -319,6 +374,17 @@ mod tests {
         run_exit_actions();
         run_exit_actions();
         assert_eq!(runs.get(), 1);
+    }
+
+    #[test]
+    fn una_sola_copia_por_carpeta_de_datos() {
+        let (one, other) = (instance_name(Path::new(r"C:\Pruebas\Uno")), instance_name(Path::new(r"C:\Pruebas\Otro")));
+        assert_eq!(one, instance_name(Path::new(r"c:\pruebas\uno")));
+        assert_ne!(one, other);
+        assert!(!one.contains('\\') && instance_name(Path::new(&"x".repeat(900))).len() < 260);
+        let name = HSTRING::from(format!("{one}-{}", std::process::id()));
+        assert!(reserve(&name));
+        assert!(!reserve(&name));
     }
 
     #[test]

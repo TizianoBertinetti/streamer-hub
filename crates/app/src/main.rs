@@ -56,7 +56,7 @@ mod webview;
 mod welcome_page;
 mod win;
 
-use creamui_core::layout::{AlignItems, Dimension, JustifyContent, Size as LayoutSize, Style};
+use creamui_core::layout::{AlignItems, Dimension, FlexDirection, JustifyContent, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Size, StateStyle, Styled as _};
 use creamui_reactive::Signal;
 use creamui_render::{AppBuilder, WindowOptions};
@@ -100,6 +100,11 @@ fn load_config() -> Result<Arc<Config>, String> {
 
 fn main() {
     win::mark_running();
+    // Dos copias a la vez se pisarían los ajustes y los puertos
+    let show = !std::env::args().any(|a| a == win::MINIMIZED_ARG);
+    if !win::claim_instance(&hub::store::data_dir(), show) {
+        return;
+    }
     let log = hub::app_log::AppLog::open(&hub::store::data_dir().join("logs"), env!("CARGO_PKG_VERSION"));
     log.catch_panics();
     tracing_subscriber::fmt().with_env_filter("info,hub=info").with_ansi(false).with_writer(move || log.clone()).init();
