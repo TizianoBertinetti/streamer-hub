@@ -229,7 +229,10 @@ pub(crate) fn content(ui: &Ui, tool: &tools::Tool) -> BoxedWidget {
         page.push(hairline(pal().line_strong));
     }
     page.push(body);
+    // El encabezado se dibuja al final, para tapar lo que se asoma del contenido (ver `pages::stack`)
+    page.reverse();
     let style = Style {
+        flex_direction: FlexDirection::ColumnReverse,
         flex_grow: 1.0,
         flex_shrink: 1.0,
         size: LayoutSize { width: Dimension::Length(0.0), height: Dimension::Percent(1.0) },

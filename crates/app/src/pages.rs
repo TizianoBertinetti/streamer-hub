@@ -3,7 +3,7 @@
 use crate::kit::*;
 use crate::theme::*;
 use crate::{chat_text, requirements, settings_page, tools, Row, Ui, MAX_CHAT};
-use creamui_core::layout::{AlignItems, Dimension, FlexWrap, LengthPercentage, Size as LayoutSize, Style};
+use creamui_core::layout::{AlignItems, Dimension, FlexDirection, FlexWrap, LengthPercentage, Size as LayoutSize, Style};
 use creamui_core::{BoxedWidget, Styled as _, TextAlign};
 use creamui_image::{Image, ImageData, ImageFit};
 use creamui_render::WindowOptions;
@@ -470,7 +470,11 @@ pub fn pending(tool: &tools::Tool) -> BoxedWidget {
 }
 
 /// Apila pestañas y contenido ocupando todo el alto.
-pub fn stack(children: Vec<BoxedWidget>) -> BoxedWidget {
-    let style = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..column(0.0) };
+///
+/// Se dibujan de abajo hacia arriba: CreamUI agranda el recorte de lo que se desplaza según la sombra de sus hijos, y
+/// con una lista abierta el contenido se asomaba unos 25 px sobre las pestañas. Dibujadas después, lo tapan.
+pub fn stack(mut children: Vec<BoxedWidget>) -> BoxedWidget {
+    children.reverse();
+    let style = Style { flex_direction: FlexDirection::ColumnReverse, flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..column(0.0) };
     Box::new(RawView::new(style).with_children(children))
 }

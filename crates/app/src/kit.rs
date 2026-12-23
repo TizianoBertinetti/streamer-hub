@@ -234,6 +234,7 @@ pub fn tool_header(number: &str, title: &str, description: &str, right: Option<B
     let number_row = Style { flex_shrink: 0.0, ..row(0.0) };
     Box::new(
         RawView::new(style)
+            .background(pal().paper)
             .child(Box::new(RawView::new(number_row).child(number_box(number))))
             .child(line(12.0, title_row))
             .child(paragraph(description, pal().ink_2, 13.0)),
@@ -413,7 +414,7 @@ pub fn index_tabs(labels: &[&str], active: usize, on_select: impl Fn(usize) + Cl
     );
     // La línea va primero: la pestaña elegida se dibuja encima y la corta.
     let base = LayoutSize { width: Dimension::Auto, height: Dimension::Length(1.0) };
-    let mut tabs = RawView::new(bar).child(strip(pal().line_strong, base, pinned(Some(0.0), Some(0.0), None, Some(0.0))));
+    let mut tabs = RawView::new(bar).background(pal().paper).child(strip(pal().line_strong, base, pinned(Some(0.0), Some(0.0), None, Some(0.0))));
     for (index, name) in labels.iter().enumerate() {
         let selected = index == active;
         let mut style = pad(
