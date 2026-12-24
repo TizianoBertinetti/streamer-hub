@@ -5,8 +5,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). La
 
 ## [0.1.0] - sin publicar
 
-Primera versión pública (beta). Buena parte de las herramientas todavía no se probó en un directo real y la app las
-marca como «Experimental».
+Primera versión pública (beta). El chat, el Clipper, Kick Plays y Chaos Mod ya se usaron de verdad; las demás herramientas
+todavía no se probaron en un directo real y la app las marca como «Experimental».
 
 ### Incluye
 

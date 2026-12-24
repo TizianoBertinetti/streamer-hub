@@ -20,7 +20,7 @@ Son tres piezas en un repositorio:
 La app funciona sin el relay. El relay existe porque Kick entrega sus eventos oficiales solo por webhook a una URL
 pública y pide una clave secreta para el login: ninguna de las dos cosas puede ir dentro de un `.exe`.
 
-Lo único usado en un directo real es la lectura del chat. El resto pasa sus tests, pero la app lo marca como
+El chat, el Clipper, Kick Plays y Chaos Mod (los dos juegos) ya se usaron de verdad. El resto pasa sus tests, pero la app lo marca como
 «Experimental» (`STABLE` en `crates/app/src/tools.rs`).
 
 ## 2. Mapa de componentes

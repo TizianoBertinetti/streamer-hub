@@ -11,7 +11,7 @@
 ![Inicio de Streamer Hub: estado de las plataformas, requisitos y acceso a cada herramienta](docs/capturas/app.png)
 
 > [!NOTE]
-> Es una **beta** (0.1.0). En un directo real, por ahora, solo se usó la lectura del chat. Todo lo demás figura en la app como «Experimental».
+> Es una **beta** (0.1.0). El chat, el Clipper, Kick Plays y Chaos Mod (en GTA San Andreas y Red Dead Redemption 2) ya se usaron y andan. Lo demás figura en la app como «Experimental», porque falta probarlo en un directo real.
 
 ## Por qué existe
 

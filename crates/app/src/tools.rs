@@ -98,8 +98,8 @@ pub const INDEX: &[Entry] = &[
     tool("settings", "19", "Ajustes", "Perfil de Kick, puertos y fuentes para OBS."),
 ];
 
-/// Lo único usado en un directo real hasta ahora (leer el chat) y lo que no depende de nada de afuera.
-const STABLE: [&str; 3] = ["home", "multichat", "settings"];
+/// Lo que ya se usó de verdad y anduvo, y lo que no depende de nada de afuera.
+const STABLE: [&str; 6] = ["home", "multichat", "chaos", "kickplays", "clipper", "settings"];
 
 /// La descripción del encabezado, con el aviso en lo que todavía no se probó en vivo.
 pub fn description(tool: &Tool) -> String {
