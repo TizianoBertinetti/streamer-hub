@@ -24,7 +24,7 @@ OTHERS = [
      "backend/public_aichar/vendor/LICENSE-pixi-live2d-display.txt"),
     ("Moveable 0.53.0", "MIT", "https://github.com/daybrush/moveable", "backend/public_canvas/vendor/LICENSE-moveable.txt"),
     ("ChaosMod.asi (fork de ChaosModRDR de clixff; la versión exacta está en su LEEME.md)", "GPL-3.0",
-     "https://github.com/TizianoBertinetti/ChaosModRDR (rama streamer-hub)", "backend/assets/mods/rdr2/LICENSE-ChaosMod.txt"),
+     "https://github.com/TizianoBertinetti/chaos-rdr2/tree/ef687312b2ce82612b8815b2544aee76f9186d32/mod/codigo", "backend/assets/mods/rdr2/LICENSE-ChaosMod.txt"),
     ("WebSocket++ (dentro de ChaosMod.asi)", "BSD-3-Clause y otras", "https://github.com/zaphoyd/websocketpp",
      "backend/assets/mods/rdr2/LICENSE-websocketpp.txt"),
     ("Asio (dentro de ChaosMod.asi)", "BSL-1.0", "https://github.com/chriskohlhoff/asio",

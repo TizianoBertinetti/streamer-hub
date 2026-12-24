@@ -175,7 +175,7 @@ Notas de terceros:
 
 - **Texto a voz:** voces de Windows (SAPI), sin nada extra; neuronales (Piper), con `espeak-ng` y ONNX Runtime en la carpeta `motor-voz` (unos 27 MB, va aparte del `.exe`); y en línea con `edge-tts`, que manda el texto a Microsoft.
 - **Reconocimiento de voz:** [whisper.cpp](https://github.com/ggml-org/whisper.cpp), que se baja desde Personajes IA junto con el modelo (unos 200 MB en total).
-- **Chaos Mod:** en RDR2 usa [nuestro fork de ChaosModRDR](https://github.com/TizianoBertinetti/ChaosModRDR); en GTA San Andreas, el [Trilogy Chaos Mod](https://github.com/gta-chaos-mod/Trilogy-ASI-Script) original, que se instala aparte.
+- **Chaos Mod:** en RDR2 usa [nuestro fork de ChaosModRDR](https://github.com/TizianoBertinetti/chaos-rdr2/tree/main/mod/codigo); en GTA San Andreas, el [Trilogy Chaos Mod](https://github.com/gta-chaos-mod/Trilogy-ASI-Script) original, que se instala aparte.
 - El `.exe` trae los overlays, los efectos y el mod de RDR2. No trae el motor de voces neuronales, `edge-tts`, el reconocimiento de voz ni Live2D.
 
 ## Reportar un problema
