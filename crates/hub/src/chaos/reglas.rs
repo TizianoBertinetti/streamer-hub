@@ -530,3 +530,114 @@ fn al_reconectar_vuelve_a_mandar_la_votacion() {
     e.on_connection(true);
     assert!(e.take_outgoing().is_empty());
 }
+
+#[test]
+fn un_nivel_nuevo_no_borra_el_de_otro_efecto() {
+    let mut e = engine();
+    e.set_effect_level("e_suave", Some("extremo"), None);
+    e.set_effect_level("e_normal", None, Some("raro"));
+    assert_eq!((e.severity_of("e_suave"), e.rarity_of("e_normal")), ("extremo".into(), "raro".into()));
+}
+
+#[test]
+fn un_sorteo_suelto_puede_repetir_lo_reciente() {
+    let mut e = engine();
+    e.remember(HashSet::from(["e_suave".to_string()]));
+    assert!((0..60).any(|_| e.pick(1, None, false)[0].id == "e_suave"));
+}
+
+#[test]
+fn las_opciones_van_sin_tildes_a_gta() {
+    let mut e = engine();
+    e.effects.iter_mut().for_each(|x| x.name = "Explosión".into());
+    e.start();
+    let votes = sent(&mut e, "votes").remove(0);
+    assert_eq!(votes["effects"], json!(["1. Explosion", "2. Explosion", "3. Explosion"]));
+}
+
+#[test]
+fn gta_recibe_siempre_tres_opciones_y_sabe_quien_cuenta() {
+    let mut e = engine();
+    assert!(e.start());
+    e.take_outgoing();
+    e.options.truncate(2);
+    for (source, counts) in [("app", false), ("mod", true)] {
+        e.settings["vote_source"] = json!(source);
+        e.send_votes(VOTE_UNDETERMINED);
+        let votes = sent(&mut e, "votes").remove(0);
+        assert_eq!((votes["effects"].as_array().map(Vec::len), votes["effectIDs"].as_array().map(Vec::len)), (Some(3), Some(3)));
+        assert_eq!((&votes["effectIDs"][2], &votes["countKick"]), (&json!(""), &json!(counts)));
+    }
+    let mut red = engine_of("rdr2");
+    assert!(red.start());
+    red.take_outgoing();
+    red.send_votes(VOTE_UNDETERMINED);
+    assert!(sent(&mut red, "votes")[0]["countKick"].is_null());
+}
+
+#[test]
+fn detener_borra_la_votacion_dibujada_en_gta() {
+    let mut e = engine();
+    assert!(e.start());
+    e.take_outgoing();
+    e.stop();
+    let out = e.take_outgoing();
+    let last = |kind: &str| out.iter().rev().find(|m| m["type"] == kind).expect("se manda")["data"].clone();
+    assert_eq!(last("votes")["effects"], json!(["", "", ""]));
+    assert_eq!((last("time")["remaining"].clone(), last("time")["mode"].clone()), (json!(0), json!("")));
+}
+
+#[test]
+fn el_ganador_queda_a_la_vista_antes_de_la_ronda_siguiente() {
+    let mut e = engine();
+    e.settings["interval"] = json!(10);
+    assert!(e.start());
+    run(&mut e, 10);
+    assert_eq!(e.phase, "cooldown");
+    let marked: Vec<Value> = sent(&mut e, "votes");
+    assert!(marked.last().is_some_and(|v| v["pickedChoice"].as_i64() > Some(0)), "lo último que ve el juego es el ganador");
+    run(&mut e, RESULT_SECONDS as u32);
+    assert_eq!(e.phase, "voting");
+}
+
+#[test]
+fn el_mod_recibe_lo_que_dura_cada_opcion() {
+    let mut e = engine();
+    e.settings["vote_source"] = json!("mod");
+    assert!(e.start());
+    let expected: Vec<i64> = e.options.iter().map(|o| e.duration_ms(o)).collect();
+    e.take_outgoing();
+    e.finish_vote();
+    assert_eq!(sent(&mut e, "pick_winner")[0]["durations"], json!(expected));
+}
+
+#[test]
+fn los_regalos_de_tiktok_tienen_su_propio_minimo() {
+    let mut e = engine();
+    assert!(e.start());
+    e.settings["events"]["types"]["tiktok_gift"]["min"] = json!(1);
+    let gift = |platform| alert(AlertInput { kind: "gift", platform, username: "ana".into(), amount: Some(1.0), ..Default::default() });
+    e.handle_alert(&gift("twitch"));
+    assert_eq!(e.pending_events(), 0, "una sub regalada sigue con mínimo 5");
+    e.handle_alert(&gift("tiktok"));
+    assert_eq!(e.pending_events(), 1);
+}
+
+#[test]
+fn un_puerto_imposible_vuelve_al_de_fabrica() {
+    let mut e = engine();
+    for (saved, expected) in [(70000, 42069), (-1, 42069), (80, 42069), (1025, 1025), (65535, 65535)] {
+        e.settings["port"] = json!(saved);
+        assert_eq!(e.port(), expected);
+    }
+}
+
+#[test]
+fn avisa_si_el_mod_habla_otro_protocolo() {
+    let mut e = engine_of("rdr2");
+    for (protocol, warns) in [(json!(1), false), (json!(2), true), (Value::Null, true)] {
+        e.take_logs();
+        e.on_hello(&json!({ "protocol": protocol, "effects": [] }));
+        assert_eq!(logs(&mut e).contains("protocolo"), warns);
+    }
+}

@@ -26,6 +26,7 @@ fn event_row(page: &ChaosPage, key: &'static str, name: &'static str) -> BoxedWi
     if !matches!(key, "follow" | "sub") {
         let unit = match key {
             "gift" => "subs",
+            "tiktok_gift" => "regalos",
             "bits" => "bits",
             "raid" => "personas",
             "resub" => "meses",

@@ -28,7 +28,7 @@ pub const META_EFFECTS: [(&str, &str, &str); 5] = [
     ("meta_lightning", "Votación relámpago", "La próxima votación dura 10 segundos"),
     ("meta_triple", "Triple caos", "Salen tres efectos al azar en el momento"),
 ];
-pub const EVENT_TYPES: [(&str, &str); 7] = [("follow", "Follow"), ("sub", "Sub"), ("resub", "Resub"), ("gift", "Subs regaladas"), ("bits", "Bits"), ("donation", "Donación"), ("raid", "Raid")];
+pub const EVENT_TYPES: [(&str, &str); 8] = [("follow", "Follow"), ("sub", "Sub"), ("resub", "Resub"), ("gift", "Subs regaladas"), ("tiktok_gift", "Regalos de TikTok"), ("bits", "Bits"), ("donation", "Donación"), ("raid", "Raid")];
 pub const EVENT_ACTIONS: [(&str, &str); 5] = [("none", "Nada"), ("suave", "Efecto suave"), ("random", "Efecto al azar"), ("heavy", "Efecto heavy"), ("rapid_fire", "Fuego rápido")];
 pub const MOD_DRAWING_KEYS: [(&str, &str); 3] = [
     ("DrawRemainingTimeBar", "Barra de tiempo arriba de todo"),
@@ -41,6 +41,10 @@ const VOTE_UNDETERMINED: i64 = -1;
 const LIGHTNING_SECONDS: i64 = 10;
 const EMPTY_EFFECT_ID: &str = "effect__generic_empty";
 const EVENT_QUEUE_MAX: usize = 10;
+/// En modo de una fase, cuánto queda a la vista el ganador antes de la votación siguiente.
+const RESULT_SECONDS: i64 = 3;
+/// La versión de PROTOCOL.md (mod de RDR2) que entiende la app.
+const MOD_PROTOCOL: i64 = 1;
 const MAX_CHATTERS: usize = 60;
 const RAPID_FIRE_COOLDOWN: i64 = 15;
 
@@ -69,7 +73,7 @@ const CATEGORY_RULES: [(&str, &[&str]); 6] = [
 ];
 
 pub fn default_settings() -> Value {
-    let types: serde_json::Map<String, Value> = [("follow", "none", 0), ("sub", "random", 0), ("resub", "random", 0), ("gift", "heavy", 5), ("bits", "random", 100), ("donation", "random", 0), ("raid", "rapid_fire", 5)]
+    let types: serde_json::Map<String, Value> = [("follow", "none", 0), ("sub", "random", 0), ("resub", "random", 0), ("gift", "heavy", 5), ("tiktok_gift", "heavy", 5), ("bits", "random", 100), ("donation", "random", 0), ("raid", "rapid_fire", 5)]
         .iter()
         .map(|(key, action, min)| (key.to_string(), json!({ "action": action, "min": min })))
         .collect();
@@ -562,7 +566,7 @@ impl Chaos {
     }
 
     pub fn port(&self) -> i64 {
-        self.game_cfg()["port"].as_i64().unwrap_or(self.default_port())
+        self.game_cfg()["port"].as_i64().filter(|p| (1025..=65535).contains(p)).unwrap_or(self.default_port())
     }
 
     fn load_game(&mut self) {
@@ -798,6 +802,11 @@ impl Chaos {
         if self.app_connects() {
             // Que el mod deje de dibujar la barra y la votación
             self.send(json!({ "type": "idle" }));
+        } else {
+            // El mod de SA deja dibujada la última votación: se borra mandándola vacía
+            let empty = ["", "", ""];
+            self.send(json!({ "type": "votes", "data": { "effects": empty, "effectIDs": empty, "votes": [0, 0, 0], "pickedChoice": -1, "countKick": false } }));
+            self.send(json!({ "type": "time", "data": { "remaining": 0, "cooldown": 1, "mode": "", "rapidFire": false } }));
         }
         self.link.push(LinkOrder::Stop);
         self.connected = false;
@@ -897,9 +906,18 @@ impl Chaos {
         };
         let show = self.settings["game_voting"].as_bool().unwrap_or(true);
         // Sin descripción el mod no dibuja la opción: así se apaga la votación en el juego
-        let names: Vec<String> = self.options.iter().enumerate().map(|(i, e)| if show { format!("{}. {}", i + 1, e.name) } else { String::new() }).collect();
-        let ids: Vec<&str> = self.options.iter().map(|e| e.id.as_str()).collect();
-        let data = json!({ "effects": names, "effectIDs": ids, "votes": votes, "pickedChoice": picked });
+        let mut names: Vec<String> = self.options.iter().enumerate().map(|(i, e)| if show { format!("{}. {}", i + 1, e.name) } else { String::new() }).collect();
+        let mut ids: Vec<&str> = self.options.iter().map(|e| e.id.as_str()).collect();
+        if self.game == "sa" {
+            // El mod de SA lee siempre tres opciones; con menos efectos habilitados van vacías
+            names.resize(3, String::new());
+            ids.resize(3, "");
+        }
+        let mut data = json!({ "effects": names, "effectIDs": ids, "votes": votes, "pickedChoice": picked });
+        if self.game == "sa" {
+            // Sin esto el mod suma los votos de Kick que cuenta él a los de la app
+            data["countKick"] = json!(self.vote_source() == "mod");
+        }
         self.send(json!({ "type": "votes", "data": data }));
     }
 
@@ -1043,12 +1061,10 @@ impl Chaos {
         }
         if self.phase == "voting" {
             self.finish_vote();
-            if self.settings["two_phase"].as_bool().unwrap_or(false) {
-                self.set_phase("cooldown", self.settings["interval"].as_i64().unwrap_or(30).max(5));
-                self.send_time();
-            } else {
-                self.start_round();
-            }
+            let two_phase = self.settings["two_phase"].as_bool().unwrap_or(false);
+            let wait = if two_phase { self.settings["interval"].as_i64().unwrap_or(30).max(5) } else { RESULT_SECONDS };
+            self.set_phase("cooldown", wait);
+            self.send_time();
         } else if self.phase == "cooldown" {
             self.start_round();
         }
@@ -1102,8 +1118,9 @@ impl Chaos {
             return;
         }
         if self.vote_source() == "mod" {
+            let durations: Vec<i64> = self.options.iter().map(|e| self.duration_ms(e)).collect();
             let duration = self.severity_seconds("normal") * 1000;
-            self.send(json!({ "type": "pick_winner", "data": { "duration": duration } }));
+            self.send(json!({ "type": "pick_winner", "data": { "duration": duration, "durations": durations } }));
             self.log(true, "Votación cerrada: el mod elige el ganador con los votos de Kick.");
             return;
         }
@@ -1164,7 +1181,9 @@ impl Chaos {
         if !self.running() || !cfg["enabled"].as_bool().unwrap_or(true) {
             return;
         }
-        let rule = &cfg["types"][alert.kind.as_str()];
+        // Un regalo de TikTok no es una sub regalada: tiene su propia regla y su mínimo
+        let kind = if alert.kind == "gift" && alert.platform == "tiktok" { "tiktok_gift" } else { alert.kind.as_str() };
+        let rule = &cfg["types"][kind];
         let action = rule["action"].as_str().unwrap_or("none").to_string();
         if action == "none" || (!alert.platform.is_empty() && !self.settings["platforms"][alert.platform.as_str()].as_bool().unwrap_or(true)) {
             return;
@@ -1173,7 +1192,7 @@ impl Chaos {
         if amount < rule["min"].as_f64().unwrap_or(0.0) {
             return;
         }
-        let name = EVENT_TYPES.iter().find(|(k, _)| *k == alert.kind).map_or(alert.kind.as_str(), |(_, n)| n).to_string();
+        let name = EVENT_TYPES.iter().find(|(k, _)| *k == kind).map_or(kind, |(_, n)| n).to_string();
         if self.events.len() >= EVENT_QUEUE_MAX {
             self.log(false, format!("Cola de eventos llena: se descartó el {name}."));
             return;
@@ -1290,6 +1309,9 @@ impl Chaos {
         let ids: HashSet<&str> = payload["effects"].as_array().into_iter().flatten().filter_map(|e| e["id"].as_str()).collect();
         self.mod_enabled = Some(payload["enabled"].as_bool().unwrap_or(false));
         self.log(true, format!("Mod {} conectado: {} efectos.", payload["version"].as_str().unwrap_or("?"), ids.len()));
+        if payload["protocol"].as_i64() != Some(MOD_PROTOCOL) {
+            self.log(false, "El mod del juego usa otra versión del protocolo y puede no andar bien: instalá el que viene con esta app.");
+        }
         let missing: Vec<String> = self.effects.iter().filter(|e| !ids.is_empty() && !ids.contains(e.id.as_str())).map(|e| e.name.clone()).collect();
         if !missing.is_empty() {
             let more = if missing.len() > 5 { "…" } else { "" };
@@ -1386,7 +1408,10 @@ mod tests {
         run(&mut e, 30);
         assert_eq!(e.last_effect, winner);
         assert_eq!(e.take_fired()[0]["name"], winner.as_str());
-        assert_eq!(e.votes, [0, 0, 0]);
+        // El ganador queda marcado unos segundos antes de la votación siguiente
+        assert_eq!((e.phase.as_str(), e.votes), ("cooldown", [0, 2, 0]));
+        run(&mut e, RESULT_SECONDS as u32);
+        assert_eq!((e.phase.as_str(), e.votes), ("voting", [0, 0, 0]));
     }
 
     #[test]
