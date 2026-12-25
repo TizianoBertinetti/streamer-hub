@@ -13,9 +13,10 @@
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
 use crate::events::{string_to_color, ChatMessage, Platform};
+use crate::tiktok::Seen;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinHandle;
 
 use crate::BROWSER_UA as UA;
@@ -34,9 +35,10 @@ pub fn spawn(bus: Bus, id: String) -> JoinHandle<()> {
             .build()
             .expect("cliente HTTP");
         let mut delay = Duration::from_secs(30);
+        let mut history = History::since(SystemTime::now());
         loop {
             bus.set_platform(Platform::Youtube, false, "");
-            let reason = match run(&bus, &http, &id, &mut delay).await {
+            let reason = match run(&bus, &http, &id, &mut delay, &mut history).await {
                 Ok(()) => "Directo finalizado".to_string(),
                 Err(e) => e,
             };
@@ -97,7 +99,7 @@ pub fn options_from_page(page: &str) -> Result<LiveOptions, String> {
     })
 }
 
-async fn run(bus: &Bus, http: &reqwest::Client, id: &str, delay: &mut Duration) -> Result<(), String> {
+async fn run(bus: &Bus, http: &reqwest::Client, id: &str, delay: &mut Duration, history: &mut History) -> Result<(), String> {
     let page = http
         .get(live_url(id))
         .header("Accept-Language", "es-AR,es;q=0.9,en;q=0.8")
@@ -137,11 +139,35 @@ async fn run(bus: &Bus, http: &reqwest::Client, id: &str, delay: &mut Duration) 
             // Sin continuation: el chat se cerró (terminó el directo)
             return Ok(());
         };
-        for item in items {
+        for item in history.fresh(items) {
             emit(bus, item);
         }
         opts.continuation = next;
         tokio::time::sleep(POLL).await;
+    }
+}
+
+/// Cada conexión empieza con el historial reciente del chat: sin esto, reconectar repetiría
+/// alertas, votos y mensajes.
+struct History {
+    seen: Seen<String>,
+    /// Cuándo se empezó a leer el canal, en microsegundos. Solo vale para la primera tanda:
+    /// después alcanza con `seen`, y así no molesta un reloj mal puesto.
+    since: Option<u64>,
+}
+
+impl History {
+    fn since(start: SystemTime) -> Self {
+        let micros = start.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros() as u64);
+        History { seen: Seen::default(), since: Some(micros) }
+    }
+
+    fn fresh(&mut self, items: Vec<ChatItem>) -> Vec<ChatItem> {
+        let since = self.since.take().unwrap_or(0);
+        items
+            .into_iter()
+            .filter(|i| (i.id.is_empty() || self.seen.first_time(i.id.clone())) && i.timestamp.is_none_or(|t| t >= since))
+            .collect()
     }
 }
 
@@ -172,6 +198,20 @@ fn emit(bus: &Bus, item: ChatItem) {
             },
             true,
         );
+    } else if let Some(text) = item.anniversary {
+        let months: String = text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
+        bus.alert(
+            AlertInput {
+                kind: "resub",
+                platform: "youtube",
+                username: item.author,
+                amount: Some(months.parse().unwrap_or(1.0)),
+                title: text,
+                message: item.text.trim().to_string(),
+                ..Default::default()
+            },
+            true,
+        );
     } else if item.new_member {
         bus.alert(
             AlertInput {
@@ -194,12 +234,17 @@ pub struct SuperChat {
 
 #[derive(Debug, PartialEq)]
 pub struct ChatItem {
+    pub id: String,
+    /// Microsegundos desde 1970.
+    pub timestamp: Option<u64>,
     pub author: String,
     pub text: String,
     pub emotes: BTreeMap<String, String>,
     pub badges: Vec<Value>,
     pub superchat: Option<SuperChat>,
     pub new_member: bool,
+    /// «Miembro durante 6 meses»: lo comparte quien ya era miembro.
+    pub anniversary: Option<String>,
 }
 
 /// Los mensajes nuevos y el próximo `continuation` (None si el chat se cerró).
@@ -216,6 +261,14 @@ pub fn parse_chat(data: &Value) -> Option<(Vec<ChatItem>, String)> {
 
 fn last_thumbnail(v: &Value) -> Option<String> {
     v["thumbnails"].as_array()?.last()?["url"].as_str().map(str::to_string)
+}
+
+/// El texto de un `simpleText` o de sus `runs`.
+fn joined_text(v: &Value) -> String {
+    match v["simpleText"].as_str() {
+        Some(text) => text.to_string(),
+        None => v["runs"].as_array().into_iter().flatten().filter_map(|r| r["text"].as_str()).collect(),
+    }
 }
 
 fn parse_action(action: &Value) -> Option<ChatItem> {
@@ -279,13 +332,19 @@ fn parse_action(action: &Value) -> Option<ChatItem> {
         sticker: renderer.get("sticker").and_then(last_thumbnail),
     });
 
+    let member = kind == "liveChatMembershipItemRenderer";
+    let anniversary = member.then(|| joined_text(&renderer["headerPrimaryText"])).filter(|t| !t.is_empty());
+
     Some(ChatItem {
+        id: renderer["id"].as_str().unwrap_or("").to_string(),
+        timestamp: renderer["timestampUsec"].as_str().and_then(|t| t.parse().ok()),
         author: renderer["authorName"]["simpleText"].as_str().unwrap_or("").to_string(),
         text,
         emotes,
         badges,
         superchat,
-        new_member: kind == "liveChatMembershipItemRenderer",
+        new_member: member && anniversary.is_none(),
+        anniversary,
     })
 }
 
@@ -385,6 +444,34 @@ mod tests {
         assert_eq!(items[1].superchat.as_ref().unwrap().sticker.as_deref(), Some("//grande"));
         assert!(items[2].new_member);
         assert_eq!(items[2].text, "¡Te damos la bienvenida!");
+    }
+
+    #[test]
+    fn el_aniversario_no_es_un_miembro_nuevo() {
+        let data = response(json!([{ "addChatItemAction": { "item": { "liveChatMembershipItemRenderer": {
+            "authorName": { "simpleText": "Fiel" },
+            "headerPrimaryText": { "runs": [{ "text": "Miembro durante " }, { "text": "6" }, { "text": " meses" }] },
+            "headerSubtext": { "simpleText": "Capos" }, "message": { "runs": [{ "text": "aguante" }] } }}}}]));
+        let (items, _) = parse_chat(&data).unwrap();
+        assert!(!items[0].new_member);
+        assert_eq!(items[0].anniversary.as_deref(), Some("Miembro durante 6 meses"));
+        assert_eq!(items[0].text, "aguante");
+    }
+
+    #[test]
+    fn el_historial_no_se_repite_al_reconectar() {
+        let item = |id: &str, secs: u64| {
+            let data = response(json!([{ "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+                "id": id, "timestampUsec": (secs * 1_000_000).to_string(), "authorName": { "simpleText": "Ana" } }}}}]));
+            parse_chat(&data).unwrap().0.remove(0)
+        };
+        let ids = |items: Vec<ChatItem>| items.into_iter().map(|i| i.id).collect::<Vec<_>>();
+        let mut history = History::since(UNIX_EPOCH + Duration::from_secs(100));
+        // Al empezar llega lo que se escribió antes de abrir la app
+        assert_eq!(ids(history.fresh(vec![item("a", 90), item("b", 101)])), ["b"]);
+        // Reconexión: se repite lo de antes y se suma lo que llegó durante el corte
+        assert_eq!(ids(history.fresh(vec![item("a", 90), item("b", 101), item("c", 95)])), ["c"]);
+        assert_eq!(ids(history.fresh(vec![item("", 95), item("", 95)])).len(), 2);
     }
 
     #[test]

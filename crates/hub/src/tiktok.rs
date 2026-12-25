@@ -14,7 +14,7 @@
 
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
-use crate::events::{string_to_color, ChatMessage, Platform};
+use crate::events::{channel_name, string_to_color, ChatMessage, Platform};
 use crate::tiktok_proto as pb;
 use futures_util::{SinkExt, StreamExt};
 use prost::Message as _;
@@ -52,7 +52,7 @@ pub fn spawn(bus: Bus, username: String) -> JoinHandle<()> {
             .expect("cliente HTTP");
         let mut delay = Duration::from_secs(30);
         // Vale para todas las reconexiones: cada una vuelve a traer los últimos mensajes, con sus regalos
-        let mut seen = Seen::default();
+        let mut seen: Seen<i64> = Seen::default();
         loop {
             bus.set_platform(Platform::Tiktok, false, "");
             let reason = match run(&bus, &http, &username, &mut delay, &mut seen).await {
@@ -70,13 +70,7 @@ pub fn spawn(bus: Bus, username: String) -> JoinHandle<()> {
 
 /// `@usuario`, `usuario` o el link entero -> `usuario`.
 pub fn normalize_user(input: &str) -> String {
-    input
-        .trim()
-        .replace("https://www.tiktok.com/", "")
-        .replace("/live", "")
-        .replace('@', "")
-        .trim()
-        .to_string()
+    channel_name(input, "tiktok.com")
 }
 
 #[derive(Debug, PartialEq)]
@@ -304,7 +298,7 @@ async fn signed_connection(http: &reqwest::Client, room_id: &str) -> Result<(pb:
     Ok((fetch, cookie, room))
 }
 
-async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Duration, seen: &mut Seen) -> Result<(), TikTokError> {
+async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Duration, seen: &mut Seen<i64>) -> Result<(), TikTokError> {
     let (room, mut cookies) = find_room(http, username).await?;
     let (fetch, sign_cookie, room_id) = signed_connection(http, &room.room_id).await?;
     cookies.extend(sign_cookie);
@@ -331,7 +325,7 @@ async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Dura
     bus.set_platform(Platform::Tiktok, true, "");
     bus.log(format!("○ [TikTok] Conectado al directo de {username}"));
     // Lo que trajo la conexión inicial (los últimos comentarios)
-    for message in fetch.messages.iter().filter(|m| seen.first_time(m.msg_id)) {
+    for message in fetch.messages.iter().filter(|m| m.msg_id == 0 || seen.first_time(m.msg_id)) {
         for out in translate(message) {
             out.emit(bus);
         }
@@ -360,7 +354,7 @@ async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Dura
                 if result.need_ack && log_id != 0 && !result.internal_ext.is_empty() {
                     let _ = tx.send(Message::binary(frame("ack", result.internal_ext.as_bytes().to_vec(), log_id))).await;
                 }
-                for message in result.messages.iter().filter(|m| seen.first_time(m.msg_id)) {
+                for message in result.messages.iter().filter(|m| m.msg_id == 0 || seen.first_time(m.msg_id)) {
                     if message.method == "WebcastControlMessage" {
                         if let Ok(control) = pb::ControlMessage::decode(&message.payload[..]) {
                             if control.action == 3 || control.action == 4 {
@@ -380,20 +374,17 @@ async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Dura
 /// Los últimos ids de mensaje vistos: la conexión inicial y el primer lote del WebSocket traen
 /// los mismos comentarios recientes.
 #[derive(Default)]
-pub struct Seen {
-    order: std::collections::VecDeque<i64>,
-    ids: std::collections::HashSet<i64>,
+pub struct Seen<T> {
+    order: std::collections::VecDeque<T>,
+    ids: std::collections::HashSet<T>,
 }
 
-impl Seen {
+impl<T: Clone + Eq + std::hash::Hash> Seen<T> {
     const MAX: usize = 2000;
 
-    /// true si es nuevo (los mensajes sin id siempre pasan).
-    pub fn first_time(&mut self, id: i64) -> bool {
-        if id == 0 {
-            return true;
-        }
-        if !self.ids.insert(id) {
+    /// true si es nuevo.
+    pub fn first_time(&mut self, id: T) -> bool {
+        if !self.ids.insert(id.clone()) {
             return false;
         }
         self.order.push_back(id);
@@ -531,8 +522,7 @@ mod tests {
         let mut seen = Seen::default();
         assert!(seen.first_time(10) && seen.first_time(11));
         assert!(!seen.first_time(10));
-        assert!(seen.first_time(0) && seen.first_time(0));
-        for id in 100..(100 + Seen::MAX as i64) {
+        for id in 100..(100 + Seen::<i64>::MAX as i64) {
             seen.first_time(id);
         }
         // El 10 ya salió de la ventana
@@ -551,6 +541,8 @@ mod tests {
         assert_eq!(normalize_user("@ana"), "ana");
         assert_eq!(normalize_user("https://www.tiktok.com/@ana/live"), "ana");
         assert_eq!(normalize_user(" ana "), "ana");
+        assert_eq!(normalize_user("https://www.tiktok.com/@ana/live?lang=es"), "ana");
+        assert_eq!(normalize_user("tiktok.com/@ana"), "ana");
     }
 
     #[test]

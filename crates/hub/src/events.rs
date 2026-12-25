@@ -235,9 +235,26 @@ pub fn string_to_color(s: &str) -> String {
     color
 }
 
+/// El canal solo, aunque se haya pegado «@canal», «#canal» o el enlace entero (`host`: «kick.com»).
+pub fn channel_name(text: &str, host: &str) -> String {
+    let text = text.trim();
+    let start = text.to_ascii_lowercase().find(host).map_or(0, |i| i + host.len());
+    let name = text[start..].trim_start_matches(['/', '@', '#']);
+    name.split(['/', '?', '#']).next().unwrap_or("").trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_canal_se_puede_pegar_como_enlace() {
+        for text in ["Mi_Canal", " @Mi_Canal ", "https://kick.com/Mi_Canal", "https://www.KICK.com/Mi_Canal/", "kick.com/Mi_Canal/videos?x=1#y", "kick.com/@Mi_Canal", "#Mi_Canal"] {
+            assert_eq!(channel_name(text, "kick.com"), "Mi_Canal", "{text}");
+        }
+        assert_eq!(channel_name("https://kick.com/", "kick.com"), "");
+        assert_eq!(channel_name("ñandú", "kick.com"), "ñandú");
+    }
 
     #[test]
     fn color_igual_al_de_node() {

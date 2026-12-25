@@ -161,7 +161,7 @@ pub fn parse_vote(message: &str) -> Option<usize> {
     re.captures(message).and_then(|c| c[1].parse::<usize>().ok()).map(|n| n - 1)
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Effect {
     pub id: String,
     pub name: String,
@@ -180,6 +180,24 @@ impl Effect {
     fn meta(id: &str, name: &str) -> Self {
         Effect { id: id.to_string(), name: name.to_string(), category: "Meta".to_string(), enabled: true, severity: None, rarity: None, instant: None }
     }
+}
+
+/// Anota qué efectos trae la lista del mod y deja apagados los que vienen apagados: todos la primera
+/// vez y, después de una actualización, los que se hayan sumado.
+fn note_new_effects(cfg: &mut Value, effects: &[Effect]) {
+    let ids = |v: &Value| v.as_array().map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
+    let all: Vec<String> = effects.iter().map(|e| e.id.clone()).collect();
+    let mut disabled = ids(&cfg["disabled_effects"]);
+    let known = match (&disabled, ids(&cfg["known_effects"])) {
+        (None, _) => Vec::new(),
+        // Ajustes de antes de guardar esta lista
+        (Some(_), None) => all.clone(),
+        (Some(_), Some(known)) => known,
+    };
+    let list = disabled.get_or_insert_default();
+    list.extend(effects.iter().filter(|e| !e.enabled && !known.contains(&e.id)).map(|e| e.id.clone()));
+    cfg["disabled_effects"] = json!(disabled);
+    cfg["known_effects"] = json!(all);
 }
 
 /// La lista de efectos de un juego.
@@ -479,11 +497,9 @@ impl Chaos {
     fn load_game(&mut self) {
         let file = if self.game == "rdr2" { "chaos_effects_rdr2.json" } else { "chaos_effects.json" };
         self.effects = std::fs::read_to_string(self.assets.join(file)).map(|t| parse_effects(&t)).unwrap_or_default();
-        if self.game_cfg()["disabled_effects"].is_null() {
-            // Primera vez: respetar lo que venía desactivado en la lista del mod
-            let disabled: Vec<String> = self.effects.iter().filter(|e| !e.enabled).map(|e| e.id.clone()).collect();
-            self.game_cfg_mut()["disabled_effects"] = json!(disabled);
-        }
+        let effects = std::mem::take(&mut self.effects);
+        note_new_effects(self.game_cfg_mut(), &effects);
+        self.effects = effects;
         self.mod_enabled = None;
     }
 
@@ -904,7 +920,11 @@ impl Chaos {
         self.ticks += 1;
         let second = self.ticks.is_multiple_of(4);
         if second {
+            let before = self.phase == "rapid_fire";
             self.run_events();
+            if !before && self.phase == "rapid_fire" {
+                return; // recién arranca: el primer segundo se descuenta en el próximo
+            }
         }
         if self.phase == "rapid_fire" {
             if self.ticks.is_multiple_of(2) {
@@ -1129,12 +1149,16 @@ impl Chaos {
         if wanted.is_empty() || title.trim().to_lowercase() != wanted || self.trigger_rapid_fire() {
             return;
         }
+        self.queue_reward(&format!("@{user}"));
+    }
+
+    fn queue_reward(&mut self, who: &str) {
         if self.events.len() >= EVENT_QUEUE_MAX {
-            self.log(false, format!("Cola de eventos llena: se descartó el canje de @{user}."));
+            self.log(false, format!("Cola de eventos llena: se descartó el canje de {who}."));
             return;
         }
-        self.events.push_back(QueuedEvent { action: "rapid_fire".into(), subtext: format!("Canje de @{user}") });
-        self.log(true, format!("Canje de @{user}: el fuego rápido sale en la próxima votación."));
+        self.events.push_back(QueuedEvent { action: "rapid_fire".into(), subtext: format!("Canje de {who}") });
+        self.log(true, format!("Canje de {who}: el fuego rápido sale en la próxima votación."));
         self.changed = true;
     }
 
@@ -1153,7 +1177,9 @@ impl Chaos {
         let payload = &data["data"];
         match data["type"].as_str() {
             Some("rapid_fire") => {
-                self.trigger_rapid_fire();
+                if !self.trigger_rapid_fire() && self.running() {
+                    self.queue_reward("Kick");
+                }
             }
             Some("hello") => self.on_hello(payload),
             Some("status") => {
@@ -1430,6 +1456,60 @@ mod tests {
         assert_eq!(e.severity_of("effect_mate"), "extremo");
         e.set_effect_level("effect_mate", Some("suave"), None);
         assert!(e.level_override("effect_mate").is_null());
+    }
+
+    #[test]
+    fn los_eventos_salen_separados_y_con_tope() {
+        let mut e = engine();
+        e.start();
+        let sub = || alert(AlertInput { kind: "sub", platform: "kick", username: "ana".into(), ..Default::default() });
+        for _ in 0..EVENT_QUEUE_MAX + 3 {
+            e.handle_alert(&sub());
+        }
+        assert_eq!(e.pending_events(), EVENT_QUEUE_MAX);
+        let gap = e.settings["events"]["gap"].as_i64().unwrap() as u32;
+        run(&mut e, 1);
+        assert_eq!(e.pending_events(), EVENT_QUEUE_MAX - 1);
+        run(&mut e, gap);
+        assert_eq!(e.pending_events(), EVENT_QUEUE_MAX - 1, "todavía no pasó la separación");
+        run(&mut e, 1);
+        assert_eq!(e.pending_events(), EVENT_QUEUE_MAX - 2);
+    }
+
+    #[test]
+    fn el_canje_que_cuenta_el_mod_tambien_espera() {
+        let mut e = engine();
+        let rapid = json!({ "type": "rapid_fire" });
+        e.on_game_message(&rapid);
+        assert_eq!(e.pending_events(), 0, "sin empezar no se guarda");
+        e.start();
+        e.set_phase("cooldown", 5);
+        e.on_game_message(&rapid);
+        assert_eq!((e.phase.as_str(), e.pending_events()), ("cooldown", 1));
+        for _ in 0..60 {
+            e.tick();
+            if e.phase == "rapid_fire" {
+                break;
+            }
+        }
+        assert_eq!(e.phase, "rapid_fire");
+        assert_eq!(e.time_left, e.settings["rapid_fire_seconds"].as_i64().unwrap(), "arranca con el tiempo completo");
+    }
+
+    #[test]
+    fn un_efecto_nuevo_que_viene_apagado_no_se_prende_solo() {
+        let effect = |id: &str, enabled: bool| Effect { id: id.into(), name: id.into(), enabled, ..Default::default() };
+        let mut cfg = json!({ "disabled_effects": null, "known_effects": null });
+        let old = vec![effect("a", true), effect("b", false)];
+        note_new_effects(&mut cfg, &old);
+        assert_eq!(cfg["disabled_effects"], json!(["b"]));
+        // El usuario prende «b» y actualiza a una versión con dos más
+        cfg["disabled_effects"] = json!([]);
+        let new = [old, vec![effect("c", false), effect("d", true)]].concat();
+        note_new_effects(&mut cfg, &new);
+        assert_eq!(cfg["disabled_effects"], json!(["c"]));
+        note_new_effects(&mut cfg, &new);
+        assert_eq!(cfg["disabled_effects"], json!(["c"]));
     }
 
     #[test]

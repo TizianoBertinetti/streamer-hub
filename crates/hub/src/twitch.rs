@@ -5,7 +5,7 @@
 
 use crate::alerts::AlertInput;
 use crate::bus::Bus;
-use crate::events::{string_to_color, ChatMessage, Reply, Platform};
+use crate::events::{channel_name, string_to_color, ChatMessage, Reply, Platform};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -18,7 +18,7 @@ const IRC_URL: &str = "wss://irc-ws.chat.twitch.tv:443";
 /// Conecta y reconecta solo (5 s, duplicando hasta 1 min). Abortar el handle corta la conexión.
 pub fn spawn(bus: Bus, channel: String) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let channel = channel.trim().trim_start_matches('#').to_lowercase();
+        let channel = channel_name(&channel, "twitch.tv").to_lowercase();
         if channel.is_empty() {
             return;
         }
@@ -27,7 +27,10 @@ pub fn spawn(bus: Bus, channel: String) -> JoinHandle<()> {
         loop {
             bus.set_platform(Platform::Twitch, false, "");
             match run(&bus, &channel, &mut delay, &mut bombs).await {
-                Ok(()) => bus.log("△ [Twitch] Se cortó la conexión; reconectando"),
+                Ok(()) => {
+                    bus.set_platform(Platform::Twitch, false, format!("Se cortó la conexión. Reintenta en {} s.", delay.as_secs()));
+                    bus.log("△ [Twitch] Se cortó la conexión; reconectando");
+                }
                 Err(e) => {
                     let secs = delay.as_secs();
                     bus.set_platform(Platform::Twitch, false, format!("{e}. Reintenta en {secs} s."));
@@ -41,7 +44,8 @@ pub fn spawn(bus: Bus, channel: String) -> JoinHandle<()> {
 }
 
 async fn run(bus: &Bus, channel: &str, delay: &mut Duration, bombs: &mut GiftBombs) -> Result<(), String> {
-    let (ws, _) = tokio_tungstenite::connect_async(IRC_URL).await.map_err(|e| format!("No se pudo conectar ({e})"))?;
+    let connecting = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(IRC_URL));
+    let (ws, _) = connecting.await.map_err(|_| "Twitch no respondió".to_string())?.map_err(|e| format!("No se pudo conectar ({e})"))?;
     let (mut tx, mut rx) = ws.split();
     let nick = format!("justinfan{}", rand::random::<u32>() % 80_000 + 10_000);
     for line in [
@@ -318,7 +322,9 @@ pub fn translate(line: &IrcLine, bombs: &mut GiftBombs, now: Instant) -> Vec<Out
     };
     match line.command.as_str() {
         "PRIVMSG" => {
-            let message = line.trailing().unwrap_or("").to_string();
+            let message = line.trailing().unwrap_or("");
+            // «/me saluda» llega envuelto; Twitch cuenta los emotes sobre el texto solo
+            let message = message.strip_prefix("\u{1}ACTION ").map_or(message, |m| m.trim_end_matches('\u{1}')).to_string();
             let username = display_name(line);
             // Los bits llegan como mensaje con el tag "bits": van como alerta, no como chat
             if !line.tag("bits").is_empty() {
@@ -413,6 +419,14 @@ mod tests {
         assert_eq!(kinds, vec!["broadcaster_twitch", "subscriber_twitch"]);
         let emotes = m.native_emotes.unwrap();
         assert_eq!(emotes["Kappa"], "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0");
+    }
+
+    #[test]
+    fn un_mensaje_con_me_llega_limpio() {
+        let raw = "@emotes=25:7-11;display-name=Ana :ana!ana@x PRIVMSG #c :\u{1}ACTION saluda Kappa\u{1}";
+        let m = chat(translate(&parse_line(raw).unwrap(), &mut GiftBombs::default(), Instant::now()));
+        assert_eq!(m.message, "saluda Kappa");
+        assert!(m.native_emotes.unwrap().contains_key("Kappa"));
     }
 
     #[test]
