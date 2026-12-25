@@ -157,6 +157,48 @@ pub fn guess_category(id: &str, name: &str) -> String {
     CATEGORY_RULES.iter().find(|(_, keywords)| keywords.iter().any(|k| text.contains(k))).map_or("Varios", |(category, _)| category).to_string()
 }
 
+/// La fuente de GTA SA no entiende UTF-8 (los acentos salen rotos): pasa a ASCII.
+/// La ñ se escribe «ni». «~» se saca porque el juego lo lee como código de color.
+pub fn game_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' => out.push('a'),
+            'é' | 'è' | 'ê' | 'ë' => out.push('e'),
+            'í' | 'ì' | 'î' | 'ï' => out.push('i'),
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => out.push('o'),
+            'ú' | 'ù' | 'û' | 'ü' => out.push('u'),
+            'Á' | 'À' | 'Â' | 'Ä' | 'Ã' => out.push('A'),
+            'É' | 'È' | 'Ê' | 'Ë' => out.push('E'),
+            'Í' | 'Ì' | 'Î' | 'Ï' => out.push('I'),
+            'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' => out.push('O'),
+            'Ú' | 'Ù' | 'Û' | 'Ü' => out.push('U'),
+            'ñ' => out.push_str("ni"),
+            'Ñ' => out.push_str("Ni"),
+            'ç' => out.push('c'),
+            'Ç' => out.push('C'),
+            '·' | '–' | '—' | '~' => out.push('-'),
+            '«' | '»' | '“' | '”' => out.push('"'),
+            '‘' | '’' => out.push('\''),
+            '…' => out.push_str("..."),
+            ' '..='}' => out.push(c),
+            c if c.is_whitespace() => out.push(' '),
+            // ¡, ¿, emojis y otros alfabetos: la fuente no los tiene
+            _ => {}
+        }
+    }
+    out
+}
+
+fn game_strings(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = game_text(text),
+        Value::Array(list) => list.iter_mut().for_each(game_strings),
+        Value::Object(map) => map.values_mut().for_each(game_strings),
+        _ => {}
+    }
+}
+
 /// «1», «#2» u «opción 3» -> índice 0..2.
 pub fn parse_vote(message: &str) -> Option<usize> {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -590,8 +632,11 @@ impl Chaos {
         self.logs.push((ok, line.into()));
     }
 
-    fn send(&mut self, payload: Value) {
+    fn send(&mut self, mut payload: Value) {
         if self.connected {
+            if self.game == "sa" {
+                game_strings(&mut payload);
+            }
             self.outgoing.push(payload);
         }
     }
@@ -826,7 +871,9 @@ impl Chaos {
     }
 
     fn send_time(&mut self) {
-        let data = json!({ "remaining": self.time_left.max(0), "cooldown": self.phase_total.max(1), "mode": self.mode_label(), "rapidFire": self.phase == "rapid_fire" });
+        // El mod de GTA SA lee milisegundos; el de RDR2, segundos
+        let unit = if self.game == "sa" { 1000 } else { 1 };
+        let data = json!({ "remaining": self.time_left.max(0) * unit, "cooldown": self.phase_total.max(1) * unit, "mode": self.mode_label(), "rapidFire": self.phase == "rapid_fire" });
         self.send(json!({ "type": "time", "data": data }));
     }
 
@@ -1270,6 +1317,9 @@ impl Chaos {
         }
     }
 }
+
+#[cfg(test)]
+mod reglas;
 
 #[cfg(test)]
 mod tests {
