@@ -60,7 +60,7 @@ fn is_word(c: char) -> bool {
 
 /// Dónde aparece `word` como palabra entera, sin importar mayúsculas.
 fn word_spans(text: &str, word: &str) -> Vec<(usize, usize)> {
-    let Ok(re) = Regex::new(&format!("(?i){}", regex::escape(word))) else { return Vec::new() };
+    let Some(re) = crate::words::cached(&format!("(?i){}", regex::escape(word))) else { return Vec::new() };
     re.find_iter(text)
         .filter(|m| !text[..m.start()].chars().next_back().is_some_and(is_word) && !text[m.end()..].chars().next().is_some_and(is_word))
         .map(|m| (m.start(), m.end()))
@@ -588,11 +588,11 @@ impl AiChar {
     }
 
     pub fn active(&self) -> Vec<Value> {
-        self.characters().into_iter().filter(|c| c["active"] == true).collect()
+        self.settings["characters"].as_array().into_iter().flatten().filter(|c| c["active"] == true).cloned().collect()
     }
 
     pub fn find(&self, id: &str) -> Option<Value> {
-        self.characters().into_iter().find(|c| c["id"] == id)
+        self.settings["characters"].as_array()?.iter().find(|c| c["id"] == id).cloned()
     }
 
     pub fn main_character(&self) -> Option<Value> {

@@ -9,6 +9,7 @@ pub mod link;
 
 use crate::alerts::Alert;
 use crate::events::ChatMessage;
+use crate::sync::LockExt as _;
 use rand::rngs::StdRng;
 use rand::seq::{IndexedRandom as _, SliceRandom as _};
 use rand::{Rng as _, SeedableRng as _};
@@ -16,7 +17,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 pub const SEVERITIES: [(&str, &str, i64); 4] = [("suave", "Suave", 60), ("normal", "Normal", 45), ("fuerte", "Fuerte", 30), ("extremo", "Extremo", 20)];
 pub const RARITIES: [(&str, &str, u32); 3] = [("comun", "Común", 10), ("raro", "Raro", 3), ("muy_raro", "Muy raro", 1)];
@@ -230,11 +231,11 @@ pub struct ModConfig {
 }
 
 pub fn read_mod_config(text: &str) -> ModConfig {
-    let number = |key: &str| Regex::new(&format!(r"(?m)^\s*{key}\s*=\s*(\d+)")).ok()?.captures(text)?[1].parse::<i64>().ok();
+    let number = |key: &str| crate::words::cached(&format!(r"(?m)^\s*{key}\s*=\s*(\d+)"))?.captures(text)?[1].parse::<i64>().ok();
     let drawing = MOD_DRAWING_KEYS
         .iter()
         .filter_map(|(key, _)| {
-            let found = Regex::new(&format!(r"(?mi)^\s*{key}\s*=\s*(true|false)")).ok()?.captures(text)?[1].to_lowercase();
+            let found = crate::words::cached(&format!(r"(?mi)^\s*{key}\s*=\s*(true|false)"))?.captures(text)?[1].to_lowercase();
             Some((key.to_string(), found == "true"))
         })
         .collect();
@@ -312,6 +313,28 @@ pub fn has_rdr2_bundle(assets: &Path) -> bool {
     bundle.join(RDR2_ASI).is_file() && rdr2_config(&bundle).is_file()
 }
 
+/// Si dos archivos tienen lo mismo adentro. La pantalla lo pregunta en cada dibujo: mientras no cambien ni el tamaño
+/// ni la fecha de ninguno, vale la respuesta anterior.
+fn same_file(a: &Path, b: &Path) -> bool {
+    type Stamp = (PathBuf, u64, std::time::SystemTime);
+    static LAST: Mutex<Option<([Stamp; 2], bool)>> = Mutex::new(None);
+    let stamp = |path: &Path| -> Option<Stamp> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some((path.to_path_buf(), meta.len(), meta.modified().ok()?))
+    };
+    let (Some(first), Some(second)) = (stamp(a), stamp(b)) else { return false };
+    if first.1 != second.1 {
+        return false;
+    }
+    let key = [first, second];
+    if let Some((_, same)) = LAST.locked().as_ref().filter(|(known, _)| *known == key) {
+        return *same;
+    }
+    let same = matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y);
+    *LAST.locked() = Some((key, same));
+    same
+}
+
 pub fn check_rdr2(dir: &str, assets: &Path) -> Rdr2Check {
     let dir = Path::new(dir);
     if dir.as_os_str().is_empty() || !dir.is_dir() {
@@ -319,13 +342,12 @@ pub fn check_rdr2(dir: &str, assets: &Path) -> Rdr2Check {
     }
     let asi = dir.join(RDR2_ASI);
     let bundled = rdr2_bundle(assets).join(RDR2_ASI);
-    let same = |a: &Path, b: &Path| matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y);
     Rdr2Check {
         game_found: dir.join("RDR2.exe").is_file(),
         scripthook: dir.join("ScriptHookRDR2.dll").is_file(),
         asi_loader: dir.join("dinput8.dll").is_file(),
         mod_installed: asi.is_file(),
-        mod_up_to_date: asi.is_file() && has_rdr2_bundle(assets) && same(&asi, &bundled),
+        mod_up_to_date: asi.is_file() && has_rdr2_bundle(assets) && same_file(&asi, &bundled),
         config: std::fs::read_to_string(rdr2_config(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null),
     }
 }
@@ -584,7 +606,7 @@ impl Chaos {
     }
 
     pub fn is_enabled(&self, id: &str) -> bool {
-        !self.disabled().contains(id)
+        !self.game_cfg()["disabled_effects"].as_array().is_some_and(|list| list.iter().any(|e| e == id))
     }
 
     pub fn set_effect_enabled(&mut self, id: &str, enabled: bool) {

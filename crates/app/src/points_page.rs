@@ -401,12 +401,17 @@ fn casino_tab(ui: &Ui, page: &PointsPage) -> BoxedWidget {
     scroll_page(&page.scrolls[1], vec![columns(vec![panel("Mesa", table), panel("Juegos y comandos", games), rules], right)])
 }
 
+/// Cuántos anotados de un sorteo se listan.
+const MAX_SHOWN: usize = 100;
+
 fn giveaway_tab(page: &PointsPage) -> BoxedWidget {
     let form = &page.giveaway_form;
     let engine = page.giveaway.borrow();
     let (open, keyword, count, tickets) = (engine.open, engine.keyword(), engine.entries.len(), engine.total_tickets());
     let winners = engine.winners.clone();
-    let entries: Vec<String> = engine.entries.iter().map(|(_, e)| if e.tickets > 1 { format!("{} ×{}", e.name, e.tickets) } else { e.name.clone() }).collect();
+    // Con cientos de anotados alcanza con los últimos: la lista se dibuja entera cada segundo
+    let hidden = count.saturating_sub(MAX_SHOWN);
+    let entries: Vec<String> = engine.entries.iter().skip(hidden).map(|(_, e)| if e.tickets > 1 { format!("{} ×{}", e.name, e.tickets) } else { e.name.clone() }).collect();
     drop(engine);
     let mut setup = vec![
         field("Premio", text_field(&page.prize, "Qué se sortea (opcional)", Dimension::Percent(1.0))),
@@ -455,6 +460,9 @@ fn giveaway_tab(page: &PointsPage) -> BoxedWidget {
 
     let mut people = vec![paragraph(format!("{count} anotados · {tickets} chances"), pal().ink_2, 13.0)];
     people.extend(winners.iter().map(|w| paragraph(format!("★ {} — ganó", w.name), pal().shu_text, 13.0)));
+    if hidden > 0 {
+        people.push(paragraph(format!("Los últimos {MAX_SHOWN} (participan todos):"), pal().ink_3, 12.0));
+    }
     people.extend(entries.into_iter().map(|e| paragraph(e, pal().ink, 13.0)));
     people.push(log_box(&page.giveaway_log, &page.log_scrolls[2], 120.0));
     scroll_page(&page.scrolls[2], vec![columns(vec![panel("Sorteo", setup)], vec![panel("Anotados", people)])])

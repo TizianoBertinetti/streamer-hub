@@ -32,6 +32,7 @@ pub mod kick_account;
 pub mod mic;
 pub mod update;
 pub mod whisper;
+mod words;
 pub mod kick;
 pub mod kick_events;
 pub mod overlay_theme;

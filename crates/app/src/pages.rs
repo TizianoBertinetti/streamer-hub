@@ -362,7 +362,7 @@ const REPLY_CHARS: usize = 80;
 
 /// Los mensajes que se ven, con los filtros aplicados.
 fn chat_rows(ui: &Ui) -> Vec<BoxedWidget> {
-    let filters = ui.settings.as_ref().ok().map(settings_page::SettingsForm::filters);
+    let filters = ui.settings.as_ref().ok().map(|form| form.filters().prepare());
     let style = ui.chatmod.as_ref().map(|page| page.style.get()).unwrap_or_default();
     let mentions = ui.chatmod.as_ref().map_or_else(|| Mentions::new(&[]), |page| page.mentions());
     let status = ui.status.get();

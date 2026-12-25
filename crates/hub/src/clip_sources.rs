@@ -93,6 +93,8 @@ pub struct Segment {
 
 /// Lista de un stream HLS -> (pedazos, duración objetivo, terminó).
 pub fn parse_media(text: &str, base: &str) -> (Vec<Segment>, f64, bool) {
+    // Con «inf» o un negativo no se puede calcular cuánto esperar
+    let seconds = |text: &str| text.trim().parse::<f64>().ok().filter(|d| d.is_finite() && *d >= 0.0);
     let (mut seq, mut target, mut ended) = (0, 2.0, false);
     let (mut duration, mut at) = (None, None);
     let mut segments: Vec<Segment> = Vec::new();
@@ -100,11 +102,11 @@ pub fn parse_media(text: &str, base: &str) -> (Vec<Segment>, f64, bool) {
         if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             seq = value.parse().unwrap_or(0);
         } else if let Some(value) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
-            target = value.parse().unwrap_or(2.0);
+            target = seconds(value).unwrap_or(2.0);
         } else if let Some(value) = line.strip_prefix("#EXT-X-PROGRAM-DATE-TIME:") {
             at = parse_time(value);
         } else if let Some(value) = line.strip_prefix("#EXTINF:") {
-            duration = value.split(',').next().and_then(|d| d.parse::<f64>().ok());
+            duration = value.split(',').next().and_then(seconds);
         } else if line.starts_with("#EXT-X-ENDLIST") {
             ended = true;
         } else if !line.is_empty() && !line.starts_with('#') {
@@ -533,9 +535,16 @@ impl SegmentBuffer {
 
 pub(crate) fn cut_segments(segments: &[(f64, PathBuf)], start: f64, end: f64, dest: &Path) -> Result<(), String> {
     let temp = dest.with_extension("ts");
-    let mut joined = Vec::new();
-    segments.iter().filter_map(|(_, path)| std::fs::read(path).ok()).for_each(|data| joined.extend(data));
-    std::fs::write(&temp, joined).map_err(|e| e.to_string())?;
+    let mut joined = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
+    for (_, path) in segments {
+        // Un pedazo que ya se borró del buffer no frena el corte
+        let Ok(mut piece) = std::fs::File::open(path) else { continue };
+        if let Err(e) = std::io::copy(&mut piece, &mut joined) {
+            let _ = std::fs::remove_file(&temp);
+            return Err(e.to_string());
+        }
+    }
+    drop(joined);
     let first = segments.first().map_or(start, |s| s.0);
     let result = cut_copy(&temp, dest, start - first, end - start.max(first));
     let _ = std::fs::remove_file(temp);

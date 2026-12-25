@@ -349,7 +349,7 @@ fn export_with(store: &Store, dest: &Path, limits: Limits) -> Result<ExportRepor
         let packed = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         // Imágenes y sonidos ya vienen comprimidos
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        let entries = [(SETTINGS_ENTRY, without_secrets(store.settings())), (CONFIG_ENTRY, store.config())];
+        let entries = [(SETTINGS_ENTRY, without_secrets(Value::clone(&store.settings()))), (CONFIG_ENTRY, Value::clone(&store.config()))];
         for (name, value) in &entries {
             let text = serde_json::to_string_pretty(value).map_err(|e| fail(&e))?;
             zip.start_file(*name, packed).map_err(|e| fail(&e))?;

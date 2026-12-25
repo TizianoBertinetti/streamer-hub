@@ -2,7 +2,7 @@
 //! guardan en `store` (la primera vez salen de la app en Python, que nunca se modifica).
 
 use crate::events::ChatMessage;
-use crate::store::Store;
+use crate::store::{object_at, Store};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -60,21 +60,36 @@ pub struct ChatFilters {
     pub hidden_words: String,
 }
 
+/// Los filtros ya separados, para revisar muchos mensajes seguidos.
+pub struct HiddenChat {
+    hide_commands: bool,
+    users: Vec<String>,
+    words: Vec<String>,
+}
+
 impl ChatFilters {
+    pub fn prepare(&self) -> HiddenChat {
+        let list = |text: &str| -> Vec<String> { text.split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect() };
+        HiddenChat {
+            hide_commands: self.hide_commands,
+            users: list(&self.hidden_users).iter().map(|u| u.trim_start_matches('@').to_string()).collect(),
+            words: list(&self.hidden_words),
+        }
+    }
+}
+
+impl HiddenChat {
     /// Igual a `isHidden` del overlay del MultiChat.
     pub fn hides(&self, message: &ChatMessage) -> bool {
-        let list = |text: &str| -> Vec<String> {
-            text.split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect()
-        };
         if self.hide_commands && message.kind.as_deref() != Some("reward") && message.message.trim_start().starts_with('!') {
             return true;
         }
         let user = message.username.to_lowercase();
-        if list(&self.hidden_users).iter().any(|u| u.trim_start_matches('@') == user) {
+        if self.users.contains(&user) {
             return true;
         }
         let text = message.message.to_lowercase();
-        list(&self.hidden_words).iter().any(|w| text.contains(w.as_str()))
+        self.words.iter().any(|w| text.contains(w.as_str()))
     }
 }
 
@@ -134,7 +149,7 @@ impl Config {
     }
 
     /// config.json entero: el overlay del MultiChat lo pide en /api/config.
-    pub fn raw(&self) -> Value {
+    pub fn raw(&self) -> Arc<Value> {
         self.store.config()
     }
 
@@ -305,7 +320,7 @@ impl Config {
         let mut merged = defaults.clone();
         let settings = self.store.settings();
         // «games.casino»: una sección dentro de otra
-        let saved = name.split('.').fold(&settings, |group, key| &group[key]);
+        let saved = name.split('.').fold(&*settings, |group, key| &group[key]);
         if let (Some(base), Some(saved)) = (merged.as_object_mut(), saved.as_object()) {
             for (key, value) in saved {
                 base.insert(key.clone(), value.clone());
@@ -318,15 +333,7 @@ impl Config {
         let Some((parent, child)) = name.split_once('.') else {
             return self.store.set_in_section(name, key, value);
         };
-        let mut group = self.store.settings()[parent].clone();
-        if !group.is_object() {
-            group = serde_json::json!({});
-        }
-        if !group[child].is_object() {
-            group[child] = serde_json::json!({});
-        }
-        group[child][key] = value;
-        self.store.set_value(parent, group)
+        self.store.update_settings(|settings| object_at(object_at(settings, parent), child)[key] = value)
     }
 
     /// La primera vez que se edita, los valores de fábrica pasan a estar guardados.
@@ -348,9 +355,7 @@ impl Config {
     pub fn set_alert_type(&self, group: &str, kind: &str, value: Value) -> Result<(), String> {
         let clean = crate::alerts::clean_alert_type(group, &value).ok_or_else(|| format!("Ajuste no válido: {group}"))?;
         self.ensure_alerts()?;
-        let mut items = self.alerts_config().get(group).filter(|g| g.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
-        items[kind] = clean;
-        self.store.set_in_section("alerts", group, items)
+        self.store.update_settings(|settings| object_at(object_at(settings, "alerts"), group)[kind] = clean)
     }
 
     /// Sección `alerts` de los ajustes, como `getAlertsConfig`.
@@ -439,14 +444,14 @@ mod tests {
     fn los_filtros_ocultan_lo_mismo_que_el_overlay() {
         use crate::events::Platform;
         let message = |user: &str, text: &str| ChatMessage::plain(Platform::Kick, user.into(), "#fff".into(), text.into(), vec![]);
-        let filters = ChatFilters { hide_commands: true, hidden_users: "@NightBot, otro".into(), hidden_words: "spam, compra ya".into() };
+        let filters = ChatFilters { hide_commands: true, hidden_users: "@NightBot, otro".into(), hidden_words: "spam, compra ya".into() }.prepare();
         assert!(filters.hides(&message("ana", "  !tts hola")));
         assert!(filters.hides(&message("nightbot", "hola")));
         assert!(filters.hides(&message("ana", "Es SPAM total")));
         assert!(!filters.hides(&message("ana", "hola!")));
         let reward = ChatMessage { kind: Some("reward".into()), ..message("ana", "!canje") };
         assert!(!filters.hides(&reward));
-        assert!(!ChatFilters::default().hides(&message("ana", "!tts")));
+        assert!(!ChatFilters::default().prepare().hides(&message("ana", "!tts")));
     }
 
     #[test]

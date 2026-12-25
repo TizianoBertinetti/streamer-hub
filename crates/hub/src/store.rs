@@ -8,16 +8,55 @@ use crate::sync::LockExt;
 use serde_json::{json, Value};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 const SETTINGS_FILE: &str = "hub_settings.json";
 const CONFIG_FILE: &str = "config.json";
 
+/// Un archivo de ajustes y lo que tiene adentro.
+///
+/// Leer no copia ni espera al disco: se entrega el valor compartido. Los cambios van de a uno, y recién cuando el
+/// archivo quedó escrito pasan a ser lo que se lee.
+#[derive(Debug)]
+struct Document {
+    path: PathBuf,
+    current: Mutex<Arc<Value>>,
+    saving: Mutex<()>,
+}
+
+impl Document {
+    fn new(path: PathBuf, value: Value) -> Self {
+        Document { path, current: Mutex::new(Arc::new(value)), saving: Mutex::new(()) }
+    }
+
+    fn get(&self) -> Arc<Value> {
+        self.current.locked().clone()
+    }
+
+    /// Aplica un cambio y lo guarda. Si no cambió nada no se toca el disco; si no se pudo escribir, queda lo de antes.
+    fn update(&self, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+        let turn = self.saving.locked();
+        let current = self.get();
+        let mut next = Value::clone(&current);
+        change(&mut next);
+        if next == *current {
+            return Ok(());
+        }
+        self.write(&turn, next)
+    }
+
+    fn write(&self, _turn: &MutexGuard<'_, ()>, value: Value) -> Result<(), String> {
+        write_object(&self.path, &value)?;
+        *self.current.locked() = Arc::new(value);
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 pub struct Store {
     dir: PathBuf,
-    settings: Mutex<Value>,
-    config: Mutex<Value>,
+    settings: Document,
+    config: Document,
 }
 
 fn read_object(path: &Path) -> Option<Value> {
@@ -106,6 +145,14 @@ pub(crate) fn save_state(path: &Path, value: &Value) -> Result<(), String> {
     write_object(path, value)
 }
 
+/// El grupo `key` de los ajustes; si no está, se crea vacío.
+pub(crate) fn object_at<'a>(value: &'a mut Value, key: &str) -> &'a mut Value {
+    if !value[key].is_object() {
+        value[key] = json!({});
+    }
+    &mut value[key]
+}
+
 impl Store {
     /// `HUB_DATA_DIR` cambia la carpeta (para pruebas).
     pub fn open(backend_dir: &Path) -> Result<Self, String> {
@@ -114,59 +161,47 @@ impl Store {
 
     pub fn open_at(dir: PathBuf, backend_dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear {}: {e}", dir.display()))?;
-        let settings = load_or_import(&dir.join(SETTINGS_FILE), &backend_dir.join("..").join(SETTINGS_FILE))?;
-        let config = load_or_import(&dir.join(CONFIG_FILE), &backend_dir.join(CONFIG_FILE))?;
-        Ok(Store { dir, settings: Mutex::new(settings), config: Mutex::new(config) })
+        let (settings_path, config_path) = (dir.join(SETTINGS_FILE), dir.join(CONFIG_FILE));
+        let settings = load_or_import(&settings_path, &backend_dir.join("..").join(SETTINGS_FILE))?;
+        let config = load_or_import(&config_path, &backend_dir.join(CONFIG_FILE))?;
+        Ok(Store { dir, settings: Document::new(settings_path, settings), config: Document::new(config_path, config) })
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
-    pub fn settings(&self) -> Value {
-        self.settings.locked().clone()
+    pub fn settings(&self) -> Arc<Value> {
+        self.settings.get()
     }
 
-    pub fn config(&self) -> Value {
-        self.config.locked().clone()
+    pub fn config(&self) -> Arc<Value> {
+        self.config.get()
+    }
+
+    /// Cambia los ajustes de una sola vez: lo que se lee adentro del cambio no lo puede pisar otro.
+    pub fn update_settings(&self, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+        self.settings.update(change)
     }
 
     /// Cambia una clave dentro de una sección de los ajustes (por ej. `tts` → `user_voices`).
     pub fn set_in_section(&self, section: &str, key: &str, value: Value) -> Result<(), String> {
-        let mut settings = self.settings.locked();
-        let mut next = settings.clone();
-        if !next[section].is_object() {
-            next[section] = json!({});
-        }
-        next[section][key] = value;
-        write_object(&self.dir.join(SETTINGS_FILE), &next)?;
-        *settings = next;
-        Ok(())
+        self.set_many_in_section(section, vec![(key, value)])
     }
 
     /// Como `set_in_section` con varias claves: el archivo se escribe una sola vez.
     pub fn set_many_in_section(&self, section: &str, values: Vec<(&str, Value)>) -> Result<(), String> {
-        let mut settings = self.settings.locked();
-        let mut next = settings.clone();
-        if !next[section].is_object() {
-            next[section] = json!({});
-        }
-        for (key, value) in values {
-            next[section][key] = value;
-        }
-        write_object(&self.dir.join(SETTINGS_FILE), &next)?;
-        *settings = next;
-        Ok(())
+        self.update_settings(|settings| {
+            let group = object_at(settings, section);
+            for (key, value) in values {
+                group[key] = value;
+            }
+        })
     }
 
     /// Cambia una clave suelta de los ajustes (por ej. `dark_mode`).
     pub fn set_value(&self, key: &str, value: Value) -> Result<(), String> {
-        let mut settings = self.settings.locked();
-        let mut next = settings.clone();
-        next[key] = value;
-        write_object(&self.dir.join(SETTINGS_FILE), &next)?;
-        *settings = next;
-        Ok(())
+        self.update_settings(|settings| settings[key] = value)
     }
 
     /// Reemplaza los ajustes por los de una copia, guardando antes lo que había en `archive`.
@@ -179,34 +214,24 @@ impl Store {
                 std::fs::copy(&current, archive.join(name)).map_err(fail)?;
             }
         }
+        let (settings_turn, config_turn) = (self.settings.saving.locked(), self.config.saving.locked());
         let before = self.settings();
         if let Some(value) = settings {
-            let mut current = self.settings.locked();
-            write_object(&self.dir.join(SETTINGS_FILE), &value)?;
-            *current = value;
+            self.settings.write(&settings_turn, value)?;
         }
         if let Some(value) = config {
-            let mut current = self.config.locked();
-            if let Err(e) = write_object(&self.dir.join(CONFIG_FILE), &value) {
+            if let Err(e) = self.config.write(&config_turn, value) {
                 // Los ajustes ya eran los de la copia: se vuelve atrás para no dejar una mezcla
-                let mut current = self.settings.locked();
-                let _ = write_object(&self.dir.join(SETTINGS_FILE), &before);
-                *current = before;
+                let _ = self.settings.write(&settings_turn, Value::clone(&before));
                 return Err(e);
             }
-            *current = value;
         }
         Ok(())
     }
 
     /// Si no se puede guardar, lo que hay en memoria queda como estaba.
     pub fn update_config(&self, change: impl FnOnce(&mut Value)) -> Result<(), String> {
-        let mut config = self.config.locked();
-        let mut next = config.clone();
-        change(&mut next);
-        write_object(&self.dir.join(CONFIG_FILE), &next)?;
-        *config = next;
-        Ok(())
+        self.config.update(change)
     }
 }
 
@@ -293,6 +318,41 @@ mod tests {
     fn sin_app_en_python_arranca_vacio() {
         let (root, _, data) = folders();
         let store = Store::open_at(data, &root.join("no_existe")).unwrap();
-        assert_eq!(store.settings(), json!({}));
+        assert_eq!(*store.settings(), json!({}));
+    }
+
+    #[test]
+    fn guardar_lo_mismo_no_escribe_el_disco() {
+        let (_, backend, data) = folders();
+        let store = Store::open_at(data.clone(), &backend).unwrap();
+        std::fs::remove_file(data.join(SETTINGS_FILE)).unwrap();
+        store.set_in_section("tts", "cooldown", json!(5)).unwrap();
+        assert!(!data.join(SETTINGS_FILE).exists());
+        store.set_in_section("tts", "cooldown", json!(6)).unwrap();
+        assert_eq!(read_object(&data.join(SETTINGS_FILE)).unwrap()["tts"]["cooldown"], 6);
+    }
+
+    #[test]
+    fn si_no_se_puede_guardar_queda_lo_de_antes() {
+        let (_, backend, data) = folders();
+        let store = Store::open_at(data.clone(), &backend).unwrap();
+        // Una carpeta en el lugar del temporal: no se puede crear el archivo
+        std::fs::create_dir_all(data.join("hub_settings.json.tmp")).unwrap();
+        assert!(store.set_in_section("tts", "cooldown", json!(9)).is_err());
+        assert_eq!(store.settings()["tts"]["cooldown"], 5);
+    }
+
+    #[test]
+    fn varios_hilos_guardando_no_se_pisan() {
+        let (_, backend, data) = folders();
+        let store = Store::open_at(data.clone(), &backend).unwrap();
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let store = &store;
+                scope.spawn(move || (0..5).for_each(|i| store.set_in_section("prueba", &format!("{thread}_{i}"), json!(i)).unwrap()));
+            }
+        });
+        assert_eq!(store.settings()["prueba"].as_object().unwrap().len(), 20);
+        assert_eq!(*store.settings(), read_object(&data.join(SETTINGS_FILE)).unwrap());
     }
 }

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -32,6 +33,8 @@ pub enum ObsCommand {
     /// Preguntar si el replay buffer está encendido.
     ReplayStatus,
     StartReplay,
+    /// Terminó un `ReplayClip` (lo manda la propia tarea).
+    ReplayDone(String, Result<(PathBuf, f64), String>),
     /// Guardar el replay y cortar la parte de un momento (horas reales).
     ReplayClip { moment: String, start: f64, end: f64, dest: PathBuf, thumb_at: f64, delete_replay: bool },
 }
@@ -263,6 +266,8 @@ struct Worker<F: Fn(ObsEvent)> {
     /// Lo que falta deshacer, por escena o por fuente: el número dice cuál es el último pedido.
     reverts: HashMap<String, (u64, Order)>,
     revert_id: u64,
+    /// Turno para guardar replays.
+    replays: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Qué deshace una orden: la escena es una sola; las fuentes, cada una por su lado.
@@ -392,12 +397,23 @@ impl<F: Fn(ObsEvent)> Worker<F> {
                 (self.emit)(ObsEvent::Done(ok, result.unwrap_or_else(|e| format!("No se pudo encender el búfer: {e}"))));
             }
             ObsCommand::ReplayClip { moment, start, end, dest, thumb_at, delete_replay } => {
-                let result = match self.conn.as_mut() {
-                    Some(conn) => conn.replay_clip(start, end, dest, thumb_at, delete_replay).await,
-                    None => Err("OBS no está conectado".to_string()),
+                let Some((host, port, password)) = self.target.clone().filter(|_| self.conn.is_some()) else {
+                    (self.emit)(ObsEvent::ReplayClip(moment, Err("OBS no está conectado".to_string())));
+                    return;
                 };
-                (self.emit)(ObsEvent::ReplayClip(moment, result));
+                // OBS puede tardar 20 segundos en escribir el archivo: va por su propia conexión, para que las
+                // escenas y las fuentes sigan respondiendo. De a uno, porque se reconoce por ser el último replay.
+                let (again, turn) = (self.again.clone(), self.replays.clone());
+                tokio::spawn(async move {
+                    let _turn = turn.lock().await;
+                    let result = match Conn::open(&host, port, &password).await {
+                        Ok(mut conn) => conn.replay_clip(start, end, dest, thumb_at, delete_replay).await,
+                        Err(e) => Err(e),
+                    };
+                    let _ = again.send(ObsCommand::ReplayDone(moment, result));
+                });
             }
+            ObsCommand::ReplayDone(moment, result) => (self.emit)(ObsEvent::ReplayClip(moment, result)),
         }
     }
 
@@ -410,7 +426,7 @@ impl<F: Fn(ObsEvent)> Worker<F> {
 }
 
 async fn run(mut commands: UnboundedReceiver<ObsCommand>, again: UnboundedSender<ObsCommand>, emit: impl Fn(ObsEvent)) {
-    let mut worker = Worker { emit, conn: None, target: None, auto: true, backoff: BACKOFF_START, retry: None, last_error: String::new(), again, reverts: HashMap::new(), revert_id: 0 };
+    let mut worker = Worker { emit, conn: None, target: None, auto: true, backoff: BACKOFF_START, retry: None, last_error: String::new(), again, reverts: HashMap::new(), revert_id: 0, replays: Arc::default() };
     let mut health = interval(HEALTH);
     health.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -445,5 +461,61 @@ mod tests {
     #[test]
     fn saca_los_nombres_de_una_lista() {
         assert_eq!(names(&json!([{ "sceneName": "Juego" }, {}]), "sceneName"), vec!["Juego".to_string()]);
+    }
+
+    /// Un OBS de mentira que contesta todo bien, pero que nunca termina de escribir el replay.
+    async fn fake_obs() -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    socket.send(Message::text(json!({ "op": 0, "d": {} }).to_string())).await.unwrap();
+                    while let Some(Ok(Message::Text(text))) = socket.next().await {
+                        let asked: Value = serde_json::from_str(text.as_str()).unwrap();
+                        let reply = match asked["op"].as_i64() {
+                            Some(1) => json!({ "op": 2, "d": {} }),
+                            _ => json!({ "op": 7, "d": { "requestId": asked["d"]["requestId"], "requestStatus": { "result": true, "code": 100 }, "responseData": {} } }),
+                        };
+                        if socket.send(Message::text(reply.to_string())).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn una_escena_cambia_aunque_se_este_guardando_un_replay() {
+        let port = fake_obs().await;
+        let (events, mut seen) = unbounded_channel();
+        let obs = spawn(move |event| {
+            let _ = events.send(event);
+        });
+        obs.send(ObsCommand::Connect { host: "127.0.0.1".into(), port, password: String::new() }).unwrap();
+        obs.send(ObsCommand::ReplayClip { moment: "m1".into(), start: 0.0, end: 5.0, dest: PathBuf::from("no_se_usa.mp4"), thumb_at: 1.0, delete_replay: false }).unwrap();
+        obs.send(ObsCommand::Run(Order { action: "obs.set_scene".into(), params: json!({ "scene_name": "Juego" }), label: None, revert: 0.0 })).unwrap();
+        let done = timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(ObsEvent::Done(ok, text)) = seen.recv().await {
+                    return (ok, text);
+                }
+            }
+        });
+        assert_eq!(done.await.expect("la escena esperó al replay"), (true, "Escena cambiada a «Juego»".to_string()));
+    }
+
+    #[tokio::test]
+    async fn pedir_un_replay_sin_conexion_avisa() {
+        let (events, mut seen) = unbounded_channel();
+        let obs = spawn(move |event| {
+            let _ = events.send(event);
+        });
+        obs.send(ObsCommand::ReplayClip { moment: "m1".into(), start: 0.0, end: 5.0, dest: PathBuf::new(), thumb_at: 1.0, delete_replay: false }).unwrap();
+        let event = timeout(Duration::from_secs(5), seen.recv()).await.unwrap();
+        assert_eq!(event, Some(ObsEvent::ReplayClip("m1".into(), Err("OBS no está conectado".into()))));
     }
 }

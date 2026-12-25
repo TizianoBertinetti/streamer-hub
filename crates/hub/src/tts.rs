@@ -182,14 +182,14 @@ pub fn has_permission(permission: &str, badges: &[Value]) -> bool {
     }
 }
 
-/// Cuatro o más caracteres iguales seguidos quedan en tres (`(.)\1{3,}`: `regex` no tiene
-/// referencias hacia atrás).
 /// Busca una palabra entera. El borde solo se pide del lado que termina en letra o número: «c++» también se encuentra.
 fn whole_word(word: &str) -> Option<Regex> {
     let edge = |c: Option<char>| if c.is_some_and(|c| c.is_alphanumeric() || c == '_') { r"\b" } else { "" };
-    Regex::new(&format!("(?i){}{}{}", edge(word.chars().next()), regex::escape(word), edge(word.chars().next_back()))).ok()
+    crate::words::cached(&format!("(?i){}{}{}", edge(word.chars().next()), regex::escape(word), edge(word.chars().next_back())))
 }
 
+/// Cuatro o más caracteres iguales seguidos quedan en tres (`(.)\1{3,}`: `regex` no tiene
+/// referencias hacia atrás).
 fn collapse_repeats(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
