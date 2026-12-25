@@ -26,7 +26,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+use crate::BROWSER_UA as UA;
 const SIGN_SERVER: &str = "https://api.eulerstream.com";
 /// Cómo se identifica ante Euler Stream (el mismo nombre que usaba la librería de Node).
 const SIGN_CLIENT: &str = "ttlive-node";

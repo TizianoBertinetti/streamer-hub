@@ -26,8 +26,6 @@ export const EVENTOS_KICK = [
     'livestream.status.updated',
 ] as const;
 
-export type EventoKick = (typeof EVENTOS_KICK)[number];
-
 /** Permisos de OAuth que pide el relay. */
 export const SCOPES_KICK = [
     'user:read',

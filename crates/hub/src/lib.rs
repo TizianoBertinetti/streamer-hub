@@ -67,3 +67,6 @@ pub mod youtube_upload;
 pub use bus::Bus;
 pub use config::Config;
 pub use events::{ChatMessage, HubEvent, Platform, PlatformStatus};
+
+/// El navegador con el que se presentan los pedidos a TikTok, YouTube y otras páginas: se actualiza acá.
+pub(crate) const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";

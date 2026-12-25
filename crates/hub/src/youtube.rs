@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+use crate::BROWSER_UA as UA;
 const POLL: Duration = Duration::from_millis(1500);
 
 /// Reintentos como en server.js: 30 s, duplicando hasta 5 min.

@@ -49,14 +49,6 @@ pub fn parse_amount(raw: Option<f64>) -> f64 {
     }
 }
 
-/// Lo mismo desde texto ("42", "-10", "", "invalido").
-pub fn parse_amount_text(raw: &str) -> f64 {
-    if raw.trim().is_empty() {
-        return 1.0;
-    }
-    parse_amount(raw.trim().parse::<f64>().ok())
-}
-
 fn cut(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
@@ -202,23 +194,18 @@ mod tests {
     #[test]
     fn respeta_el_0_explicito() {
         assert_eq!(parse_amount(Some(0.0)), 0.0);
-        assert_eq!(parse_amount_text("0"), 0.0);
     }
 
     #[test]
     fn parsea_positivos_y_limita_negativos() {
         assert_eq!(parse_amount(Some(5.0)), 5.0);
-        assert_eq!(parse_amount_text("42"), 42.0);
         assert_eq!(parse_amount(Some(10.5)), 10.5);
         assert_eq!(parse_amount(Some(-5.0)), 0.0);
-        assert_eq!(parse_amount_text("-10"), 0.0);
     }
 
     #[test]
     fn sin_numero_valido_usa_1() {
         assert_eq!(parse_amount(None), 1.0);
-        assert_eq!(parse_amount_text(""), 1.0);
-        assert_eq!(parse_amount_text("invalido"), 1.0);
         assert_eq!(parse_amount(Some(f64::NAN)), 1.0);
         assert_eq!(parse_amount(Some(f64::INFINITY)), 1.0);
     }

@@ -49,19 +49,6 @@ pub fn is_allowed_host(host: Option<&str>, ports: &[u16]) -> bool {
     }
 }
 
-/// Comparación en tiempo constante; un token vacío nunca coincide.
-pub fn token_matches(given: Option<&str>, token: &str) -> bool {
-    let Some(given) = given else { return false };
-    if token.is_empty() || given.len() != token.len() {
-        return false;
-    }
-    given
-        .bytes()
-        .zip(token.bytes())
-        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-        == 0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,14 +91,5 @@ mod tests {
         assert!(!is_allowed_host(Some("127.0.0.1"), &PORTS));
         assert!(!is_allowed_host(None, &PORTS));
         assert!(!is_allowed_host(Some(""), &PORTS));
-    }
-
-    #[test]
-    fn el_token_tiene_que_coincidir_exacto() {
-        assert!(token_matches(Some("abc123"), "abc123"));
-        assert!(!token_matches(Some("abc124"), "abc123"));
-        assert!(!token_matches(Some("abc"), "abc123"));
-        assert!(!token_matches(None, "abc123"));
-        assert!(!token_matches(Some(""), ""));
     }
 }

@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+use crate::BROWSER_UA;
 const META_TIMEOUT: Duration = Duration::from_secs(8);
 const SEARCH_URL: &str = "https://www.youtube.com/results?sp=EgIQAQ%253D%253D&hl=es&search_query=";
 const VERTICAL_ASPECT: f64 = 0.5625;
@@ -286,7 +286,7 @@ async fn page(client: &reqwest::Client, url: &str) -> Option<String> {
 
 /// Corre un pedido a internet (en una tarea aparte).
 pub async fn run_job(job: Job) -> JobResult {
-    let client = reqwest::Client::builder().user_agent(USER_AGENT).timeout(META_TIMEOUT).build().unwrap_or_default();
+    let client = reqwest::Client::builder().user_agent(BROWSER_UA).timeout(META_TIMEOUT).build().unwrap_or_default();
     match job {
         Job::Meta { channel, video } => {
             let meta = if video.vtype == "youtube" {

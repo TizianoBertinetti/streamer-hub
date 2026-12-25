@@ -15,7 +15,6 @@ use unicode_normalization::UnicodeNormalization;
 
 const VENDOR_WORDS: [&str; 7] = ["microsoft", "loquendo", "ivona", "scansoft", "cereproc", "acapela", "nuance"];
 const MOD_BADGES: [&str; 5] = ["moderator", "mod", "broadcaster", "owner", "streamer"];
-const VIP_BADGES: [&str; 1] = ["vip"];
 const SUB_BADGES: [&str; 5] = ["sub", "subscriber", "founder", "sponsor", "member"];
 const PRIVILEGED_BADGES: [&str; 6] = ["broadcaster", "moderator", "mod", "vip", "owner", "streamer"];
 
@@ -166,9 +165,6 @@ fn badge_matches(badges: &[Value], keywords: &[&str]) -> bool {
 
 pub fn is_mod(badges: &[Value]) -> bool {
     badge_matches(badges, &MOD_BADGES)
-}
-pub fn is_vip(badges: &[Value]) -> bool {
-    badge_matches(badges, &VIP_BADGES)
 }
 pub fn is_sub(badges: &[Value]) -> bool {
     badge_matches(badges, &SUB_BADGES)

@@ -6,9 +6,6 @@ use serde_json::Value;
 /// Un tramo que queda: (desde, hasta, velocidad), en segundos del clip original.
 pub type Segment = (f64, f64, f64);
 
-pub const ZOOMS: [(f64, &str); 3] = [(1.15, "Suave"), (1.35, "Medio"), (1.6, "Fuerte")];
-pub const SPEEDS: [(f64, &str); 4] = [(0.5, "Lenta ×0,5"), (0.75, "Lenta ×0,75"), (1.5, "Rápida ×1,5"), (2.0, "Rápida ×2")];
-
 /// Tramos con un valor (`[{s, e, v}]`): ordenados, dentro del clip, sin pisarse y con el valor en rango.
 pub fn clean_ranges(list: &Value, start: f64, end: f64, low: f64, high: f64) -> Vec<Segment> {
     let mut out: Vec<Segment> = list
