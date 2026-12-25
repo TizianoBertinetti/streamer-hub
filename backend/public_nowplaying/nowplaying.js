@@ -22,7 +22,8 @@ function fmt(sec) {
 
 function render(data) {
     state = data;
-    receivedAt = Date.now();
+    // La posición es la del momento en que la app mandó el estado, que puede ser de hace rato
+    receivedAt = Math.min(Number(data.sent) || Date.now(), Date.now());
     const t = data.track;
     $('zone').className = data.position || 'bottom-left';
     card.classList.toggle('lacquer', data.style === 'lacquer');

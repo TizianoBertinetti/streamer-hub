@@ -211,7 +211,8 @@ export class Historial {
             estado === 'ok' ? ahora : null,
             id,
         );
-        if (s) this.sql.exec('DELETE FROM mensajes_temp WHERE at <= ?', s.fin ?? ahora);
+        // Solo los suyos: un stream anterior puede estar esperando su reintento
+        if (s) this.sql.exec('DELETE FROM mensajes_temp WHERE at >= ? AND at <= ?', s.inicio, s.fin ?? ahora);
     }
 
     listar(cuantos: number): StreamPanel[] {

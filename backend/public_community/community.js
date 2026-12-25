@@ -71,6 +71,33 @@ function setCard(el, visible) {
         timers.set(el, setTimeout(() => el.classList.remove('hide'), 450));
     }
 }
+
+// Pone el HTML nuevo tocando solo lo que cambió: las animaciones no vuelven a empezar y las barras se deslizan
+function patch(el, html) {
+    const next = document.createElement('template');
+    next.innerHTML = html;
+    morph(el, next.content);
+}
+function morph(from, to) {
+    const olds = [...from.childNodes];
+    const news = [...to.childNodes];
+    news.forEach((node, i) => {
+        const old = olds[i];
+        if (!old) { from.appendChild(node); return; }
+        if (old.nodeName !== node.nodeName) { old.replaceWith(node); return; }
+        if (node.nodeType === Node.TEXT_NODE) {
+            if (old.data !== node.data) old.data = node.data;
+            return;
+        }
+        for (const name of ['class', 'style']) {
+            const value = node.getAttribute(name);
+            if (old.getAttribute(name) === value) continue;
+            if (value === null) old.removeAttribute(name); else old.setAttribute(name, value);
+        }
+        morph(old, node);
+    });
+    olds.slice(news.length).forEach((node) => node.remove());
+}
 function setIdle(idle) { document.body.classList.toggle('idle', idle); }
 
 // --- Encuesta y predicción ---
@@ -134,7 +161,10 @@ function renderVote(st) {
         place(el, st.layout);
         const visible = st.enabled && !!v;
         if (visible) {
-            el.innerHTML = voteCard(kind, v);
+            // Otra pregunta u otra etapa se arma de nuevo; dentro de la misma, solo se mueven los números
+            const key = JSON.stringify([v.state, v.question, v.options.map((o) => o.name)]);
+            if (el.dataset.key === key) patch(el, voteCard(kind, v)); else el.innerHTML = voteCard(kind, v);
+            el.dataset.key = key;
             any = true;
         }
         setCard(el, visible);
@@ -149,7 +179,7 @@ function renderGoals(st) {
     place(el, st.layout);
     const visible = st.enabled && st.goals.length > 0;
     if (visible) {
-        el.innerHTML = st.goals.map((g) => {
+        const html = st.goals.map((g) => {
             const pct = Math.max(0, Math.min(100, Math.round(100 * g.current / g.target)));
             return `<div class="goal${g.done ? ' done' : ''}">
                 <div class="row">
@@ -160,6 +190,9 @@ function renderGoals(st) {
                 <div class="bar"><i style="transform:scaleX(${pct / 100})"></i></div>
             </div>`;
         }).join('');
+        const key = JSON.stringify(st.goals.map((g) => g.label));
+        if (el.dataset.key === key) patch(el, html); else el.innerHTML = html;
+        el.dataset.key = key;
     }
     setCard(el, visible);
     return visible;

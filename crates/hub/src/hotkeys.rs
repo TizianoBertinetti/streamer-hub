@@ -189,7 +189,7 @@ mod native {
         unsafe { GetAsyncKeyState(vk) < 0 }
     }
 
-    const KEYS: [&str; 18] = ["SPACE", "ENTER", "TAB", "BACKSPACE", "DELETE", "INSERT", "HOME", "END", "PAGEUP", "PAGEDOWN", "LEFT", "UP", "RIGHT", "DOWN", "PAUSE", "PRINTSCREEN", "NUMPAD_ADD", "NUMPAD_SUB"];
+    const KEYS: [&str; 21] = ["SPACE", "ENTER", "TAB", "BACKSPACE", "DELETE", "INSERT", "HOME", "END", "PAGEUP", "PAGEDOWN", "LEFT", "UP", "RIGHT", "DOWN", "PAUSE", "PRINTSCREEN", "NUMPAD_ADD", "NUMPAD_SUB", "NUMPAD_MUL", "NUMPAD_DIV", "NUMPAD_DECIMAL"];
 
     /// Espera a que se apriete una combinación. Esc o `limit` sin teclas: `None`. Bloquea: va en otro hilo.
     pub fn capture(limit: Duration) -> Option<String> {

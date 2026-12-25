@@ -1,7 +1,7 @@
 // Webhooks y WebSocket: lo que la app recibe
 import { BUFFER_MAX, WS_SESION_CERRADA, type MensajeWs } from '@relay-oficial/shared';
 import { env } from 'cloudflare:workers';
-import { listDurableObjectIds, runInDurableObject } from 'cloudflare:test';
+import { runInDurableObject } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Canal } from '../src/canal';
 import { olvidarClaveDeKick } from '../src/kick';
@@ -154,10 +154,16 @@ describe('GET /ws', () => {
 });
 
 describe('aislamiento', () => {
-    it('cada canal tiene su propio Durable Object', async () => {
-        await iniciarSesion();
-        const ids = await listDurableObjectIds(env.CANAL);
-        expect(ids.length).toBeGreaterThanOrEqual(1);
+    it('lo que pasa en un canal no le llega a otro', async () => {
+        const uno = await abrirWs((await iniciarSesion()).session);
+        kick.usuario = { user_id: ++ultimoId, name: 'otro' };
+        const otro = await abrirWs((await iniciarSesion()).session);
+        await webhook(kick, { ...CANAL, content: 'solo para uno' });
+        expect((await uno.esperar(2))[1]).toMatchObject({ data: { content: 'solo para uno' } });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(await otro.esperar(1)).toMatchObject([{ type: 'relay.hello', data: { user: { id: ultimoId } } }]);
+        uno.ws.close();
+        otro.ws.close();
     });
 });
 

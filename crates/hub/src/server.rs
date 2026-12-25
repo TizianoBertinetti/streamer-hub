@@ -304,7 +304,7 @@ mod tests {
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let tool = |id: &str, port: u16| ToolPort { id: id.to_string(), tool: Tool { name: id.to_string(), default_port: port, public_dir: "public_x".into(), obs_path: "/".into() }, port };
         let tools = vec![tool("ocupado", taken.local_addr().unwrap().port()), tool("libre", free)];
-        let config = Arc::new(Config { store, backend_dir: root.join("backend"), tools, port_offset: 0 });
+        let config = Arc::new(Config { store, backend_dir: root.join("backend"), tools, port_offset: 0, moved: Vec::new() });
         let failed = start(config, Bus::new()).await;
         assert_eq!(failed.len(), 1);
         assert!(failed[0].contains("ocupado") && failed[0].contains("ya está en uso"), "{}", failed[0]);
@@ -325,7 +325,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let store = Arc::new(crate::store::Store::open_at(root.join("datos"), &root.join("backend")).unwrap());
         let tools = (0..40).map(|i| ToolPort { id: i.to_string(), tool: Tool { name: i.to_string(), default_port: 0, public_dir: "public_x".into(), obs_path: "/".into() }, port: 0 }).collect();
-        let config = Arc::new(Config { store, backend_dir: root.join("backend"), tools, port_offset: 0 });
+        let config = Arc::new(Config { store, backend_dir: root.join("backend"), tools, port_offset: 0, moved: Vec::new() });
         let bus = Bus::new();
         let emitter = bus.clone();
         let emitting = tokio::spawn(async move {

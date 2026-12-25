@@ -75,13 +75,19 @@ async fn kick_vods() {
 async fn kick_clips_de_la_gente() {
     let slug = live_kick_channel().await;
     let vods = hub::clip_vod::find_vods(&slug).await.unwrap();
-    let Some(vod) = vods.first() else { return };
+    let vod = vods.first().expect("sin VODs");
     let http = reqwest::Client::builder().user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)").build().unwrap();
     let raw: serde_json::Value = http.get(format!("https://kick.com/api/v2/channels/{slug}/clips?sort=date&time=all")).send().await.unwrap().json().await.unwrap();
     let (mine, next, oldest) = hub::clip_vod::parse_clips_page(&raw, vod.live_id);
     println!("{slug}: vivo {} · {} clip(s) de este vivo · siguiente {next:?} · más viejo {oldest:?}", vod.live_id, mine.len());
     assert!(vod.live_id > 0);
-    assert!(raw["clips"].as_array().is_some_and(|c| c.is_empty()) || oldest.is_some());
+    // Que se reconozca de qué vivo es cada clip: se prueba con el del primero de la página
+    let clips = raw["clips"].as_array().expect("la página no trae clips");
+    if let Some(first) = clips.first() {
+        let id = &first["livestream_id"];
+        let id = id.as_i64().or_else(|| id.as_str().and_then(|s| s.parse().ok())).expect("sin livestream_id");
+        assert!(oldest.is_some() && !hub::clip_vod::parse_clips_page(&raw, id).0.is_empty());
+    }
 }
 
 #[tokio::test]
@@ -103,7 +109,7 @@ async fn youtube_chat() {
 async fn tiktok_chat() {
     // Si nadie de estos está en vivo, alcanza con que el error sea «no está en vivo» y no uno de conexión.
     let (connected, chats, logs) = watch(Platform::Tiktok, |bus| hub::tiktok::spawn(bus, "aljazeeraenglish".into()), 30).await;
-    println!("tiktok conectado={connected} chats={chats} {logs:?}");
+    assert!(connected || logs.iter().any(|l| l.contains("no está en vivo")), "chats={chats} {logs:?}");
 }
 
 #[tokio::test]

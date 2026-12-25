@@ -145,6 +145,12 @@ impl Points {
         true
     }
 
+    /// Como `spend`, y dice cuánto se cobró de verdad: 0 con los puntos apagados. `None`: no le alcanza.
+    pub fn charge(&mut self, platform: &str, user: &str, amount: i64) -> Option<i64> {
+        let cost = if self.enabled() { amount.max(0) } else { 0 };
+        self.spend(platform, user, cost).then_some(cost)
+    }
+
     /// La clave de alguien del que solo se sabe el nombre (el que más puntos tiene con ese nombre).
     pub fn find(&self, user: &str) -> Option<String> {
         let name = clean_user(user).to_lowercase();
@@ -206,7 +212,7 @@ impl Points {
         let [target, amount, ..] = args else { return };
         let target = target.trim_start_matches('@');
         let Ok(amount) = amount.parse::<i64>() else { return };
-        if amount <= 0 || target.to_lowercase() == user.to_lowercase() || !self.spend(platform, user, amount) {
+        if amount <= 0 || target.is_empty() || target.to_lowercase() == user.to_lowercase() || !self.spend(platform, user, amount) {
             return;
         }
         self.add(platform, target, amount);
@@ -222,7 +228,8 @@ impl Points {
         let setting = match alert.kind.as_str() {
             "follow" => "follow",
             "sub" | "resub" => "sub",
-            "gift" => "gift",
+            // Un regalo de TikTok es una rosa, no una sub regalada
+            "gift" if alert.platform != "tiktok" => "gift",
             "raid" => "raid",
             _ => return,
         };
@@ -324,8 +331,8 @@ impl Giveaway {
         self.entries.iter().map(|(_, e)| e.tickets).sum()
     }
 
-    /// `charge` cobra la entrada en puntos.
-    pub fn handle_chat(&mut self, message: &ChatMessage, charge: &mut dyn FnMut(&str, &str, i64) -> bool) {
+    /// `charge` cobra la entrada en puntos y devuelve lo cobrado (`None`: no le alcanza).
+    pub fn handle_chat(&mut self, message: &ChatMessage, charge: &mut dyn FnMut(&str, &str, i64) -> Option<i64>) {
         if !self.open || message.kind.as_deref() == Some("reward") {
             return;
         }
@@ -342,12 +349,13 @@ impl Giveaway {
             return;
         }
         let cost = self.cost();
-        if cost > 0 && !charge(platform, user, cost) {
+        let paid = if cost > 0 { charge(platform, user, cost) } else { Some(0) };
+        let Some(paid) = paid else {
             self.logs.push(format!("△ @{user} no tiene {cost} puntos para anotarse."));
             return;
-        }
+        };
         let tickets = if is_sub(&message.badges) { self.settings["sub_tickets"].as_i64().unwrap_or(1).max(1) } else { 1 };
-        self.entries.push((id, Entrant { name: user.to_string(), platform: platform.to_string(), tickets, paid: cost.max(0) }));
+        self.entries.push((id, Entrant { name: user.to_string(), platform: platform.to_string(), tickets, paid }));
     }
 
     /// Saca un ganador (cada anotado pesa según sus chances) y lo quita de la lista.
@@ -385,17 +393,25 @@ mod tests {
     }
 
     #[test]
+    fn con_los_puntos_apagados_no_se_cobra_ni_se_devuelve() {
+        let mut p = points();
+        assert_eq!(p.charge("kick", "Ana", 20), None);
+        p.settings["enabled"] = json!(false);
+        assert_eq!(p.charge("kick", "Ana", 20), Some(0));
+    }
+
+    #[test]
     fn un_sorteo_descartado_devuelve_las_entradas() {
         let mut g = Giveaway::new(default_giveaway());
         g.settings["cost"] = json!(20);
         g.start("");
         let word = g.keyword();
-        g.handle_chat(&chat("Ana", &word), &mut |_, _, _| true);
+        g.handle_chat(&chat("Ana", &word), &mut |_, _, n| Some(n));
         g.clear();
         assert_eq!(g.take_refunds().iter().map(|e| (e.platform.as_str(), e.name.as_str(), e.paid)).collect::<Vec<_>>(), [("kick", "Ana", 20)]);
         g.start("");
-        g.handle_chat(&chat("Ana", &word), &mut |_, _, _| true);
-        g.handle_chat(&chat("Beto", &word), &mut |_, _, _| true);
+        g.handle_chat(&chat("Ana", &word), &mut |_, _, n| Some(n));
+        g.handle_chat(&chat("Beto", &word), &mut |_, _, n| Some(n));
         assert!(g.draw().is_some());
         g.start("");
         assert!(g.take_refunds().is_empty(), "con ganador, la entrada ya se usó");
@@ -485,7 +501,7 @@ mod tests {
     fn el_sorteo_anota_una_vez_y_saca_un_ganador() {
         let mut g = Giveaway::new(default_giveaway());
         g.start("Un juego");
-        let mut free = |_: &str, _: &str, _: i64| true;
+        let mut free = |_: &str, _: &str, n: i64| Some(n);
         g.handle_chat(&chat("ana", "!sorteo"), &mut free);
         g.handle_chat(&chat("ana", "!sorteo"), &mut free);
         g.handle_chat(&chat("beto", "hola"), &mut free);
@@ -501,10 +517,10 @@ mod tests {
         settings["cost"] = json!(50);
         let mut g = Giveaway::new(settings);
         g.start("");
-        g.handle_chat(&chat("ana", "!sorteo"), &mut |_, _, _| false);
+        g.handle_chat(&chat("ana", "!sorteo"), &mut |_, _, _| None);
         assert!(g.entries.is_empty());
         let sub = ChatMessage { badges: vec![json!({ "type": "subscriber" })], ..chat("beto", "!sorteo") };
-        g.handle_chat(&sub, &mut |_, _, _| true);
+        g.handle_chat(&sub, &mut |_, _, n| Some(n));
         assert_eq!(g.total_tickets(), 2);
     }
 }

@@ -48,9 +48,10 @@ export function pairValido(deLaCookie: string | undefined, deLaUrl: string | nul
 }
 
 /** URL del WebSocket del relay a partir de su URL HTTP. */
-export function urlWs(relayUrl: string, ticket: string): string {
+export function urlWs(relayUrl: string, ticket: string, desde = 0): string {
     const u = new URL('/ws', relayUrl);
     u.protocol = u.protocol === 'http:' ? 'ws:' : 'wss:';
     u.searchParams.set('ticket', ticket);
+    if (desde) u.searchParams.set('since', String(desde));
     return u.toString();
 }

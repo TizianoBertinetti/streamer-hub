@@ -146,7 +146,11 @@ pub fn bleep(text: &str, banned: &[String]) -> String {
 
 /// Minúsculas, sin tildes, sin leet y sin nada entre las letras: «P.u-T 0» -> «puto».
 pub fn squash(text: &str) -> String {
+    // La ñ es otra letra: «~» ocupa su lugar mientras se sacan las tildes
     text.to_lowercase()
+        .nfc()
+        .filter(|c| *c != '~')
+        .map(|c| if c == 'ñ' { '~' } else { c })
         .nfkd()
         .filter(char::is_ascii)
         .map(|c| match c {
@@ -158,13 +162,16 @@ pub fn squash(text: &str) -> String {
             '7' => 't',
             other => other,
         })
-        .filter(char::is_ascii_lowercase)
+        .filter(|c| c.is_ascii_lowercase() || *c == '~')
         .collect()
 }
 
 fn candidates(text: &str) -> HashSet<String> {
     let (mut out, mut run) = (HashSet::new(), String::new());
-    for word in text.split_whitespace().map(squash).chain(std::iter::once(String::new())) {
+    for raw in text.split_whitespace().chain(std::iter::once("")) {
+        // «!» puede ser una i disfrazada o el final de la frase
+        let word = squash(raw.trim_end_matches('!'));
+        out.insert(squash(raw));
         if word.len() == 1 {
             run.push_str(&word);
         } else {
@@ -177,6 +184,7 @@ fn candidates(text: &str) -> HashSet<String> {
             out.insert(word);
         }
     }
+    out.remove("");
     out
 }
 
@@ -302,7 +310,9 @@ pub fn copy_image(root: &Path, id: &str, source: &Path, prefix: &str, stamp: u64
     }
     let folder = char_dir(root, id);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let name = format!("{}_{stamp}_{}", safe_name(prefix), safe_name(&source.to_string_lossy()));
+    let stem = safe_name(&source.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()));
+    let stem = if stem.is_empty() { "archivo" } else { stem.as_str() };
+    let name = format!("{}_{stamp}_{stem}.{extension}", safe_name(prefix));
     std::fs::copy(source, folder.join(&name)).map_err(|e| e.to_string())?;
     Ok(format!("chars/{}/{name}", safe_name(id)))
 }
@@ -680,7 +690,11 @@ impl AiChar {
             "resub" => format!("{user} renovó su suscripción ({amount} meses)"),
             "gift" => format!("{user} regaló {amount} suscripciones"),
             "bits" => format!("{user} mandó {amount} bits"),
-            "donation" => format!("{user} donó {amount}"),
+            "donation" => {
+                // «5.00 USD» dice más que un número suelto
+                let money = untrusted(&alert.amount_text, 30);
+                format!("{user} donó {}", if money.is_empty() { &amount } else { &money })
+            }
             "raid" => format!("{user} llegó con una raid de {amount} personas"),
             _ => return,
         };
@@ -701,7 +715,8 @@ impl AiChar {
         if text.is_empty() {
             return false;
         }
-        let priority = source == "panel";
+        let own = |source: &str| matches!(source, "panel" | "mic");
+        let priority = own(source);
         if !priority && self.queue.len() >= self.settings["chat"]["max_queue"].as_u64().unwrap_or(4) as usize {
             self.log(format!("△ Cola llena: se descartó el mensaje de @{who}"));
             return false;
@@ -711,7 +726,7 @@ impl AiChar {
         let request = Request { id: self.sequence, character: character["id"].as_str().unwrap_or("").to_string(), name: name.clone(), who: who.to_string(), platform: platform.to_string(), text: text.clone(), source, at: now, direct, say: Value::Null, file: None, audio: String::new(), volume: 1.0 };
         if priority {
             // Lo tuyo va antes que el chat, después de lo tuyo que ya estaba esperando
-            let position = self.queue.iter().position(|r| r.source != "panel").unwrap_or(self.queue.len());
+            let position = self.queue.iter().position(|r| !own(r.source)).unwrap_or(self.queue.len());
             self.queue.insert(position, request);
         } else {
             self.queue.push_back(request);
@@ -833,6 +848,7 @@ impl AiChar {
         match request.source {
             "alerta" => format!("[Evento] {}", request.text),
             "panel" => format!("Streamer: {}", request.text),
+            "mic" => format!("Streamer (micrófono): {}", request.text),
             "escucha" => format!("[Chat de los últimos {} segundos]\n{}", self.settings["chat"]["listen_seconds"].as_i64().unwrap_or(30).max(10), request.text),
             _ => format!("Mensaje del chat: {}", as_data(&[("usuario", &request.who), ("plataforma", &request.platform), ("texto", &request.text)])),
         }
@@ -1056,6 +1072,8 @@ mod tests {
         assert_eq!(banned_hit("sos un P.u-T.0", &banned).as_deref(), Some("puto"));
         assert_eq!(banned_hit("p u t o", &banned).as_deref(), Some("puto"));
         assert_eq!(banned_hit("un ser humano", &banned), None);
+        assert_eq!(banned_hit("¡qué puto!", &banned).as_deref(), Some("puto"));
+        assert_eq!(banned_hit("p u t o !", &banned).as_deref(), Some("puto"));
         assert_eq!(bleep("Ano y humano", &banned), "bip y humano");
     }
 

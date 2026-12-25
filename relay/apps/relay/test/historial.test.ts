@@ -210,6 +210,21 @@ describe('resumen con IA', () => {
         expect((await streams())[0]?.estadoResumen).toBe('ok');
     });
 
+    it('terminar un stream no borra el chat del anterior, que espera su reintento', async () => {
+        await cargarClave();
+        kick.claude.modo = 'limite';
+        await streamCorto();
+        await runDurableObjectAlarm(stub());
+        expect(await mensajesTemp()).toBe(3);
+
+        await new Promise((r) => setTimeout(r, 5)); // que el segundo empiece en otro milisegundo
+        kick.claude.modo = 'ok';
+        await streamCorto();
+        await runDurableObjectAlarm(stub());
+        expect((await streams())[0]?.estadoResumen).toBe('ok');
+        expect(await mensajesTemp()).toBe(3);
+    });
+
     it('si Anthropic rechaza la clave, apaga la IA y lo avisa', async () => {
         await cargarClave();
         kick.claude.modo = 'clave-invalida';
@@ -273,6 +288,6 @@ describe('muestraDelChat', () => {
         expect(lineas.join('\n').length).toBeLessThanOrEqual(3_000);
         const minutos = lineas.map((l) => Number(/^\[(\d+)\]/.exec(l)?.[1]));
         expect(minutos).toEqual([...minutos].sort((a, b) => a - b));
-        expect(minutos.filter((m) => m === 7).length).toBeGreaterThan(lineas.length / 3);
+        expect(minutos.filter((m) => m === 7).length).toBeGreaterThan(lineas.length * 0.65);
     });
 });

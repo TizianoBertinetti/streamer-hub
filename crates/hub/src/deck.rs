@@ -198,8 +198,7 @@ impl Deck {
     /// «Probar»: la regla se dispara con un evento inventado que la cumple.
     pub fn test_rule(&mut self, index: usize) {
         let Some(rule) = self.rules.get(index).cloned() else { return };
-        let pick = |key: &str, default: &'static str| rule[key].as_str().filter(|v| *v != "any").unwrap_or(default).to_string();
-        self.handle_event(&pick("event_type", "sub"), &pick("platform", "twitch"), rule["min_amount"].as_f64().unwrap_or(1.0).max(1.0));
+        self.fire(&rule);
     }
 
     /// El texto de la acción en la tabla de reglas.

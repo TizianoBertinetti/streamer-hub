@@ -28,12 +28,16 @@
     }
     new ResizeObserver(fit).observe(viewport);
 
+    // El estado que el servidor manda una sola vez al conectar: puede llegar antes de que exista el chat
+    const sent = {};
+    for (const event of ['chat_look', 'platform_status']) socket.on(event, (data) => { sent[event] = data; });
+
     // id -> { el, kind, widget } con widget = el chat o las alertas montados
     const nodes = new Map();
 
     function mountWidget(node, item) {
         if (node.widget || item.hidden) return;
-        if (item.kind === 'chat') node.widget = HubChat.mount(node.el, { socket, preview: editing, obs: true, base: '/chat/' });
+        if (item.kind === 'chat') node.widget = HubChat.mount(node.el, { socket, preview: editing, obs: true, base: '/chat/', initial: sent });
         if (item.kind === 'alerts') node.widget = HubAlerts.mount(node.el, { socket, preview: editing, base: '/alerts/' });
     }
 

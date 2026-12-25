@@ -100,7 +100,6 @@ function onRain(data) {
         img.style.setProperty('--dx', `${(Math.random() - 0.5) * 160}px`);
         img.style.setProperty('--r0', `${(Math.random() - 0.5) * 40}deg`);
         img.style.setProperty('--r1', `${(Math.random() - 0.5) * 220}deg`);
-        if (style === 'fall') img.style.transform = 'translate(0, -20vh)';
         document.body.appendChild(img);
         img.addEventListener('animationend', () => img.remove());
     }

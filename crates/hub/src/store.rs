@@ -6,6 +6,7 @@
 
 use crate::sync::LockExt;
 use serde_json::{json, Value};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -58,7 +59,10 @@ fn write_object(path: &Path, value: &Value) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("No se pudo guardar {}: {e}", path.display());
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, text).map_err(fail)?;
+    // Sin `sync_all`, un corte de luz puede dejar renombrado un archivo que todavía estaba vacío
+    let mut file = std::fs::File::create(&temp).map_err(fail)?;
+    file.write_all(text.as_bytes()).and_then(|()| file.sync_all()).map_err(fail)?;
+    drop(file);
     if path.is_file() {
         std::fs::copy(path, backup_path(path)).map_err(fail)?;
     }
@@ -135,6 +139,21 @@ impl Store {
             next[section] = json!({});
         }
         next[section][key] = value;
+        write_object(&self.dir.join(SETTINGS_FILE), &next)?;
+        *settings = next;
+        Ok(())
+    }
+
+    /// Como `set_in_section` con varias claves: el archivo se escribe una sola vez.
+    pub fn set_many_in_section(&self, section: &str, values: Vec<(&str, Value)>) -> Result<(), String> {
+        let mut settings = self.settings.locked();
+        let mut next = settings.clone();
+        if !next[section].is_object() {
+            next[section] = json!({});
+        }
+        for (key, value) in values {
+            next[section][key] = value;
+        }
         write_object(&self.dir.join(SETTINGS_FILE), &next)?;
         *settings = next;
         Ok(())

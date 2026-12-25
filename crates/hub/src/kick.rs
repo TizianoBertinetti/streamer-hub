@@ -32,6 +32,7 @@ enum KickError {
 /// Conecta y reconecta solo (5 s, duplicando hasta 1 min). Abortar el handle corta la conexión.
 pub fn spawn(bus: Bus, username: String) -> JoinHandle<()> {
     tokio::spawn(async move {
+        let username = channel_name(&username);
         if username.is_empty() {
             return;
         }
@@ -68,8 +69,13 @@ pub fn spawn(bus: Bus, username: String) -> JoinHandle<()> {
 
 /// El canal tal como se puede comparar: acepta «@Nombre» o el link, y Kick cambia `_` por `-` en el link.
 fn comparable(channel: &str) -> String {
-    let channel = channel.trim().trim_end_matches('/');
-    channel.rsplit('/').next().unwrap_or("").trim_start_matches('@').to_lowercase().replace('_', "-")
+    channel_name(channel).to_lowercase().replace('_', "-")
+}
+
+/// El nombre del canal, aunque hayan pegado el link o puesto una arroba.
+pub fn channel_name(channel: &str) -> String {
+    let channel = channel.split(['?', '#']).next().unwrap_or("").trim().trim_end_matches('/');
+    channel.rsplit('/').next().unwrap_or("").trim_start_matches('@').to_string()
 }
 
 /// Se está leyendo por la conexión pública un canal que no es de ninguna de las cuentas conectadas.
@@ -121,7 +127,7 @@ pub async fn profile_pic(username: &str) -> Option<String> {
 /// Si existe ese canal de Kick. `None`: Kick no contestó algo claro.
 pub async fn channel_exists(username: &str) -> Option<bool> {
     let http = reqwest::Client::builder().user_agent(UA).timeout(Duration::from_secs(15)).build().ok()?;
-    let response = http.get(format!("https://kick.com/api/v1/channels/{username}")).header("Accept", "application/json").send().await.ok()?;
+    let response = http.get(format!("https://kick.com/api/v1/channels/{}", channel_name(username))).header("Accept", "application/json").send().await.ok()?;
     match response.status().as_u16() {
         200..=299 => Some(true),
         404 => Some(false),

@@ -71,8 +71,10 @@ function symHtml(sym) {
 
 function renderSlots(st) {
     const key = `slots-${st.id}`;
-    if (rendered.key === key) { setFoot(footSlots(st, true), st.queue); return; }
+    rendered.queue = st.queue;
+    if (rendered.key === key) { setFoot(footSlots(st, rendered.done), st.queue); return; }
     rendered.key = key;
+    rendered.done = false;
     const n = st.symbols.length;
     body.innerHTML = `<div class="reels">${st.reels.map((r, i) => {
         // Tira de símbolos al azar que termina en el resultado
@@ -97,7 +99,8 @@ function renderSlots(st) {
         const hits = st.outcome === 'pair' ? [a === b || a === c, a === b || b === c, a === c || b === c]
             : [st.outcome !== 'lose', st.outcome !== 'lose', st.outcome !== 'lose'];
         hits.forEach((hit, i) => { if (hit) body.querySelector(`#reel${i}`).classList.add('hit'); });
-        setFoot(footSlots(st, true), st.queue);
+        rendered.done = true;
+        setFoot(footSlots(st, true), rendered.queue);
     }, SPIN_MS + 50);
 }
 

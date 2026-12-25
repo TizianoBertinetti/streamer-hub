@@ -85,6 +85,7 @@ pub fn network(
         let failed = hub::server::start(config.clone(), bus.clone()).await;
         pending.push(HubEvent::Server(failed.len() < config.tools.len()));
         pending.extend(failed.iter().map(|problem| HubEvent::Log(format!("× {problem}"))));
+        pending.extend(config.moved.iter().cloned().map(HubEvent::Log));
         if !failed.is_empty() {
             pending.push(HubEvent::PortProblems(failed));
         }

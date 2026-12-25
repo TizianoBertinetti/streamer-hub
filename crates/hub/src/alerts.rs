@@ -24,6 +24,8 @@ pub struct AlertInput {
     pub title: String,
     pub message: String,
     pub image_url: String,
+    /// La mandó un botón «Probar»: se ve igual, pero no suma en metas, puntos ni resúmenes.
+    pub test: bool,
 }
 
 /// `stream_event` / `chat_alert`, con los campos que leen los overlays.
@@ -39,6 +41,8 @@ pub struct Alert {
     pub title: String,
     pub message: String,
     pub image_url: String,
+    #[serde(skip)]
+    pub test: bool,
 }
 
 /// Monto explícito (aunque sea 0), nunca negativo; sin número válido, 1.
@@ -65,6 +69,7 @@ pub fn format(ev: AlertInput) -> Alert {
         title: cut(&ev.title, 200),
         message: cut(ev.message.trim(), 300),
         image_url: if ev.image_url.starts_with("https://") { ev.image_url } else { String::new() },
+        test: ev.test,
     }
 }
 
@@ -133,7 +138,7 @@ pub fn sample_event(kind: &'static str, platform: &'static str, user: &str, amou
     };
     let n = f64::from(amount);
     let or = |fallback: &str| if message.trim().is_empty() { fallback.to_string() } else { message.to_string() };
-    let mut event = AlertInput { kind, platform, username: user.to_string(), amount: Some(n), message: message.to_string(), ..Default::default() };
+    let mut event = AlertInput { kind, platform, username: user.to_string(), amount: Some(n), message: message.to_string(), test: true, ..Default::default() };
     match kind {
         "sub" => event.title = format!("¡Se suscribió en {name}!"),
         "resub" => {

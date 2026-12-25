@@ -363,6 +363,11 @@ pub fn install_rdr2(dir: &str, port: i64, assets: &Path) -> Result<(), String> {
         }
         backup_once(&asi)?;
         backup_once(&config)?;
+        // Lo que se haya ajustado a mano en el mod no se pierde al actualizarlo
+        let bundled = std::fs::read(rdr2_config(&bundle))?;
+        if std::fs::read(&config).is_ok_and(|current| current != bundled) {
+            std::fs::copy(&config, config.with_extension("json.anterior"))?;
+        }
         std::fs::copy(bundle.join(RDR2_ASI), &asi)?;
         std::fs::copy(rdr2_config(&bundle), &config)?;
         Ok::<(), std::io::Error>(())

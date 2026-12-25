@@ -1,10 +1,17 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { mismoOrigen } from '@/lib/historial';
-import { borrarClave } from '@/lib/relay';
+import { borrarClave, SesionVencida } from '@/lib/relay';
 import { COOKIE_SESION } from '@/lib/sesion';
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
     const session = request.cookies.get(COOKIE_SESION)?.value;
-    if (session && mismoOrigen(request.headers.get('origin'), request.url)) await borrarClave(session);
+    if (session && mismoOrigen(request.headers.get('origin'), request.url)) {
+        try {
+            await borrarClave(session);
+        } catch (e) {
+            if (e instanceof SesionVencida) return NextResponse.redirect(new URL('/salir-vencida', request.url), 303);
+            throw e;
+        }
+    }
     return NextResponse.redirect(new URL('/panel?ia=borrada#ia', request.url), 303);
 }

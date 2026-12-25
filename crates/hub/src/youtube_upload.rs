@@ -77,7 +77,9 @@ pub fn video_text(clip: &Value, settings: &Value) -> (String, String) {
         }
         description.push_str("#Shorts");
     }
-    (title.chars().take(100).collect(), description)
+    // YouTube rechaza el video entero si el texto trae < o >
+    let plain = |text: &str| text.replace(['<', '>'], "");
+    (plain(&title).chars().take(100).collect(), plain(&description))
 }
 
 /// El último byte que ya tiene YouTube, de un encabezado `Range: bytes=0-1234`.
@@ -355,6 +357,8 @@ mod tests {
         assert_eq!(description, "");
         let (title, _) = video_text(&json!({ "name": "ñ".repeat(150) }), &json!({ "shorts_tag": false }));
         assert_eq!(title.chars().count(), 100);
+        let (title, description) = video_text(&json!({ "title": "yo <3 esto" }), &json!({ "description": "a > b", "shorts_tag": false }));
+        assert_eq!((title.as_str(), description.as_str()), ("yo 3 esto", "a  b"));
     }
 
     #[test]

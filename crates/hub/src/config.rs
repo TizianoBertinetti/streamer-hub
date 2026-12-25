@@ -33,6 +33,8 @@ pub struct Config {
     pub tools: Vec<ToolPort>,
     /// Corrimiento de puertos de prueba (`HUB_PORT_OFFSET`): no se guarda.
     pub port_offset: u16,
+    /// Los avisos de herramientas que cambiaron de puerto al abrir, para el registro.
+    pub moved: Vec<String>,
 }
 
 /// El canal de cada plataforma.
@@ -122,8 +124,9 @@ impl Config {
             })
             .collect();
         resolved.sort_by_key(|t| t.tool.default_port);
+        let moved = move_clashes(&mut resolved, |id| has_own_port(&raw, id));
         check_unique_ports(&resolved)?;
-        Ok(Config { store, backend_dir: backend_dir.to_path_buf(), tools: resolved, port_offset })
+        Ok(Config { store, backend_dir: backend_dir.to_path_buf(), tools: resolved, port_offset, moved })
     }
 
     pub fn ports(&self) -> Vec<u16> {
@@ -147,7 +150,7 @@ impl Config {
     /// Guarda los canales y devuelve cómo quedaron.
     pub fn save_accounts(&self, accounts: &Accounts) -> Result<Accounts, String> {
         let clean = Accounts {
-            kick: clean_account("Kick", &accounts.kick)?,
+            kick: clean_account("Kick", &crate::kick::channel_name(&accounts.kick))?,
             tiktok: clean_account("TikTok", accounts.tiktok.trim().trim_start_matches('@'))?,
             twitch: clean_account("Twitch", &accounts.twitch)?,
             youtube: clean_account("YouTube", &accounts.youtube)?,
@@ -384,6 +387,26 @@ fn alerts_from_settings(settings: Option<&Value>) -> Value {
 
 /// Puerto elegido por el usuario (`ports.<id>`), el `port` suelto del formato viejo (solo el
 /// MultiChat) o el de tools.json.
+/// Si la persona eligió el puerto de esa herramienta.
+fn has_own_port(raw: &Value, id: &str) -> bool {
+    raw["ports"][id].is_u64() || (id == "multichat" && raw["port"].is_u64())
+}
+
+/// Una herramienta nueva puede traer de fábrica un puerto que ya elegiste para otra: se corre la nueva y se avisa.
+fn move_clashes(tools: &mut [ToolPort], own: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    for i in 0..tools.len() {
+        let port = tools[i].port;
+        if own(&tools[i].id) || !tools.iter().any(|t| t.id != tools[i].id && t.port == port) {
+            continue;
+        }
+        let Some(free) = (port.saturating_add(1)..u16::MAX).find(|p| tools.iter().all(|t| t.port != *p)) else { continue };
+        tools[i].port = free;
+        notes.push(format!("△ {}: el puerto {port} ya lo usa otra herramienta, así que pasó al {free}. Si la tenés en OBS, copiá de nuevo su link.", tools[i].tool.name));
+    }
+    notes
+}
+
 fn tool_port(raw: &Value, id: &str, default: u16) -> u16 {
     let chosen = raw.get("ports").and_then(|p| p.get(id)).and_then(Value::as_u64);
     let legacy = if id == "multichat" { raw.get("port").and_then(Value::as_u64) } else { None };

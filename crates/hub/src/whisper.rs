@@ -154,13 +154,20 @@ async fn download_engine(dir: &Path, progress: &impl Fn(f64)) -> Result<(), Stri
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let file = std::fs::File::open(&from).map_err(|e| e.to_string())?;
         let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+        let mut names = Vec::new();
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
             let name = entry.name().map_err(|e| e.to_string())?.rsplit('/').next().unwrap_or("").to_string();
             if wanted(&name) {
-                let mut out = std::fs::File::create(to.join(&name)).map_err(|e| e.to_string())?;
+                let mut out = std::fs::File::create(to.join(format!("{name}.part"))).map_err(|e| e.to_string())?;
                 std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+                names.push(name);
             }
+        }
+        // El programa va al final: si está, está todo. Un corte a la mitad se vuelve a bajar
+        names.sort_by_key(|name| name == CLI);
+        for name in names {
+            crate::store::replace_file(&to.join(format!("{name}.part")), &to.join(&name)).map_err(|e| e.to_string())?;
         }
         Ok(())
     })

@@ -20,6 +20,7 @@ pub fn event_name(kind: &str) -> String {
         "sub" => "Subs",
         "resub" => "Resubs",
         "gift" => "Subs regaladas",
+        "tiktok_gift" => "Regalos de TikTok",
         "bits" => "Bits",
         "donation" => "Donaciones",
         "raid" => "Raids",
@@ -129,7 +130,11 @@ impl SessionStats {
     }
 
     pub fn add_event(&mut self, alert: &Alert, now: f64) {
-        let kind = if alert.kind.is_empty() { "other" } else { &alert.kind };
+        let kind = match alert.kind.as_str() {
+            "" => "other",
+            "gift" if alert.platform == "tiktok" => "tiktok_gift",
+            kind => kind,
+        };
         *self.events.entry(kind.to_string()).or_default() += 1;
         *self.amounts.entry(kind.to_string()).or_default() += alert.amount;
         if matches!(kind, "gift" | "donation" | "raid" | "bits") {

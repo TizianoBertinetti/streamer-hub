@@ -551,7 +551,7 @@ impl Community {
                 match (word.as_str(), last) {
                     ("cancelar" | "cancel", _) => self.cancel_prediction(),
                     ("cerrar" | "lock", _) => self.lock_prediction(),
-                    (w, Some(n)) if n > 0 && (w.starts_with("ganador") || w.starts_with("resultado")) => {
+                    (w, Some(n)) if n > 0 && !w.contains('|') && (w.starts_with("ganador") || w.starts_with("resultado")) => {
                         self.resolve_prediction(n - 1);
                     }
                     _ => {

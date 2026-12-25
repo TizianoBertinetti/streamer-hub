@@ -184,6 +184,12 @@ pub fn has_permission(permission: &str, badges: &[Value]) -> bool {
 
 /// Cuatro o más caracteres iguales seguidos quedan en tres (`(.)\1{3,}`: `regex` no tiene
 /// referencias hacia atrás).
+/// Busca una palabra entera. El borde solo se pide del lado que termina en letra o número: «c++» también se encuentra.
+fn whole_word(word: &str) -> Option<Regex> {
+    let edge = |c: Option<char>| if c.is_some_and(|c| c.is_alphanumeric() || c == '_') { r"\b" } else { "" };
+    Regex::new(&format!("(?i){}{}{}", edge(word.chars().next()), regex::escape(word), edge(word.chars().next_back()))).ok()
+}
+
 fn collapse_repeats(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -193,7 +199,8 @@ fn collapse_repeats(text: &str) -> String {
             chars.next();
             run += 1;
         }
-        let keep = if run > 3 && c != '\n' { 3 } else { run };
+        // «10000» no es una letra repetida
+        let keep = if run > 3 && c != '\n' && !c.is_numeric() { 3 } else { run };
         out.extend(std::iter::repeat_n(c, keep));
     }
     out
@@ -580,7 +587,7 @@ impl TtsEngine {
                 if original.is_empty() {
                     continue;
                 }
-                if let Ok(re) = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(original))) {
+                if let Some(re) = whole_word(original) {
                     text = re.replace_all(&text, NoExpand(replacement)).into_owned();
                 }
             }
@@ -593,7 +600,7 @@ impl TtsEngine {
             if word.is_empty() {
                 continue;
             }
-            if Regex::new(&format!(r"\b{}\b", regex::escape(&word))).is_ok_and(|re| re.is_match(&lower)) {
+            if whole_word(&word).is_some_and(|re| re.is_match(&lower)) {
                 return Err("palabra prohibida");
             }
         }
@@ -1008,6 +1015,9 @@ mod tests {
         assert_eq!(e.clean_text("mirá https://kick.com/abc y www.algo.com fin").unwrap(), "mirá link y link fin");
         assert_eq!(e.clean_text("JAJAJAJA holaaaaaa ññññññ").unwrap(), "JAJAJAJA holaaa ñññ");
         assert_eq!(e.clean_text("[emote:1:A]"), Err("mensaje vacío"));
+        assert_eq!(e.clean_text("junté 10000 puntos").unwrap(), "junté 10000 puntos");
+        e.settings["replacements"] = json!({ "c++": "ce más más" });
+        assert_eq!(e.clean_text("uso C++ siempre").unwrap(), "uso ce más más siempre");
         e.settings["banned_words"] = json!(["feo"]);
         assert_eq!(e.clean_text("sos FEO vos"), Err("palabra prohibida"));
         assert!(e.clean_text("feote no es la palabra").is_ok());

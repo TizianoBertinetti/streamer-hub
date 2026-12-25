@@ -7,8 +7,9 @@ window.HubChat = {
      * @param {{ socket: any, preview?: boolean, obs?: boolean, base?: string }} options devuelve { destroy() }
      *   preview: mensajes de ejemplo y sin chat real. obs: se dibuja como en el stream (sin scroll ni historial).
      *   base: prefijo de los archivos propios del chat (íconos e insignias), por ejemplo «/chat/».
+     *   initial: lo que ya mandó el servidor antes de montar, por evento (chat_look y platform_status).
      */
-    mount(chat, { socket, preview = false, obs = true, base = '' }) {
+    mount(chat, { socket, preview = false, obs = true, base = '', initial = {} }) {
         chat.classList.add('hub-chat');
         const isOBS = obs || preview;
         // Lo que hay que soltar al desmontar: escuchas del socket y relojes
@@ -216,12 +217,13 @@ window.HubChat = {
         // ---- Plataformas ----
         let manyPlatforms = false;
         const PLATFORMS = { kick: 'Kick', tiktok: 'TikTok', twitch: 'Twitch', youtube: 'YouTube' };
-        on('platform_status', (status) => {
+        const applyStatus = (status) => {
             if (preview) return;
             manyPlatforms = Object.keys(PLATFORMS).filter(p => status && status[p]).length > 1;
             chat.classList.toggle('many-platforms', manyPlatforms);
             welcome();
-        });
+        };
+        on('platform_status', applyStatus);
 
         // ---- Armado de cada mensaje ----
         // Cada parte, o null si no se muestra

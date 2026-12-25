@@ -6,7 +6,7 @@ use base64::Engine as _;
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -27,6 +27,8 @@ pub enum ObsCommand {
     Refresh,
     SetAutoReconnect(bool),
     Run(Order),
+    /// Vuelve atrás lo que hizo una regla (lo manda la propia tarea, con el número del pedido).
+    Revert(String, u64),
     /// Preguntar si el replay buffer está encendido.
     ReplayStatus,
     StartReplay,
@@ -258,6 +260,17 @@ struct Worker<F: Fn(ObsEvent)> {
     /// Para no repetir el mismo error en cada reintento.
     last_error: String,
     again: UnboundedSender<ObsCommand>,
+    /// Lo que falta deshacer, por escena o por fuente: el número dice cuál es el último pedido.
+    reverts: HashMap<String, (u64, Order)>,
+    revert_id: u64,
+}
+
+/// Qué deshace una orden: la escena es una sola; las fuentes, cada una por su lado.
+fn revert_key(order: &Order) -> String {
+    match order.action.as_str() {
+        "obs.set_scene" => "escena".to_string(),
+        _ => format!("fuente|{}|{}", order.params["scene_name"].as_str().unwrap_or(""), order.params["source_name"].as_str().unwrap_or("")),
+    }
 }
 
 impl<F: Fn(ObsEvent)> Worker<F> {
@@ -311,15 +324,23 @@ impl<F: Fn(ObsEvent)> Worker<F> {
             (self.emit)(ObsEvent::Done(false, format!("{prefix}OBS no está conectado")));
             return;
         };
-        let revert = conn.revert_of(&order).await;
+        // Si ya hay algo por deshacer, se vuelve a lo del principio y no a lo que puso la regla anterior
+        let key = revert_key(&order);
+        let revert = match self.reverts.get(&key) {
+            Some((_, first)) if order.revert > 0.0 => Some(first.clone()),
+            _ => conn.revert_of(&order).await,
+        };
         let result = conn.perform(&order).await;
         let ok = result.is_ok();
         (self.emit)(ObsEvent::Done(ok, format!("{prefix}{}", result.unwrap_or_else(|e| e))));
         if let Some(revert) = revert.filter(|_| ok) {
+            self.revert_id += 1;
+            let id = self.revert_id;
+            self.reverts.insert(key.clone(), (id, revert));
             let (again, delay) = (self.again.clone(), Duration::from_secs_f64(order.revert));
             tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
-                let _ = again.send(ObsCommand::Run(revert));
+                let _ = again.send(ObsCommand::Revert(key, id));
             });
         }
     }
@@ -349,6 +370,14 @@ impl<F: Fn(ObsEvent)> Worker<F> {
                 }
             }
             ObsCommand::Run(order) => self.run_order(order).await,
+            ObsCommand::Revert(key, id) => {
+                // Otra regla pidió lo mismo mientras tanto: deshace la última
+                if self.reverts.get(&key).is_some_and(|(last, _)| *last == id) {
+                    if let Some((_, order)) = self.reverts.remove(&key) {
+                        self.run_order(order).await;
+                    }
+                }
+            }
             ObsCommand::ReplayStatus => {
                 let Some(conn) = self.conn.as_mut() else { return };
                 let active = conn.request("GetReplayBufferStatus", json!({})).await.ok().map(|r| r["outputActive"] == true);
@@ -381,7 +410,7 @@ impl<F: Fn(ObsEvent)> Worker<F> {
 }
 
 async fn run(mut commands: UnboundedReceiver<ObsCommand>, again: UnboundedSender<ObsCommand>, emit: impl Fn(ObsEvent)) {
-    let mut worker = Worker { emit, conn: None, target: None, auto: true, backoff: BACKOFF_START, retry: None, last_error: String::new(), again };
+    let mut worker = Worker { emit, conn: None, target: None, auto: true, backoff: BACKOFF_START, retry: None, last_error: String::new(), again, reverts: HashMap::new(), revert_id: 0 };
     let mut health = interval(HEALTH);
     health.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {

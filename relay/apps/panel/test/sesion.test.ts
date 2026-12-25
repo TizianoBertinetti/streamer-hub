@@ -35,6 +35,7 @@ describe('cookies', () => {
 describe('urlWs', () => {
     it('pasa de https a wss y de http a ws, con el ticket', () => {
         expect(urlWs('https://relay.test', 'abc')).toBe('wss://relay.test/ws?ticket=abc');
+        expect(urlWs('https://relay.test', 'abc', 42)).toBe('wss://relay.test/ws?ticket=abc&since=42');
         expect(urlWs('http://localhost:8787', 'a+b')).toBe('ws://localhost:8787/ws?ticket=a%2Bb');
     });
 });

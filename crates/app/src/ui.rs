@@ -191,11 +191,14 @@ impl Ui {
 
     fn feed_alert(&self, alert: &Alert) {
         let now = hub::summary::now_secs();
-        self.summary.stats.borrow_mut().add_event(alert, now);
-        if let Some(page) = &self.subathon {
+        if !alert.test {
+            self.summary.stats.borrow_mut().add_event(alert, now);
+        }
+        // Las de prueba no suman: ni tiempo, ni metas, ni puntos
+        if let Some(page) = self.subathon.as_ref().filter(|_| !alert.test) {
             page.engine.borrow_mut().handle_alert(alert, now);
         }
-        if let Some(page) = &self.community {
+        if let Some(page) = self.community.as_ref().filter(|_| !alert.test) {
             page.engine.borrow_mut().handle_alert(alert);
         }
         if let Some(page) = &self.chaos {
@@ -207,11 +210,11 @@ impl Ui {
         if let Some(page) = &self.aichar {
             page.feed_alert(alert);
         }
-        if let Some(page) = &self.clipper {
+        if let Some(page) = self.clipper.as_ref().filter(|_| !alert.test) {
             page.feed_alert(alert);
         }
         let foreign = alert.platform == "kick" && self.watching_foreign_kick();
-        if let Some(page) = self.points.as_ref().filter(|_| !foreign) {
+        if let Some(page) = self.points.as_ref().filter(|_| !foreign && !alert.test) {
             page.feed_alert(alert);
         }
     }

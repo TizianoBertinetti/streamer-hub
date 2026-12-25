@@ -448,7 +448,7 @@ fn run_local(ui: &Ui, page: &DeckPage, order: &Order) -> (bool, String, Option<b
             None => (false, "Alertas no disponibles".to_string(), None),
         },
         "alerts.test" => {
-            let alert = AlertInput { kind: "sub", platform: "twitch", username: "DeckUser".into(), amount: Some(1.0), ..Default::default() };
+            let alert = AlertInput { kind: "sub", platform: "twitch", username: "DeckUser".into(), amount: Some(1.0), test: true, ..Default::default() };
             let _ = page.net.send(NetCommand::TestAlert(alert));
             (true, "Alerta de prueba enviada al overlay".to_string(), None)
         }

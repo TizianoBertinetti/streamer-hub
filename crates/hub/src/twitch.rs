@@ -304,13 +304,21 @@ fn native_emotes(tag: &str, message: &str) -> BTreeMap<String, String> {
     out
 }
 
+/// Los que ofrece Twitch en todos los canales, además de los terminados en «Cheer».
+const CHEERMOTES: [&str; 31] = [
+    "biblethump", "cheerwhal", "corgo", "uni", "showlove", "party", "seemsgood", "pride", "kappa", "frankerz", "heyguys", "dansgame", "elegiggle", "trihard", "kreygasm", "4head",
+    "swiftrage", "notlikethis", "failfish", "vohiyo", "pjsalt", "mrdestructoid", "bday", "shamrock", "bitboss", "streamlabs", "muxy", "goal", "anon", "charity", "scoops",
+];
+
 /// Saca los "Cheer100" que forman los bits y deja solo el texto.
 fn strip_cheers(message: &str) -> String {
     message
         .split_whitespace()
         .filter(|w| {
             let letters = w.trim_end_matches(|c: char| c.is_ascii_digit());
-            !(letters.len() < w.len() && !letters.is_empty() && letters.chars().all(|c| c.is_ascii_alphabetic()))
+            let name = letters.to_ascii_lowercase();
+            // Los de un canal terminan en «Cheer»; cualquier otra palabra con número («top10») es del mensaje
+            !(letters.len() < w.len() && (name.ends_with("cheer") || CHEERMOTES.contains(&name.as_str())))
         })
         .collect::<Vec<_>>()
         .join(" ")

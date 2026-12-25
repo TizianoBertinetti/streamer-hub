@@ -580,8 +580,18 @@ pub fn spawn(dir: PathBuf, relay_url: &str, bus: Bus, relay_changed: UnboundedSe
     let (orders, mut incoming) = unbounded_channel::<AccountOrder>();
     tokio::spawn(async move {
         handle.lock().await.announce();
+        let mut login: Option<JoinHandle<()>> = None;
         while let Some(order) = incoming.recv().await {
-            tokio::spawn(run_order(handle.clone(), order));
+            // Un segundo intento de conectar reemplaza al que quedó esperando al navegador, y le libera el puerto
+            if matches!(order, AccountOrder::Connect { .. } | AccountOrder::RelayLogin) {
+                if let Some(previous) = login.take() {
+                    previous.abort();
+                    let _ = previous.await;
+                }
+                login = Some(tokio::spawn(run_order(handle.clone(), order)));
+            } else {
+                tokio::spawn(run_order(handle.clone(), order));
+            }
         }
     });
     orders
@@ -776,9 +786,16 @@ pub fn spawn_relay_chat(bus: Bus, base: String, session: String, channel: String
         loop {
             match relay_run(&bus, &base, &session, &mut official, &mut since, &mut delay, &mut backup).await {
                 RelayEnd::Closed(why) => {
-                    drop(backup);
-                    bus.set_platform(Platform::Kick, false, why);
-                    return;
+                    bus.set_platform(Platform::Kick, false, why.clone());
+                    bus.log(format!("× [Kick] {why}"));
+                    emit(&bus, AccountEvent::Relay(Err(why)));
+                    if channel.is_empty() {
+                        return;
+                    }
+                    // Leer el chat no necesita la sesión: sigue por la conexión pública hasta que se vuelva a conectar
+                    bus.log("※ [Kick] Mientras tanto, el chat se lee por la conexión pública");
+                    let _backup = backup.unwrap_or_else(|| Backup(crate::kick::spawn(bus.clone(), channel.clone())));
+                    return std::future::pending().await;
                 }
                 // El estado que se muestra es el de la conexión pública
                 RelayEnd::Retry(_) if backup.is_some() => {}

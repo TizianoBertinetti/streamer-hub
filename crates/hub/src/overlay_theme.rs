@@ -87,11 +87,13 @@ pub fn clean_accent(value: &str) -> String {
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)/\*.*?(\*/|$)").unwrap());
 static IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)@import[^;]*;?").unwrap());
 static LOADER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(-webkit-)?image-set\s*\(|\bsrc\s*\(").unwrap());
-static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)url\(\s*(['"]?)([^'")\s]*)"#).unwrap());
+static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))"#).unwrap());
 
 /// Solo imágenes y letras incluidas en el mismo CSS o archivos del propio overlay.
 fn local_url(target: &str) -> bool {
-    let lower = target.to_lowercase();
+    // Como el navegador: saca tabulaciones y saltos, y lo invisible de las puntas
+    let clean: String = target.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let lower = clean.trim_matches(|c: char| c.is_whitespace() || c.is_control()).to_lowercase();
     if lower.starts_with("data:image/") || lower.starts_with("data:font/") || lower.starts_with('#') {
         return true;
     }
@@ -110,7 +112,8 @@ pub fn clean_css(css: &str) -> String {
     let text = IMPORT.replace_all(&text, "");
     let text = LOADER.replace_all(&text, "invalid(");
     let text = URL.replace_all(&text, |found: &Captures| {
-        if local_url(&found[2]) { found[0].to_string() } else { format!("invalid({}{}", &found[1], &found[2]) }
+        let target = [1, 2, 3].iter().find_map(|i| found.get(*i)).map_or("", |m| m.as_str());
+        if local_url(target) { found[0].to_string() } else { format!("invalid{}", &found[0][3..]) }
     });
     text.trim().to_string()
 }
@@ -292,6 +295,15 @@ mod tests {
         assert!(!clean.contains("@import"), "{clean}");
         assert_eq!(clean.matches("url(").count(), 0, "{clean}");
         assert!(!clean.to_lowercase().contains("image-set"), "{clean}");
+    }
+
+    #[test]
+    fn el_css_no_se_deja_enganar_con_espacios() {
+        for css in ["a{background:url(\" https://malo.test/p.png\")}", "a{background:url('ht\ttps://malo.test/p.png')}", "a{background:url(\"/\t/malo.test/p.png\")}", "a{background:url(' //malo.test/p.png')}", "a{background:url(\"https://malo.test/p.png"] {
+            assert!(!clean_css(css).contains("url("), "{css}");
+        }
+        let local = "a{background:url(\"mi fondo (1).png\")}";
+        assert_eq!(clean_css(local), local);
     }
 
     #[test]

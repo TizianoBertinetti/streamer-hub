@@ -371,6 +371,7 @@ mod windows_media {
 
     const MAX_THUMB: u32 = 600 * 1024;
     const MAX_THUMBS: usize = 30;
+    const THUMB_TRIES: u8 = 8;
     /// Diferencia entre el reloj de Windows (1601) y el de Unix (1970), en segundos.
     const WINDOWS_EPOCH: f64 = 11_644_473_600.0;
     const TICKS: f64 = 10_000_000.0;
@@ -378,7 +379,8 @@ mod windows_media {
     #[derive(Default)]
     pub struct Reader {
         manager: Option<Manager>,
-        thumbs: HashMap<String, String>,
+        /// La tapa de cada tema y cuántas veces se pidió: algunos programas la publican un rato después.
+        thumbs: HashMap<String, (String, u8)>,
     }
 
     impl Reader {
@@ -415,12 +417,13 @@ mod windows_media {
             let timeline = session.GetTimelineProperties()?;
             let (title, artist) = (props.Title()?.to_string(), props.Artist()?.to_string());
             let key = format!("{app}|{title}|{artist}");
-            if !self.thumbs.contains_key(&key) {
+            let tries = self.thumbs.get(&key).map_or(0, |(thumb, tries)| if thumb.is_empty() { *tries } else { THUMB_TRIES });
+            if tries < THUMB_TRIES {
                 if self.thumbs.len() >= MAX_THUMBS {
                     self.thumbs.clear();
                 }
                 let thumb = props.Thumbnail().ok().and_then(|t| read_thumb(&t).ok()).unwrap_or_default();
-                self.thumbs.insert(key.clone(), thumb);
+                self.thumbs.insert(key.clone(), (thumb, tries + 1));
             }
             let status = match session.GetPlaybackInfo()?.PlaybackStatus()? {
                 Status::Playing => "Playing",
@@ -431,7 +434,7 @@ mod windows_media {
                 _ => "Closed",
             };
             Ok(Session {
-                thumb: self.thumbs.get(&key).cloned().unwrap_or_default(),
+                thumb: self.thumbs.get(&key).map(|(thumb, _)| thumb.clone()).unwrap_or_default(),
                 current: app == current,
                 album: props.AlbumTitle()?.to_string(),
                 status: status.to_string(),

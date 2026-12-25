@@ -36,6 +36,8 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 const ESPERA_RESUMEN_MS = 5_000;
 const REINTENTOS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 
+const vencido = (tokens: Tokens): boolean => Date.now() > tokens.expiresAt - 60 * 1000;
+
 export class Canal extends DurableObject<Env> {
     private readonly sql: SqlStorage;
     private readonly historial: Historial;
@@ -187,9 +189,12 @@ export class Canal extends DurableObject<Env> {
                 if (espera === undefined) return this.historial.terminar(id, 'error', null, r.motivo, ahora);
                 return this.historial.reintentarMasTarde(id, ahora + espera);
             }
-            case 'clave-invalida':
-                await this.ctx.storage.put('ia', { ...ia, activo: false });
+            case 'clave-invalida': {
+                // Mientras contestaba Anthropic pudieron borrarla o cargar otra
+                const actual = await this.ctx.storage.get<ClaveIA>('ia');
+                if (actual?.cifrado.iv === ia.cifrado.iv) await this.ctx.storage.put('ia', { ...actual, activo: false });
                 return this.historial.terminar(id, 'error', null, `${r.motivo}: cargá una nueva en el panel`, ahora);
+            }
             case 'error':
                 return this.historial.terminar(id, 'error', null, r.motivo, ahora);
         }
@@ -262,23 +267,39 @@ export class Canal extends DurableObject<Env> {
         return cifrar(this.env.CLAVE_MAESTRA, canal, JSON.stringify(tokens));
     }
 
+    /** La renovación en curso: Kick cambia el token al renovarlo, así que dos a la vez se pisan. */
+    private renovando: Promise<Tokens> | null = null;
+
     private async tokens(): Promise<Tokens> {
+        const { tokens } = await this.leerTokens();
+        if (!vencido(tokens)) return tokens;
+        this.renovando ??= this.renovar().finally(() => {
+            this.renovando = null;
+        });
+        return this.renovando;
+    }
+
+    private async renovar(): Promise<Tokens> {
+        const { canal, tokens } = await this.leerTokens();
+        if (!vencido(tokens)) return tokens;
+        const nuevos = await renovarTokens({
+            refresh: tokens.refresh,
+            clientId: this.env.KICK_CLIENT_ID,
+            clientSecret: this.env.KICK_CLIENT_SECRET,
+        });
+        await this.ctx.storage.put('tokens', await this.cifrarTokens(canal, nuevos));
+        return nuevos;
+    }
+
+    private async leerTokens(): Promise<{ canal: number; tokens: Tokens }> {
         const [user, guardado] = await Promise.all([this.usuario(), this.ctx.storage.get<Cifrado | Tokens>('tokens')]);
         if (!user || !guardado) throw new Error('sin sesión de Kick');
         // Los logins viejos los tienen sin cifrar: quedan cifrados al renovarse
-        let tokens =
+        const tokens =
             'datos' in guardado
                 ? (JSON.parse(await descifrar(this.env.CLAVE_MAESTRA, user.id, guardado)) as Tokens)
                 : guardado;
-        if (Date.now() > tokens.expiresAt - 60 * 1000) {
-            tokens = await renovarTokens({
-                refresh: tokens.refresh,
-                clientId: this.env.KICK_CLIENT_ID,
-                clientSecret: this.env.KICK_CLIENT_SECRET,
-            });
-            await this.ctx.storage.put('tokens', await this.cifrarTokens(user.id, tokens));
-        }
-        return tokens;
+        return { canal: user.id, tokens };
     }
 
     /** Escribir y moderar en el chat del streamer: solo lo de la lista y siempre en SU canal. */

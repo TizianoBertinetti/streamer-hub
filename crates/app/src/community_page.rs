@@ -26,8 +26,8 @@ const PAGES: [(&str, &str); 4] = [("/", "Encuesta y predicción"), ("/goals.html
 const PLATFORMS: [(&str, &str); 4] = [("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"), ("youtube", "YouTube")];
 const LAYOUT_FIELDS: [(&str, i64, i64, &str); 3] = [("mx", 0, 800, "px"), ("my", 0, 500, "px"), ("scale", 40, 250, "%")];
 const MAX_LOG: usize = 300;
-/// Cada cuántos segundos se guardan metas y rankings (cambian con cada mensaje).
-const SAVE_EVERY: u32 = 5;
+/// Cada cuántos segundos se guardan metas y rankings (cambian con cada mensaje). Al cerrar se guardan igual.
+const SAVE_EVERY: u32 = 30;
 
 type Status = Signal<Option<(bool, String)>>;
 
@@ -115,12 +115,12 @@ impl CommunityPage {
         }
     }
 
-    fn save_stats(&self) {
+    pub fn save_stats(&self) {
         let mut engine = self.engine.borrow_mut();
         if engine.take_stats_dirty() {
             let (goals, stats) = (engine.settings["goals"].clone(), engine.settings["stats"].clone());
             drop(engine);
-            let saved = self.config.set_section_value("community", "goals", goals).and_then(|()| self.config.set_section_value("community", "stats", stats));
+            let saved = self.config.store.set_many_in_section("community", vec![("goals", goals), ("stats", stats)]);
             if let Err(e) = saved {
                 self.log.update(|list| list.push(format!("× No se pudieron guardar las metas: {e}")));
             }

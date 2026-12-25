@@ -195,6 +195,7 @@ fn emit(bus: &Bus, item: ChatItem) {
                 title: title.into(),
                 message: item.text.trim().to_string(),
                 image_url: image_url.unwrap_or_default(),
+                ..Default::default()
             },
             true,
         );

@@ -166,8 +166,9 @@ async fn fetch_source(client: &reqwest::Client, source: Source) -> SourceResult 
                     out.error = "El usuario no tiene un set de emotes activo".to_string();
                 }
                 for id in sets {
-                    if let Ok(set) = fetch(client, &format!("emote-sets/{id}")).await {
-                        out.items.extend(set_emotes(&set));
+                    match fetch(client, &format!("emote-sets/{id}")).await {
+                        Ok(set) => out.items.extend(set_emotes(&set)),
+                        Err(e) => out.error = failure(e, "set"),
                     }
                 }
             }

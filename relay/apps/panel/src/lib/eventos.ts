@@ -19,7 +19,7 @@ export function describir(type: string, data: unknown, at: number): EventoVisibl
     const d = obj(data);
     switch (type) {
         case 'chat.message.sent':
-            return { tipo: 'chat', quien: usuario(d.sender), texto: texto(d.content), at };
+            return { tipo: 'chat', quien: usuario(d.sender), texto: texto(d.content).replace(/\[emote:\d+:([^\]]+)\]/g, '$1'), at };
         case 'channel.followed':
             return { tipo: 'follow', quien: usuario(d.follower), texto: 'empezó a seguir el canal', at };
         case 'channel.subscription.new':
@@ -38,8 +38,11 @@ export function describir(type: string, data: unknown, at: number): EventoVisibl
             const cantidad = texto(regalo.amount);
             return { tipo: 'kicks', quien: usuario(d.sender), texto: `mandó ${cantidad || 'unos'} KICKs`, at };
         }
-        case 'channel.reward.redemption.updated':
-            return { tipo: 'canje', quien: usuario(d.redeemer), texto: `canjeó «${texto(obj(d.reward).title)}»`, at };
+        case 'channel.reward.redemption.updated': {
+            const premio = `«${texto(obj(d.reward).title)}»`;
+            const que = { accepted: `canje aceptado: ${premio}`, rejected: `canje rechazado: ${premio}` }[texto(d.status)];
+            return { tipo: 'canje', quien: usuario(d.redeemer), texto: que ?? `canjeó ${premio}`, at };
+        }
         case 'livestream.status.updated':
             return { tipo: 'stream', quien: 'Kick', texto: d.is_live ? 'empezó el directo' : 'terminó el directo', at };
         default:

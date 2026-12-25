@@ -55,7 +55,8 @@
     }
 
     // Dibuja, guarda y, si cambió algo, deja un paso para deshacer
-    function commit() {
+    // `quiet`: sin rehacer el panel, para no sacar el foco ni el botón que se está por apretar
+    function commit(quiet = false) {
         const now = JSON.stringify(scene);
         if (now !== last) {
             past.push(last);
@@ -63,7 +64,7 @@
             future = [];
             last = now;
         }
-        refresh();
+        refresh(quiet);
         send();
     }
 
@@ -331,7 +332,7 @@
     // Un cambio en el panel se ve en vivo; al soltar el control queda un paso para deshacer
     function bind(input, apply) {
         input.addEventListener('input', () => { apply(input.value); render(scene); moveable.updateRect(); send(); });
-        input.addEventListener('change', () => { apply(input.value); commit(); });
+        input.addEventListener('change', () => { apply(input.value); commit(true); });
         return input;
     }
 
@@ -341,6 +342,7 @@
         input.min = String(min);
         input.max = String(max);
         input.value = String(item[key]);
+        input.dataset.key = key;
         return bind(input, (v) => { item[key] = Number(v); bound(item); });
     }
 
@@ -427,6 +429,7 @@
         for (const item of [...scene.items].reverse()) {
             const row = el('div', `layer${item.id === selected ? ' on' : ''}${item.hidden ? ' off' : ''}`);
             const name = button(itemName(item), () => select(item.id), 'name');
+            row.dataset.id = item.id;
             const hide = button(item.hidden ? 'Mostrar' : 'Ocultar', () => { item.hidden = !item.hidden; commit(); });
             const lock = button(item.locked ? 'Soltar' : 'Fijar', () => { item.locked = !item.locked; commit(); });
             row.append(name, hide, lock);
@@ -435,7 +438,7 @@
         return out;
     }
 
-    function refresh() {
+    function refresh(keepPanel = false) {
         render(scene);
         for (const node of stage.children) {
             const item = find(node.dataset.id);
@@ -452,6 +455,15 @@
         for (const kind of Object.keys(KINDS)) addButtons[kind].disabled = count(kind) >= KINDS[kind].max || (kind === 'image' && !ipc);
         undoButton.disabled = !past.length;
         redoButton.disabled = !future.length;
+        if (keepPanel) {
+            // Lo que quedó fuera de rango se corrige a la vista, y las capas muestran el nombre nuevo
+            if (item) for (const input of panel.querySelectorAll('input[data-key]')) input.value = String(item[input.dataset.key]);
+            for (const row of panel.querySelectorAll('.layer')) {
+                const shown = find(row.dataset.id);
+                if (shown) row.querySelector('.name').textContent = itemName(shown);
+            }
+            return;
+        }
         panel.replaceChildren(...[item ? properties(item) : null, layers()].filter(Boolean));
     }
 

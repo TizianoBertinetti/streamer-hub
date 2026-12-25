@@ -28,6 +28,8 @@ export function EventosEnVivo({ relayUrl }: { relayUrl: string }) {
     const [eventos, setEventos] = useState<(EventoVisible & { id: number })[]>([]);
     // Una clave estable por evento: así solo se anima el que recién llega
     const ultimoId = useRef(0);
+    // Hasta dónde se recibió: al reconectar, el relay manda solo lo que falta
+    const desde = useRef(0);
     const [estado, setEstado] = useState<Estado>('conectando');
 
     useEffect(() => {
@@ -45,7 +47,7 @@ export function EventosEnVivo({ relayUrl }: { relayUrl: string }) {
             }
             if (!res?.ok) return programar();
             const { ticket }: TicketWs = await res.json();
-            ws = new WebSocket(urlWs(relayUrl, ticket));
+            ws = new WebSocket(urlWs(relayUrl, ticket, desde.current));
             ws.onopen = () => {
                 espera = 1000;
                 setEstado('conectado');
@@ -54,6 +56,7 @@ export function EventosEnVivo({ relayUrl }: { relayUrl: string }) {
                 if (e.data === 'pong') return;
                 const m = JSON.parse(String(e.data)) as MensajeWs;
                 if (m.type === 'relay.hello' || !('at' in m)) return;
+                desde.current = Math.max(desde.current, m.at);
                 const visible = { ...describir(m.type, m.data, m.at), id: ++ultimoId.current };
                 setEventos((antes) => [visible, ...antes].slice(0, MAX_EVENTOS));
             };

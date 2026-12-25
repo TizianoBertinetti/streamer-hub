@@ -117,7 +117,7 @@ impl PointsPage {
         let points = self.points.clone();
         self.casino.borrow_mut().handle_chat(message, now, &mut |user, platform| points.borrow_mut().spend(platform, user, cost));
         let points = self.points.clone();
-        self.giveaway.borrow_mut().handle_chat(message, &mut |platform, user, amount| points.borrow_mut().spend(platform, user, amount));
+        self.giveaway.borrow_mut().handle_chat(message, &mut |platform, user, amount| points.borrow_mut().charge(platform, user, amount));
     }
 
     pub fn feed_alert(&self, alert: &Alert) {

@@ -7,6 +7,18 @@ describe('describir', () => {
         expect(e).toEqual({ tipo: 'chat', quien: 'uplifto', texto: 'hola', at: 1 });
     });
 
+    it('muestra los emotes por su nombre', () => {
+        const e = describir('chat.message.sent', { sender: { username: 'a' }, content: 'hola [emote:37226:KEKW]' }, 1);
+        expect(e.texto).toBe('hola KEKW');
+    });
+
+    it('distingue un canje nuevo de uno aceptado o rechazado', () => {
+        const textos = ['pending', 'accepted', 'rejected'].map(
+            (status) => describir('channel.reward.redemption.updated', { status, reward: { title: 'Agua' } }, 1).texto,
+        );
+        expect(textos).toEqual(['canjeó «Agua»', 'canje aceptado: «Agua»', 'canje rechazado: «Agua»']);
+    });
+
     it('cuenta las subs regaladas y respeta el anonimato', () => {
         const e = describir(
             'channel.subscription.gifts',

@@ -9,7 +9,7 @@ use cpal::{FromSample, SizedSample};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,8 @@ const PRE_ROLL: f32 = 0.3;
 const SILENCE_END: f32 = 0.9;
 const MIN_SPEECH: f32 = 0.4;
 const MAX_SPEECH: f32 = 15.0;
+/// Cada cuánto se prueba abrir de nuevo un micrófono que se cortó.
+const MIC_RETRY: Duration = Duration::from_secs(5);
 const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -303,6 +305,10 @@ enum Input {
     Order(MicOrder),
     Samples(Vec<f32>),
     Transcribed(Result<String, String>),
+    /// Se cortó ese micrófono (lo desenchufaron).
+    Lost(u64),
+    /// Toca volver a probar.
+    Retry,
 }
 
 /// Se le mandan órdenes al micrófono.
@@ -315,12 +321,13 @@ impl MicControl {
     }
 }
 
-fn input_stream<T>(device: &cpal::Device, config: &cpal::StreamConfig, tx: Sender<Input>) -> Result<cpal::Stream, String>
+fn input_stream<T>(device: &cpal::Device, config: &cpal::StreamConfig, tx: Sender<Input>, id: u64) -> Result<cpal::Stream, String>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
     let (channels, rate) = (config.channels as usize, config.sample_rate.0 as usize);
+    let lost = tx.clone();
     device
         .build_input_stream(
             config,
@@ -328,24 +335,27 @@ where
                 let samples: Vec<f32> = data.iter().map(|s| s.to_sample::<f32>()).collect();
                 let _ = tx.send(Input::Samples(to_mono(&samples, channels, rate, RATE)));
             },
-            |e| tracing::warn!("Micrófono: {e}"),
+            move |e| {
+                tracing::warn!("Micrófono: {e}");
+                let _ = lost.send(Input::Lost(id));
+            },
             None,
         )
         .map_err(|e| e.to_string())
 }
 
-fn open(name: &str, tx: Sender<Input>) -> Result<cpal::Stream, String> {
+fn open(name: &str, tx: Sender<Input>, id: u64) -> Result<cpal::Stream, String> {
     let host = cpal::default_host();
     let chosen = if name.is_empty() { None } else { host.input_devices().ok().and_then(|mut list| list.find(|d| d.name().is_ok_and(|n| n == name))) };
     let device = chosen.or_else(|| host.default_input_device()).ok_or("No se encontró ningún micrófono.")?;
     let supported = device.default_input_config().map_err(|e| e.to_string())?;
     let config = supported.config();
     let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => input_stream::<f32>(&device, &config, tx),
-        cpal::SampleFormat::I16 => input_stream::<i16>(&device, &config, tx),
-        cpal::SampleFormat::U16 => input_stream::<u16>(&device, &config, tx),
-        cpal::SampleFormat::I32 => input_stream::<i32>(&device, &config, tx),
-        cpal::SampleFormat::U8 => input_stream::<u8>(&device, &config, tx),
+        cpal::SampleFormat::F32 => input_stream::<f32>(&device, &config, tx, id),
+        cpal::SampleFormat::I16 => input_stream::<i16>(&device, &config, tx, id),
+        cpal::SampleFormat::U16 => input_stream::<u16>(&device, &config, tx, id),
+        cpal::SampleFormat::I32 => input_stream::<i32>(&device, &config, tx, id),
+        cpal::SampleFormat::U8 => input_stream::<u8>(&device, &config, tx, id),
         other => Err(format!("Formato de micrófono no soportado: {other}")),
     }?;
     stream.play().map_err(|e| e.to_string())?;
@@ -373,21 +383,37 @@ pub fn spawn(whisper: Whisper, emit: impl Fn(MicEvent) + Send + Sync + 'static) 
         // Se guarda solo para que siga abierto: soltarlo cierra el micrófono
         let mut _stream: Option<cpal::Stream> = None;
         let mut last_level = Instant::now();
-        while let Ok(input) = rx.recv() {
+        // Cada apertura lleva su número: un aviso atrasado de la anterior no corta la nueva
+        let mut opened_id = 0;
+        loop {
+            let input = if config.mode == MicMode::Always && _stream.is_none() {
+                match rx.recv_timeout(MIC_RETRY) {
+                    Ok(input) => input,
+                    Err(RecvTimeoutError::Timeout) => Input::Retry,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(input) => input,
+                    Err(_) => break,
+                }
+            };
             let out = match input {
                 Input::Order(MicOrder::Configure(next)) => {
-                    let reopen = next.device != config.device || next.mode != config.mode;
+                    let closed = next.mode == MicMode::Always && _stream.is_none();
+                    let reopen = closed || next.device != config.device || next.mode != config.mode;
                     config = next;
                     gate.mode = config.mode;
                     gate.threshold = config.threshold;
                     if reopen {
+                        opened_id += 1;
                         _stream = None;
                         gate.reset();
                         match config.mode {
                             MicMode::Off => emit(MicEvent::State("off")),
                             // Pulsando no se abre hasta que hace falta: Windows no lo muestra en uso todo el tiempo
                             MicMode::Push => emit(MicEvent::State("ready")),
-                            MicMode::Always => match open(&config.device, tx.clone()) {
+                            MicMode::Always => match open(&config.device, tx.clone(), opened_id) {
                                 Ok(opened) => {
                                     _stream = Some(opened);
                                     emit(MicEvent::State("ready"));
@@ -406,7 +432,8 @@ pub fn spawn(whisper: Whisper, emit: impl Fn(MicEvent) + Send + Sync + 'static) 
                         _stream = None;
                         gate.end()
                     } else {
-                        match open(&config.device, tx.clone()) {
+                        opened_id += 1;
+                        match open(&config.device, tx.clone(), opened_id) {
                             Ok(opened) => {
                                 _stream = Some(opened);
                                 gate.begin();
@@ -421,6 +448,25 @@ pub fn spawn(whisper: Whisper, emit: impl Fn(MicEvent) + Send + Sync + 'static) 
                     }
                 }
                 Input::Order(MicOrder::TogglePush) => GateOut::Nothing,
+                Input::Lost(id) => {
+                    if id == opened_id && _stream.is_some() {
+                        _stream = None;
+                        gate.reset();
+                        emit(MicEvent::Level(0.0));
+                        emit(MicEvent::Log("× Se cortó el micrófono: fijate que siga enchufado.".to_string()));
+                        emit(MicEvent::State("error"));
+                    }
+                    GateOut::Nothing
+                }
+                Input::Retry => {
+                    opened_id += 1;
+                    if let Ok(opened) = open(&config.device, tx.clone(), opened_id) {
+                        _stream = Some(opened);
+                        emit(MicEvent::Log("○ Volvió el micrófono.".to_string()));
+                        emit(MicEvent::State(if gate.busy { "transcribing" } else { "ready" }));
+                    }
+                    GateOut::Nothing
+                }
                 Input::Order(MicOrder::Speaking(speaking)) => {
                     gate.muted = speaking && config.mute_while_speaking;
                     GateOut::Nothing

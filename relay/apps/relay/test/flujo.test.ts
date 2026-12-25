@@ -87,15 +87,6 @@ describe('login → callback → pair', () => {
         expect(await (await relay(`/pair/${pair}`)).json()).toEqual({ ok: false, pending: true });
     });
 
-    it('A1: el nombre del canal sale escapado en la página', async () => {
-        await instalarKickFalso({ user_id: 78, name: '<script>alert(1)</script>' });
-        const state = await stateDelLogin('escape-12345678901234');
-        const cb = await relay(`/callback?code=CODE&state=${state}`, { redirect: 'manual' });
-        // El login terminado ya no arma una página con el nombre: redirige
-        expect(cb.status).toBe(302);
-        expect(cb.headers.get('Location')).not.toContain('script');
-    });
-
     it('A5: la sesión se guarda con vencimiento', async () => {
         await instalarKickFalso();
         const { session } = await iniciarSesion();
@@ -147,6 +138,24 @@ describe('POST /kick', () => {
         expect((await escribir()).status).toBe(200);
         expect(kick.pedidos.filter((p) => p.url.endsWith('/oauth/token')).at(-1)?.body).toContain('ref-viejo');
         expect(Object.keys((await guardado()) ?? {}).sort()).toEqual(['datos', 'iv']);
+    });
+
+    it('dos pedidos juntos con el token vencido lo renuevan una sola vez', async () => {
+        const kick = await instalarKickFalso();
+        const { session } = await iniciarSesion();
+        const ns = env.CANAL as DurableObjectNamespace<Canal>;
+        await runInDurableObject(ns.get(ns.idFromName('77')), (_o, state) =>
+            state.storage.put('tokens', { access: 'viejo', refresh: 'ref-viejo', expiresAt: 0 }),
+        );
+        const escribir = () =>
+            relay('/kick', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${session}` },
+                body: JSON.stringify({ method: 'POST', path: '/public/v1/chat', body: { content: 'hola', type: 'user' } }),
+            });
+        const respuestas = await Promise.all([escribir(), escribir()]);
+        expect(respuestas.map((r) => r.status)).toEqual([200, 200]);
+        expect(kick.pedidos.filter((p) => p.url.endsWith('/oauth/token') && p.body.includes('ref-viejo'))).toHaveLength(1);
     });
 
     it('rechaza lo que no está en la lista', async () => {

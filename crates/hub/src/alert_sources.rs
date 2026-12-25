@@ -12,8 +12,9 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
@@ -215,10 +216,16 @@ async fn streamlabs(token: &str, bus: &Bus, seen: &Mutex<Seen>, status: Status<'
     let (mut tx, mut rx) = socket.split();
     let mut ping = tokio::time::interval(Duration::from_secs(25));
     ping.tick().await;
+    let mut heard = Instant::now();
     loop {
         tokio::select! {
-            _ = ping.tick() => tx.send(Message::text("2")).await.map_err(|e| e.to_string())?,
-            frame = rx.next() => match frame {
+            _ = ping.tick() => {
+                if heard.elapsed() > SILENCE {
+                    return Err("dejó de responder".to_string());
+                }
+                tx.send(Message::text("2")).await.map_err(|e| e.to_string())?;
+            }
+            frame = rx.next() => { heard = Instant::now(); match frame {
                 Some(Ok(Message::Text(raw))) => match parse_packet(raw.as_str()) {
                     Packet::Open(seconds) => {
                         ping = tokio::time::interval(Duration::from_secs_f64(seconds));
@@ -232,10 +239,13 @@ async fn streamlabs(token: &str, bus: &Bus, seen: &Mutex<Seen>, status: Status<'
                 Some(Ok(Message::Close(_))) | None => return Err("se cortó".to_string()),
                 Some(Ok(_)) => {}
                 Some(Err(e)) => return Err(e.to_string()),
-            }
+            } }
         }
     }
 }
+
+/// Sin nada en este tiempo, la conexión se da por muerta (contestan cada ping).
+const SILENCE: Duration = Duration::from_secs(80);
 
 /// Atiende StreamElements hasta que se corta.
 async fn streamelements(token: &str, bus: &Bus, seen: &Mutex<Seen>, status: Status<'_>) -> Result<Option<String>, String> {
@@ -243,7 +253,25 @@ async fn streamelements(token: &str, bus: &Bus, seen: &Mutex<Seen>, status: Stat
     let (mut tx, mut rx) = socket.split();
     let subscribe = json!({ "type": "subscribe", "nonce": "tips", "data": { "topic": "channel.tips", "token": token, "token_type": "jwt" } });
     tx.send(Message::text(subscribe.to_string())).await.map_err(|e| e.to_string())?;
-    while let Some(frame) = rx.next().await {
+    let mut ping = tokio::time::interval(Duration::from_secs(30));
+    ping.tick().await;
+    let mut heard = Instant::now();
+    loop {
+        let frame = tokio::select! {
+            _ = ping.tick() => {
+                // Una conexión muerta (wifi, suspensión) no avisa: se nota porque no contesta
+                if heard.elapsed() > SILENCE {
+                    return Err("dejó de responder".to_string());
+                }
+                tx.send(Message::Ping(Default::default())).await.map_err(|e| e.to_string())?;
+                continue;
+            }
+            frame = rx.next() => match frame {
+                Some(frame) => frame,
+                None => break,
+            },
+        };
+        heard = Instant::now();
         match frame.map_err(|e| e.to_string())? {
             Message::Text(raw) => {
                 let Ok(message) = serde_json::from_str::<Value>(raw.as_str()) else { continue };
@@ -267,11 +295,20 @@ async fn streamelements(token: &str, bus: &Bus, seen: &Mutex<Seen>, status: Stat
 fn worker(source: &'static str, token: String, bus: Bus, seen: Arc<Mutex<Seen>>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let notify = bus.clone();
-        let status = move |state: &'static str, content: String| notify.send_app(HubEvent::AlertSource(SourceEvent::Status(source, state, content, true)));
+        let connected = AtomicBool::new(false);
+        let status = |state: &'static str, content: String| {
+            if state == "ok" {
+                connected.store(true, Ordering::Relaxed);
+            }
+            notify.send_app(HubEvent::AlertSource(SourceEvent::Status(source, state, content, true)));
+        };
         let mut delay = 5;
         loop {
             status("idle", "Conectando…".to_string());
             let result = if source == "streamlabs" { streamlabs(&token, &bus, &seen, &status).await } else { streamelements(&token, &bus, &seen, &status).await };
+            if connected.swap(false, Ordering::Relaxed) {
+                delay = 5;
+            }
             match result {
                 Ok(Some(rejected)) => {
                     status("error", rejected);
@@ -308,7 +345,8 @@ pub fn spawn(dir: PathBuf, bus: Bus) -> UnboundedSender<SourceOrder> {
             match order {
                 SourceOrder::Test(source) => {
                     let sample = Donation { source, username: "UsuarioDePrueba".to_string(), amount: 5.0, amount_text: money(5.0, "USD"), message: "¡Gracias por el stream!".to_string(), id: String::new() };
-                    publish(&bus, &seen, vec![sample]);
+                    bus.alert(AlertInput { test: true, ..sample.alert() }, true);
+                    bus.send_app(HubEvent::AlertSource(SourceEvent::Donation(sample)));
                 }
                 SourceOrder::SetToken(source, token) => {
                     if let Some(task) = workers.remove(source) {
