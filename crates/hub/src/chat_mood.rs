@@ -27,7 +27,7 @@ pub fn is_laugh(text: &str) -> bool {
 /// Sorpresa o hype: NOOO, QUE, WTF, POG, golazo, W…
 pub fn is_hype(text: &str) -> bool {
     static HYPE: OnceLock<Regex> = OnceLock::new();
-    pattern(&HYPE, r"(?i)\b(?:no{2,}|wtf|omg|q+u+e+ ?\?*|wo+w|pog\w*|insane|que paso|nashe|bro+|gola+zo+|vamo+s?|let'?s ?go+|w+)\b|!{2,}|\?{3,}|🔥|😱").is_match(text)
+    pattern(&HYPE, r"(?i)\b(?:no{2,}|wtf|omg|q+u+e{2,}|wo+w|pog\w*|insane|que paso|nashe|bro+|gola+zo+|vamo+s?|let'?s ?go+|w+)\b|^\s*q+u+e+\s*[?!]*\s*$|\bque\s*\?{2,}|!{2,}|\?{3,}|🔥|😱").is_match(text)
 }
 
 /// Alguien pide que se clipee.
@@ -148,7 +148,12 @@ mod tests {
             assert!(!is_laugh(text), "{text}");
         }
         assert!(is_hype("NOOOOO") && is_hype("GOLAZOOO") && is_hype("W") && is_hype("POGGERS"));
-        assert!(!is_hype("buenas noches"));
+        for text in ["QUE", "que?", "queeee", "no entiendo que??"] {
+            assert!(is_hype(text), "{text}");
+        }
+        for text in ["buenas noches", "creo que si", "que juego es", "que hora es?"] {
+            assert!(!is_hype(text), "{text}");
+        }
         assert!(asks_clip("CLIP IT") && asks_clip("clipeen eso"));
     }
 

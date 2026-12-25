@@ -214,6 +214,10 @@ impl Worker {
                 self.show(at);
             }
             Command::Seek(at) => {
+                // Saltar más allá de la selección la deja atrás: si no, vuelve y se frena
+                if self.stop.is_some_and(|stop| at >= stop) {
+                    self.stop = None;
+                }
                 if self.session.is_some() {
                     self.start(at);
                 } else {
@@ -468,7 +472,7 @@ fn read_video(source: &Source, from: f64, clock: &Clock, cancel: &AtomicBool, ch
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clip_sources::has_ffmpeg;
+    use crate::clip_sources::ffmpeg_for_tests;
 
     fn wait_for(limit: f64, mut done: impl FnMut() -> bool) -> bool {
         let start = Instant::now();
@@ -510,7 +514,7 @@ mod tests {
 
     #[test]
     fn muestra_cuadros_salta_tramos_y_frena_donde_se_pidio() {
-        if !has_ffmpeg() {
+        if !ffmpeg_for_tests() {
             return;
         }
         let path = sample_video("todo");

@@ -12,10 +12,11 @@ pub(in crate::clipper_page) fn open(page: &ClipperPage, clip: &Value) {
     editor.status.set(None);
     editor.clip_note.set(None);
     editor.track_note.set(None);
+    page.engine.borrow_mut().library.save_pending();
     editor.position.set(start);
     editor.effect_from.set(None);
     editor.history.borrow_mut().clear();
-    load_texts(editor, clip);
+    load_texts(page, clip);
     *editor.shown.borrow_mut() = None;
     *editor.still.borrow_mut() = None;
     *editor.preview.borrow_mut() = None;
@@ -66,6 +67,10 @@ pub(in crate::clipper_page) fn video_tick(page: &ClipperPage) {
 pub(in crate::clipper_page) fn tick(page: &ClipperPage, visible: bool) {
     flush(page);
     let editor = &page.editor;
+    if editor.save_due.get().is_some_and(|due| Instant::now() >= due) {
+        editor.save_due.set(None);
+        page.engine.borrow_mut().library.save_pending();
+    }
     let wave = editor.wave_mail.take();
     if let Some((id, points)) = wave.filter(|(id, _)| page.current.peek().as_deref() == Some(id.as_str())) {
         let _ = id;
@@ -76,23 +81,36 @@ pub(in crate::clipper_page) fn tick(page: &ClipperPage, visible: bool) {
         (mail.0.take(), mail.1.take())
     };
     if let Some(share) = progress {
-        if editor.tracking.peek().is_none_or(|old| share - old >= 0.02 || share >= 1.0) {
-            editor.tracking.set(Some(share));
+        if let Some((id, _)) = editor.tracking.peek().filter(|(_, old)| share - old >= 0.02 || share >= 1.0) {
+            editor.tracking.set(Some((id, share)));
         }
     }
     if let Some((id, result)) = found {
         editor.tracking.set(None);
         let open = page.current.peek().as_deref() == Some(id.as_str());
         match result {
-            Ok(track) if open => {
+            Ok(track) => {
                 let points = track.len();
-                change_edit(page, |edit| {
+                let follow = |edit: &mut Value| {
                     edit["track"] = json!(track.iter().map(|(t, x)| [*t, *x]).collect::<Vec<_>>());
                     edit["follow"] = json!(true);
-                });
+                };
+                if !open {
+                    // Se abrió otro clip mientras tanto: se guarda igual en el que se pidió
+                    let mut engine = page.engine.borrow_mut();
+                    if let Some(mut edit) = engine.library.get(&id).map(|c| c["edit"].clone()) {
+                        if !edit.is_object() {
+                            edit = json!({});
+                        }
+                        follow(&mut edit);
+                        engine.library.update(&id, "edit", edit);
+                    }
+                    return;
+                }
+                change_edit(page, follow);
                 editor.track_note.set(Some((true, format!("○ Listo: el recorte sigue la cara ({points} puntos)."))));
             }
-            Ok(_) => {}
+            Err(_) if !open => {}
             Err(error) => editor.track_note.set(Some((false, format!("× {error}")))),
         }
     }
@@ -122,8 +140,12 @@ pub(super) fn flush(page: &ClipperPage) {
         change_edit(page, |edit| edit["title"] = json!(title));
     }
     let typed = editor.subs.value();
-    if typed != subtitle_text(&clip["edit"]) {
-        change_edit(page, |edit| edit["subs_text"] = json!(typed));
+    let lines = per_line(page);
+    if typed != subtitle_text(&clip["edit"], lines) {
+        change_edit(page, |edit| {
+            edit["subs_text"] = json!(typed);
+            edit["subs_lines"] = json!(lines);
+        });
     }
     if editor.texts_dirty.take() {
         let texts = editor.texts.peek();
@@ -151,11 +173,15 @@ pub(in crate::clipper_page) fn on_event(page: &ClipperPage, event: &ClipEvent) {
                 Err(e) => (false, format!("× {e}")),
             }));
             if let (Ok(words), true) = (result, page.current.peek().as_deref() == Some(clip.as_str())) {
-                editor.subs.set_value(clip_subs::groups_text(&clip_subs::group_words(words)));
+                editor.subs.set_value(clip_subs::groups_text(&clip_subs::group_words_max(words, per_line(page))));
                 schedule_preview(page);
             }
         }
-        ClipEvent::Uploaded { video, .. } => editor.status.set(Some((true, format!("○ Subido: https://youtu.be/{video}")))),
+        ClipEvent::Uploaded { clip, video, .. } => {
+            editor.uploading.update(|list| list.retain(|c| c != clip));
+            editor.status.set(Some((true, format!("○ Subido: https://youtu.be/{video}"))));
+        }
+        ClipEvent::ExportFailed { clip, .. } => editor.uploading.update(|list| list.retain(|c| c != clip)),
         _ => {}
     }
 }

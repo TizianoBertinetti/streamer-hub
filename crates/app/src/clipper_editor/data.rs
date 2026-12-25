@@ -39,15 +39,42 @@ pub(super) fn words_of(edit: &Value) -> Vec<Word> {
     serde_json::from_value(edit["words"].clone()).unwrap_or_default()
 }
 
-pub(super) fn subtitle_text(edit: &Value) -> String {
-    edit["subs_text"].as_str().map_or_else(|| clip_subs::groups_text(&clip_subs::group_words(&words_of(edit))), str::to_string)
+/// Lo que va en el cuadro de subtítulos, con las palabras por línea elegidas ahora.
+pub(super) fn subtitle_text(edit: &Value, per_line: usize) -> String {
+    let typed = edit["subs_text"].as_str();
+    match typed {
+        Some(text) if clip_subs::typed_lines(edit) == per_line => text.to_string(),
+        _ => clip_subs::groups_text(&clip_subs::lines_for(&words_of(edit), per_line, typed, clip_subs::typed_lines(edit))),
+    }
+}
+
+pub(super) fn per_line(page: &ClipperPage) -> usize {
+    clip_subs::words_per_line(&page.form.peek()["editor"])
+}
+
+/// Lo que se cambia de a muchos toques: si son seguidos, Ctrl+Z los deshace juntos.
+const RUNS: [&str; 7] = ["music", "title", "subs_text", "sub_size", "sub_pos", "title_size", "title_pos"];
+const RUN_GAP: Duration = Duration::from_millis(1500);
+
+/// La única clave que cambió entre dos ediciones, si es de las de `RUNS`.
+fn run_key(before: &Value, after: &Value) -> Option<String> {
+    let (before_map, after_map) = (before.as_object()?, after.as_object()?);
+    let mut changed: Vec<&String> = before_map.keys().chain(after_map.keys()).filter(|k| *k != "subs_lines" && before[k.as_str()] != after[k.as_str()]).collect();
+    changed.dedup();
+    let first = changed.first().copied()?;
+    (RUNS.contains(&first.as_str()) && changed.iter().all(|k| *k == first)).then(|| first.clone())
 }
 
 /// Cambia lo editado del clip abierto y lo guarda.
 pub(super) fn change_edit(page: &ClipperPage, action: impl FnOnce(&mut Value)) {
-    let Some(id) = page.current.peek() else { return };
+    try_edit(page, action);
+}
+
+/// Igual, y devuelve si cambió algo.
+pub(super) fn try_edit(page: &ClipperPage, action: impl FnOnce(&mut Value)) -> bool {
+    let Some(id) = page.current.peek() else { return false };
     let mut engine = page.engine.borrow_mut();
-    let Some(clip) = engine.library.get(&id) else { return };
+    let Some(clip) = engine.library.get(&id) else { return false };
     let mut edit = clip["edit"].clone();
     if !edit.is_object() {
         edit = json!({});
@@ -55,17 +82,23 @@ pub(super) fn change_edit(page: &ClipperPage, action: impl FnOnce(&mut Value)) {
     let before = edit.clone();
     action(&mut edit);
     if edit == before {
-        return;
+        return false;
     }
     let mut history = page.editor.history.borrow_mut();
-    history.push((id.clone(), before));
+    let (key, now) = (run_key(&before, &edit), Instant::now());
+    match history.last_mut() {
+        Some(last) if key.is_some() && last.clip == id && last.key == key && now - last.at < RUN_GAP => last.at = now,
+        _ => history.push(Step { clip: id.clone(), edit: before, key, at: now, region: None }),
+    }
     let extra = history.len().saturating_sub(MAX_HISTORY);
     history.drain(..extra);
     drop(history);
-    engine.library.update(&id, "edit", edit);
+    engine.library.update_later(&id, "edit", edit);
     drop(engine);
+    page.editor.save_due.set(Some(now + SAVE_DELAY));
     page.version.update(|v| *v += 1);
     schedule_preview(page);
+    true
 }
 
 pub(super) fn schedule_preview(page: &ClipperPage) {
@@ -103,10 +136,11 @@ pub(super) fn layout_args(page: &ClipperPage, clip: &Value) -> (String, Option<Z
 }
 
 /// Los textos que se escriben a mano, como están guardados en el clip.
-pub(super) fn load_texts(editor: &Editor, clip: &Value) {
+pub(super) fn load_texts(page: &ClipperPage, clip: &Value) {
+    let editor = &page.editor;
     let edit = &clip["edit"];
     editor.title.set_value(edit["title"].as_str().unwrap_or("").to_string());
-    editor.subs.set_value(subtitle_text(edit));
+    editor.subs.set_value(subtitle_text(edit, per_line(page)));
     editor.texts.set(json!({ "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"] }));
     editor.texts_dirty.set(false);
 }

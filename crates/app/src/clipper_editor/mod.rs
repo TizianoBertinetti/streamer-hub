@@ -44,6 +44,8 @@ const TRIM_HEIGHT: f32 = 54.0;
 const HANDLE: f32 = 7.0;
 const PICKER_HEIGHT: f32 = 270.0;
 const PREVIEW_DELAY: Duration = Duration::from_millis(400);
+/// Cuánto se espera sin cambios para escribir la biblioteca a disco.
+const SAVE_DELAY: Duration = Duration::from_millis(800);
 /// El tamaño del cuadro mientras no llegó ninguno.
 const DEFAULT_FRAME: (i64, i64) = (640, 360);
 /// Los colores del video (los mismos que quema ffmpeg), no los de la interfaz.
@@ -91,6 +93,17 @@ struct ZoneDrag {
     old: Option<Zone>,
 }
 
+/// Un paso para deshacer.
+struct Step {
+    clip: String,
+    edit: Value,
+    /// Qué se tocó y cuándo: los toques seguidos de un mismo control son un solo paso.
+    key: Option<String>,
+    at: Instant,
+    /// La zona del canal antes de marcar otra: (canal, cuál, valor).
+    region: Option<(String, &'static str, Value)>,
+}
+
 #[derive(Clone)]
 pub(super) struct Editor {
     player: Rc<Player>,
@@ -133,15 +146,19 @@ pub(super) struct Editor {
     wave: Signal<Vec<(f64, f64)>>,
     wave_mail: WaveMail,
     music_mail: Mailbox<(String, PathBuf)>,
-    /// Lo editado antes de cada cambio, para deshacer: (clip, edición).
-    history: Rc<RefCell<Vec<(String, Value)>>>,
+    /// Lo editado antes de cada cambio, para deshacer.
+    history: Rc<RefCell<Vec<Step>>>,
+    /// Cuándo se escribe a disco lo que cambió.
+    save_due: Rc<Cell<Option<Instant>>>,
+    /// Los clips que se están subiendo a mano a YouTube.
+    uploading: Signal<Vec<String>>,
     template_pick: SelectController,
     template_name: TextController,
     /// Lo que pasó con el último arreglo del panel Clip (los silencios).
     clip_note: Status,
     track_mail: TrackMail,
-    /// Cuánto va la búsqueda de la cara (`None`: no se está buscando).
-    tracking: Signal<Option<f64>>,
+    /// En qué clip se busca la cara y cuánto va (`None`: no se está buscando).
+    tracking: Signal<Option<(String, f64)>>,
     track_note: Status,
 }
 
@@ -186,6 +203,8 @@ impl Editor {
             wave_mail: Mailbox::default(),
             music_mail: Mailbox::default(),
             history: Rc::new(RefCell::new(Vec::new())),
+            save_due: Rc::new(Cell::new(None)),
+            uploading: Signal::new(Vec::new()),
             template_pick: SelectController::new(0),
             template_name: TextController::default(),
             clip_note: Signal::new(None),

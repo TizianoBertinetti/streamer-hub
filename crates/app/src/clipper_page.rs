@@ -187,7 +187,13 @@ impl ClipperPage {
             ClipEvent::ExportFailed { clip, why } => {
                 let name = self.engine.borrow().library.get(clip).map_or_else(|| clip.clone(), clip_title);
                 self.add_log(&format!("× {name}: {why}"));
+                self.export_progress.set(None);
                 self.export_status.set(Some((false, format!("× {why}"))));
+            }
+            // Una subida a mano termina acá; si hay cola, el próximo avance vuelve a mostrar la barra
+            ClipEvent::Uploaded { .. } => {
+                self.export_progress.set(None);
+                self.export_status.set(Some((true, "○ Subido a YouTube.".to_string())));
             }
             ClipEvent::ExportsIdle { done, errors } => {
                 self.export_progress.set(None);

@@ -110,11 +110,11 @@ pub(super) fn format_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         let (toggle, again, open) = (page.clone(), page.clone(), clip.clone());
         body.push(check("El recorte sigue la cara", follow, move || toggle_follow(&toggle, &open)));
         match editor.tracking.get() {
-            Some(share) => body.push(status_text(true, format!("Buscando la cara… {:.0} %", share * 100.0))),
-            None if clip["edit"]["track"].as_array().is_some_and(|t| !t.is_empty()) => {
+            Some((id, share)) if clip["id"] == id.as_str() => body.push(status_text(true, format!("Buscando la cara… {:.0} %", share * 100.0))),
+            _ if clip["edit"]["track"].as_array().is_some_and(|t| !t.is_empty()) => {
                 body.push(line(6.0, vec![small_button("Buscar la cara de nuevo", Kind::Ghost, move || find_face(&again))]));
             }
-            None => {}
+            _ => {}
         }
         body.extend(editor.track_note.get().map(|(ok, text)| status_text(ok, text)));
         body.push(note("Mira el clip entero buscando la cara más grande y mueve el recorte despacio para seguirla. Usa todo el alto del video (no la zona marcada)."));
@@ -266,14 +266,20 @@ pub(super) fn texts_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         let _ = owner.net.send(NetCommand::Clipper(Order::Transcribe { clip: target.clone(), src: source.clone(), model: values["editor"]["model"].as_str().unwrap_or("small").to_string(), language: values["editor"]["language"].as_str().unwrap_or("").to_string() }));
     });
     let per_line: Vec<&str> = WORDS_PER_LINE.iter().map(|(_, n)| *n).collect();
-    let (words_form, pop_form) = (form.clone(), form.clone());
+    let (words_form, words_page, pop_form) = (form.clone(), page.clone(), form.clone());
     let pop = defaults["editor"]["pop"].as_bool().unwrap_or(false);
     let mut body = vec![
         field("Título", text_field(&editor.title, "Título arriba (opcional)", Dimension::Percent(1.0))),
         check("Subtítulos automáticos", wanted, move || change_edit(&toggle, |edit| edit["subs"] = json!(!wanted))),
         field("Estilo", editor_choice(page, &editor.style_pick, "style", &STYLES)),
         form.check_in("En mayúsculas", "editor", "upper"),
-        field("Palabras por línea", segmented(&per_line, clip_subs::words_per_line(&defaults["editor"]) - 1, move |i| words_form.set_in("editor", "words", json!(WORDS_PER_LINE[i].0)))),
+        field("Palabras por línea", segmented(&per_line, clip_subs::words_per_line(&defaults["editor"]) - 1, move |i| {
+            flush(&words_page);
+            words_form.set_in("editor", "words", json!(WORDS_PER_LINE[i].0));
+            if let Some(clip) = current(&words_page) {
+                words_page.editor.subs.set_value(subtitle_text(&clip["edit"], super::data::per_line(&words_page)));
+            }
+        })),
         field("Color", editor_choice(page, &editor.color_pick, "color", COLOR_CHOICES)),
         field("Letra", editor_choice(page, &editor.font_pick, "font", &FONTS)),
         check("La palabra que se dice salta", pop, move || pop_form.set_in("editor", "pop", json!(!pop))),
@@ -320,6 +326,11 @@ pub(super) fn export_panel(page: &ClipperPage, clip: &Value) -> BoxedWidget {
         if let Some(file) = clip["exports"][0]["file"].as_str().map(str::to_string) {
             let (owner, shown, target) = (page.clone(), clip.clone(), id);
             actions.push(button("Subir lo exportado", Kind::Normal, move || {
+                if owner.editor.uploading.peek().contains(&target) {
+                    owner.editor.status.set(Some((false, "△ Ese clip ya se está subiendo.".to_string())));
+                    return;
+                }
+                owner.editor.uploading.update(|list| list.push(target.clone()));
                 let values = owner.form.peek();
                 let (title, description) = video_text(&shown, &values["youtube"]);
                 owner.editor.status.set(Some((true, "Subiendo a YouTube…".to_string())));

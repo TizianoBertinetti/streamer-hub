@@ -112,6 +112,7 @@ pub(super) fn save_zone(page: &ClipperPage, kind: usize, zone: Option<Zone>) {
     if !regions[source.as_str()].is_object() {
         regions[source.as_str()] = json!({});
     }
+    let before = regions[source.as_str()][key].clone();
     match zone {
         Some(zone) => regions[source.as_str()][key] = json!(zone),
         None => {
@@ -121,7 +122,11 @@ pub(super) fn save_zone(page: &ClipperPage, kind: usize, zone: Option<Zone>) {
         }
     }
     page.form.set("regions", regions);
-    change_edit(page, |edit| edit[key] = zone.map_or(Value::Null, |z| json!(z)));
+    if try_edit(page, |edit| edit[key] = zone.map_or(Value::Null, |z| json!(z))) {
+        if let Some(step) = page.editor.history.borrow_mut().last_mut() {
+            step.region = Some((source, key, before));
+        }
+    }
 }
 
 pub(super) fn zone_note(layout: &str) -> &'static str {

@@ -122,14 +122,19 @@ impl ChatDetector {
         self.spike.is_some()
     }
 
+    /// El gráfico muestra 90 segundos.
+    fn push_history(&mut self, value: f64) {
+        self.history.push_back(value);
+        while self.history.len() > 90 {
+            self.history.pop_front();
+        }
+    }
+
     pub fn tick(&mut self, now: f64) -> Option<Spike> {
         let second = now as i64;
         self.buckets.retain(|s, _| *s >= second - 60);
         self.users.retain(|s, _| *s >= second - 60);
-        self.history.push_back(self.buckets.get(&(second - 1)).copied().unwrap_or(0.0));
-        while self.history.len() > 90 {
-            self.history.pop_front();
-        }
+        self.push_history(self.buckets.get(&(second - 1)).copied().unwrap_or(0.0));
         let rate: f64 = Self::seconds(now).filter_map(|s| self.buckets.get(&s)).sum();
         let Some(first) = self.first else {
             self.ratio = 0.0;
@@ -236,11 +241,15 @@ pub struct Library {
     missing: Vec<Value>,
     /// El índice existe y no se pudo leer: antes de escribir otro se guarda una copia.
     damaged: bool,
+    /// Al abrir no había índice (disco sin conectar): si aparece después, se suma antes de escribir.
+    absent: bool,
+    /// Hay cambios de `update_later` sin escribir.
+    unsaved: bool,
 }
 
 impl Library {
     pub fn new(folder: PathBuf) -> Self {
-        let mut library = Library { folder, clips: Vec::new(), missing: Vec::new(), damaged: false };
+        let mut library = Library { folder, clips: Vec::new(), missing: Vec::new(), damaged: false, absent: false, unsaved: false };
         library.load();
         library
     }
@@ -249,18 +258,29 @@ impl Library {
         let index = self.folder.join(INDEX);
         let data: Option<Value> = std::fs::read_to_string(&index).ok().and_then(|t| serde_json::from_str(&t).ok());
         self.damaged = data.is_none() && index.exists();
+        self.absent = !index.exists();
+        self.unsaved = false;
         let folder = self.folder.clone();
         let listed = data.and_then(|d| d["clips"].as_array().cloned()).unwrap_or_default().into_iter().filter(|c| c["id"].is_string());
         (self.clips, self.missing) = listed.partition(|c| folder.join(c["file"].as_str().unwrap_or("")).is_file());
     }
 
     pub fn set_folder(&mut self, folder: PathBuf) {
+        self.save_pending();
         self.folder = folder;
         self.load();
     }
 
     pub fn save(&mut self) -> Result<(), String> {
         std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
+        if self.absent && self.folder.join(INDEX).exists() {
+            let mut found = Library::new(self.folder.clone());
+            self.damaged = found.damaged;
+            found.clips.retain(|c| self.get(c["id"].as_str().unwrap_or("")).is_none());
+            self.clips.append(&mut found.clips);
+            self.missing.append(&mut found.missing);
+        }
+        self.absent = false;
         if self.damaged {
             let copy = self.folder.join(format!("clips-sin-leer-{}.json", short_id()));
             std::fs::copy(self.folder.join(INDEX), copy).map_err(|e| e.to_string())?;
@@ -269,7 +289,23 @@ impl Library {
         let temp = self.folder.join(format!("{INDEX}.tmp"));
         let text = serde_json::to_string_pretty(&json!({ "version": 1, "clips": self.clips.iter().chain(&self.missing).collect::<Vec<_>>() })).map_err(|e| e.to_string())?;
         std::fs::write(&temp, text).map_err(|e| e.to_string())?;
-        crate::store::replace_file(&temp, &self.folder.join(INDEX)).map_err(|e| e.to_string())
+        crate::store::replace_file(&temp, &self.folder.join(INDEX)).map_err(|e| e.to_string())?;
+        self.unsaved = false;
+        Ok(())
+    }
+
+    /// Como `update`, sin escribir a disco: para lo que cambia muchas veces por segundo.
+    pub fn update_later(&mut self, id: &str, key: &str, value: Value) {
+        if let Some(clip) = self.clips.iter_mut().find(|c| c["id"] == id) {
+            clip[key] = value;
+            self.unsaved = true;
+        }
+    }
+
+    pub fn save_pending(&mut self) {
+        if self.unsaved {
+            let _ = self.save();
+        }
     }
 
     pub fn path_for(&self, name: &str) -> PathBuf {
@@ -453,6 +489,8 @@ pub struct ExportJob {
     pub words: Vec<crate::whisper::Word>,
     /// El texto corregido a mano, una línea por subtítulo.
     pub subs_text: Option<String>,
+    /// Con cuántas palabras por línea se corrigió `subs_text`.
+    pub subs_lines: usize,
     pub title: String,
     pub style: String,
     pub upper: bool,
@@ -823,7 +861,7 @@ impl Clipper {
         for id in ids {
             let Some(detector) = self.detectors.get_mut(&id) else { continue };
             if !auto {
-                detector.history.push_back(0.0);
+                detector.push_history(0.0);
                 continue;
             }
             let spike = detector.tick(now);
@@ -896,9 +934,11 @@ impl Clipper {
         let editor = &self.settings["editor"];
         let regions = &self.settings["regions"][clip["source"].as_str().unwrap_or("")];
         let edit = &clip["edit"];
-        let cam = zone(&edit["cam"]).or_else(|| zone(&regions["cam"]));
+        // Un `null` guardado es una zona borrada a propósito: no se reemplaza por la del canal
+        let zone_for = |key: &str| edit.get(key).map_or_else(|| zone(&regions[key]), zone);
+        let cam = zone_for("cam");
         let mut layout = edit["layout"].as_str().or(editor["layout"].as_str()).unwrap_or("cam_top").to_string();
-        let mut crop = zone(&edit["crop"]).or_else(|| zone(&regions["crop"]));
+        let mut crop = zone_for("crop");
         if layout == "cam_top" && cam.is_none() {
             // Sin cámara marcada no hay qué poner arriba: se ve el juego
             layout = "crop".to_string();
@@ -924,7 +964,7 @@ impl Clipper {
             start,
             end,
             cam,
-            game: zone(&edit["game"]).or_else(|| zone(&regions["game"])),
+            game: zone_for("game"),
             crop,
             quality: editor["quality"].as_str().unwrap_or("alta").to_string(),
             norm: editor["norm"].as_bool().unwrap_or(true),
@@ -933,6 +973,7 @@ impl Clipper {
             subs: edit["subs"].as_bool().or(editor["subs"].as_bool()).unwrap_or(true),
             words: serde_json::from_value(edit["words"].clone()).unwrap_or_default(),
             subs_text: edit["subs_text"].as_str().map(str::to_string),
+            subs_lines: crate::clip_subs::typed_lines(edit),
             title: edit["title"].as_str().unwrap_or("").trim().to_string(),
             style: editor["style"].as_str().unwrap_or("karaoke").to_string(),
             upper: editor["upper"].as_bool().unwrap_or(false),
@@ -962,6 +1003,33 @@ mod tests {
         let mut e = Clipper::new(settings);
         e.add_source(SourceState { live: true, span: Some((0.0, 10_000.0)), ..SourceState::starting("kick:ana", "ana") });
         e
+    }
+
+    #[test]
+    fn una_zona_borrada_no_vuelve_del_canal() {
+        let mut e = engine();
+        e.settings["regions"]["kick:ana"] = json!({ "cam": [0.0, 0.0, 0.3, 0.3] });
+        e.library.clips = vec![json!({ "id": "a", "source": "kick:ana", "duration": 20.0, "edit": { "layout": "cam_top" } })];
+        assert!(e.export_job("a", false).unwrap().cam.is_some());
+        e.library.clips[0]["edit"]["cam"] = Value::Null;
+        let job = e.export_job("a", false).unwrap();
+        assert_eq!((job.cam, job.layout.as_str()), (None, "crop"));
+    }
+
+    #[test]
+    fn si_el_indice_aparece_despues_de_abrir_no_se_pisa() {
+        let folder = std::env::temp_dir().join(format!("clipper_tardio_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut late = Library::new(folder.clone());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("viejo.mp4"), "x").unwrap();
+        std::fs::write(folder.join(INDEX), r#"{"version":1,"clips":[{"id":"viejo","file":"viejo.mp4","title":"Guardado"},{"id":"perdido","file":"no.mp4"}]}"#).unwrap();
+        late.clips = vec![json!({ "id": "nuevo", "file": "viejo.mp4" })];
+        late.save().unwrap();
+        let read = Library::new(folder.clone());
+        assert_eq!(read.clips.iter().map(|c| c["id"].as_str().unwrap()).collect::<Vec<_>>(), ["nuevo", "viejo"]);
+        assert_eq!((read.missing.len(), read.get("viejo").unwrap()["title"].as_str()), (1, Some("Guardado")));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

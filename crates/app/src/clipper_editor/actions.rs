@@ -105,7 +105,7 @@ pub(super) fn find_face(page: &ClipperPage) {
     let (duration, _, _) = span(&clip);
     let path = page.engine.borrow().library.file(&clip);
     let (mail, id) = (editor.track_mail.clone(), clip["id"].as_str().unwrap_or("").to_string());
-    editor.tracking.set(Some(0.0));
+    editor.tracking.set(Some((id.clone(), 0.0)));
     editor.track_note.set(None);
     std::thread::spawn(move || {
         let progress = |share: f64| mail.locked().0 = Some(share);
@@ -216,18 +216,36 @@ pub(super) fn undo(page: &ClipperPage) {
     let Some(id) = page.current.peek() else { return };
     let previous = {
         let mut history = editor.history.borrow_mut();
-        let at = history.iter().rposition(|(clip, _)| *clip == id);
-        at.map(|i| history.remove(i).1)
+        let at = history.iter().rposition(|step| step.clip == id);
+        at.map(|i| history.remove(i))
     };
-    let Some(previous) = previous else {
+    let Some(Step { edit: mut previous, region, .. }) = previous else {
         editor.status.set(Some((false, "△ No hay nada para deshacer.".to_string())));
         return;
     };
+    // Transcribir no es un paso: deshacer algo anterior no puede llevarse las palabras
+    let words = current(page).map(|clip| clip["edit"]["words"].clone()).unwrap_or_default();
+    if !words.is_null() && previous["words"] != words {
+        previous["words"] = words;
+        previous.as_object_mut().map(|e| e.remove("subs_text"));
+    }
+    if let Some((source, key, zone)) = region {
+        let mut regions = page.form.peek()["regions"].clone();
+        if zone.is_null() {
+            regions[source.as_str()].as_object_mut().map(|r| r.remove(key));
+        } else {
+            regions[source.as_str()][key] = zone;
+        }
+        page.form.set("regions", regions);
+    }
     page.engine.borrow_mut().library.update(&id, "edit", previous);
     editor.cut_from.set(None);
     editor.effect_from.set(None);
     if let Some(clip) = current(page) {
-        load_texts(editor, &clip);
+        load_texts(page, &clip);
+        // Exportar vuelve a guardar el formato elegido: tiene que ser el que se restauró
+        let layout = layout_of(page, &clip);
+        page.layout.select(LAYOUTS.iter().position(|(k, _)| *k == layout).unwrap_or(0));
         let (_, start, end) = span(&clip);
         page.from.set_value(start.to_string());
         page.to.set_value(end.to_string());
@@ -280,6 +298,7 @@ pub(super) fn save_template(page: &ClipperPage, clip: &Value) {
 }
 
 pub(super) fn apply_template(page: &ClipperPage, template: &Value) {
+    flush(page);
     for key in TEMPLATE_EDITOR {
         if !template["editor"][key].is_null() {
             page.form.set_in("editor", key, template["editor"][key].clone());
@@ -299,7 +318,7 @@ pub(super) fn apply_template(page: &ClipperPage, template: &Value) {
         }
     });
     if let Some(clip) = current(page) {
-        load_texts(&page.editor, &clip);
+        load_texts(page, &clip);
     }
     page.editor.status.set(Some((true, format!("○ Plantilla «{}» aplicada.", template["name"].as_str().unwrap_or("")))));
 }

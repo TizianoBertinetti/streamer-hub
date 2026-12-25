@@ -16,9 +16,9 @@ use std::io::{BufRead as _, BufReader};
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
@@ -121,6 +121,14 @@ pub(crate) fn tool(name: &str) -> Command {
     let mut command = Command::new(name);
     command.creation_flags(NO_WINDOW);
     command
+}
+
+/// Para las pruebas que lo necesitan: en la PC se saltean si falta, en el CI no.
+#[cfg(test)]
+pub fn ffmpeg_for_tests() -> bool {
+    let found = has_ffmpeg();
+    assert!(found || std::env::var_os("CI").is_none(), "falta ffmpeg en el CI");
+    found
 }
 
 pub fn has_ffmpeg() -> bool {
@@ -371,19 +379,17 @@ fn work_folder() -> PathBuf {
     std::env::temp_dir().join("streamer_hub_clipper_rs").join("trabajo")
 }
 
-/// Escribe el .ass del clip. Devuelve su nombre, o `None` si no lleva textos.
-fn write_ass(job: &ExportJob, info: Probe, folder: &Path) -> Result<Option<String>, String> {
-    let mut groups = if job.subs { clip_subs::group_words_max(&job.words, clip_subs::words_per_line(&job.texts)) } else { Vec::new() };
-    if let Some(text) = job.subs_text.as_deref().filter(|_| !groups.is_empty()) {
-        groups = clip_subs::apply_text(&groups, text);
-    }
+/// Escribe el .ass del clip. Devuelve su nombre, o `None` si no lleva textos. La vista previa y la
+/// exportación usan otro `prefix`: corren a la vez.
+fn write_ass(job: &ExportJob, info: Probe, folder: &Path, prefix: &str) -> Result<Option<String>, String> {
+    let groups = if job.subs { clip_subs::lines_for(&job.words, clip_subs::words_per_line(&job.texts), job.subs_text.as_deref(), job.subs_lines) } else { Vec::new() };
     if groups.is_empty() && job.title.is_empty() && clip_subs::notes(&job.texts).is_empty() && clip_subs::chat_of(&job.texts).is_empty() {
         return Ok(None);
     }
     let (width, height) = output_size(&job.layout, info.width, info.height);
     let plan = AssPlan { width, height, start: job.start, end: job.end, style: &job.style, title: &job.title, upper: job.upper, cuts: &job.cuts, speeds: &job.speeds };
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let name = format!("subs_{}.ass", job.clip.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
+    let name = format!("{prefix}_{}.ass", job.clip.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
     std::fs::write(folder.join(&name), clip_subs::build_ass(&groups, &plan, &job.texts)).map_err(|e| e.to_string())?;
     Ok(Some(name))
 }
@@ -398,7 +404,7 @@ fn encode(job: &ExportJob, cancel: &AtomicBool, progress: &dyn Fn(f64, String)) 
     let dest = export_path(&job.name, &job.layout, &job.folder);
     let total = export_length(job);
     let folder = work_folder();
-    let ass = write_ass(job, info, &folder)?;
+    let ass = write_ass(job, info, &folder, "subs")?;
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let mut last = "ffmpeg no generó el archivo".to_string();
     for encoder in encoders() {
@@ -452,7 +458,7 @@ fn preview_png(job: &ExportJob, at: f64) -> Option<PathBuf> {
     std::fs::create_dir_all(&folder).ok()?;
     // Los textos se arman para los segundos que siguen a este cuadro
     let part = ExportJob { start: at, end: at + 5.0, cuts: Vec::new(), speeds: Vec::new(), ..job.clone() };
-    let ass = write_ass(&part, info, &folder).ok()?;
+    let ass = write_ass(&part, info, &folder, "vista").ok()?;
     let (width, height) = output_size(&job.layout, info.width, info.height);
     let shown = if height > width { 200 } else { 330 };
     let filter = video_filter(&part, info.width, info.height, ass.as_deref());
@@ -467,7 +473,9 @@ fn preview_png(job: &ExportJob, at: f64) -> Option<PathBuf> {
 async fn transcribe(whisper: &Whisper, src: &Path, model: &str, language: &str) -> Result<Vec<Word>, String> {
     let folder = work_folder();
     tokio::fs::create_dir_all(&folder).await.map_err(|e| e.to_string())?;
-    let audio = folder.join(format!("audio_{}.f32", std::process::id()));
+    // Un nombre por llamada: puede haber una exportación y un «Transcribir» a la vez
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let audio = folder.join(format!("audio_{}_{}.f32", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let (input, output) = (src.to_path_buf(), audio.clone());
     let done = tokio::task::spawn_blocking(move || tool("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(input).args(["-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le"]).arg(output).output()).await.map_err(|e| e.to_string())?.map_err(|_| "falta ffmpeg".to_string())?;
     if !done.status.success() {
@@ -557,7 +565,23 @@ async fn run_chat(client: reqwest::Client, id: String, room: i64, channel: i64, 
     };
     loop {
         if let Ok((mut socket, _)) = tokio_tungstenite::connect_async(crate::kick::chat_url(&client, &json!(channel)).await).await {
-            while let Some(Ok(frame)) = socket.next().await {
+            let mut ping = tokio::time::interval(Duration::from_secs(60));
+            let mut heard = Instant::now();
+            loop {
+                let frame = tokio::select! {
+                    frame = socket.next() => match frame {
+                        Some(Ok(frame)) => frame,
+                        _ => break,
+                    },
+                    _ = ping.tick() => {
+                        // Sin nada en dos vueltas y media, la conexión está muerta aunque nadie la haya cerrado
+                        if heard.elapsed() > Duration::from_secs(150) || socket.send(Message::text(json!({ "event": "pusher:ping", "data": {} }).to_string())).await.is_err() {
+                            break;
+                        }
+                        continue;
+                    }
+                };
+                heard = Instant::now();
                 let Message::Text(text) = frame else { continue };
                 let Ok(message) = serde_json::from_str::<Value>(text.as_str()) else { continue };
                 let now = crate::summary::now_secs();
@@ -631,6 +655,8 @@ impl Kick {
             let (segments, target, ended) = parse_media(&text, url);
             if ended {
                 self.set("idle", "Terminó la transmisión", false);
+                // Kick puede seguir diciendo que está en vivo un rato
+                tokio::time::sleep(Duration::from_secs(20)).await;
                 return;
             }
             for segment in segments {
@@ -739,6 +765,8 @@ pub struct Links {
     watched: HashMap<String, Watched>,
     exports: UnboundedSender<ExportJob>,
     cancel: Arc<AtomicBool>,
+    /// La de las subidas a mano, que no pasan por la cola de exportar.
+    upload_cancel: Arc<AtomicBool>,
     voice: Arc<AtomicBool>,
     vod_cancel: Arc<AtomicBool>,
     whisper: Whisper,
@@ -806,7 +834,7 @@ impl Links {
                 }
             }
         });
-        Links { emit, obs, watched: HashMap::new(), exports, cancel, voice: Arc::new(AtomicBool::new(true)), vod_cancel: Arc::new(AtomicBool::new(false)), whisper, youtube }
+        Links { emit, obs, watched: HashMap::new(), exports, cancel, upload_cancel: Arc::default(), voice: Arc::new(AtomicBool::new(true)), vod_cancel: Arc::new(AtomicBool::new(false)), whisper, youtube }
     }
 
     pub fn handle(&mut self, order: Order) {
@@ -824,7 +852,10 @@ impl Links {
                 self.cancel.store(false, Ordering::Relaxed);
                 let _ = self.exports.send(*job);
             }
-            Order::CancelExports => self.cancel.store(true, Ordering::Relaxed),
+            Order::CancelExports => {
+                self.cancel.store(true, Ordering::Relaxed);
+                self.upload_cancel.store(true, Ordering::Relaxed);
+            }
             Order::SetVoice(on) => self.voice.store(on, Ordering::Relaxed),
             Order::Preview { job, at } => {
                 let emit = self.emit.clone();
@@ -869,7 +900,10 @@ impl Links {
                 });
             }
             Order::Upload { clip, file, title, description, privacy } => {
-                let (emit, youtube, cancel) = (self.emit.clone(), self.youtube.clone(), self.cancel.clone());
+                if self.upload_cancel.load(Ordering::Relaxed) {
+                    self.upload_cancel = Arc::default();
+                }
+                let (emit, youtube, cancel) = (self.emit.clone(), self.youtube.clone(), self.upload_cancel.clone());
                 tokio::spawn(async move {
                     let plan = UploadPlan { title, description, privacy };
                     if let Err(why) = upload_video(&youtube, &clip, &file, &plan, &cancel, &emit).await {
@@ -971,7 +1005,7 @@ mod tests {
     /// Exporta de verdad con ffmpeg (si está instalado): recorte, tramo quitado, subtítulos y título.
     #[test]
     fn exporta_un_clip_de_verdad() {
-        if !has_ffmpeg() {
+        if !ffmpeg_for_tests() {
             return;
         }
         let folder = std::env::temp_dir().join(format!("hub_export_{}", std::process::id()));
@@ -1017,7 +1051,7 @@ mod tests {
     /// Zoom, cámara lenta, un texto en un momento y música de fondo, con ffmpeg de verdad.
     #[test]
     fn exporta_con_zoom_velocidad_y_musica() {
-        if !has_ffmpeg() {
+        if !ffmpeg_for_tests() {
             return;
         }
         let folder = std::env::temp_dir().join(format!("hub_export_fx_{}", std::process::id()));

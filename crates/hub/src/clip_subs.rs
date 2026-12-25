@@ -115,6 +115,23 @@ pub fn groups_text(groups: &[Group]) -> String {
     groups.iter().map(|g| g.words.iter().map(|w| w.w.as_str()).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
 }
 
+/// Las líneas que van en pantalla. Lo corregido a mano se guarda con las palabras por línea que había
+/// en ese momento (`typed_lines`): si después cambiaron, se rearma con las de ahora.
+pub fn lines_for(words: &[Word], per_line: usize, typed: Option<&str>, typed_lines: usize) -> Vec<Group> {
+    let groups = group_words_max(words, if typed.is_some() { typed_lines } else { per_line });
+    let Some(text) = typed.filter(|_| !groups.is_empty()) else { return groups };
+    let fixed = apply_text(&groups, text);
+    if typed_lines == per_line {
+        return fixed;
+    }
+    group_words_max(&fixed.into_iter().flat_map(|g| g.words).collect::<Vec<_>>(), per_line)
+}
+
+/// Con cuántas palabras por línea se corrigió el texto de esta edición (antes siempre eran 4).
+pub fn typed_lines(edit: &Value) -> usize {
+    edit["subs_lines"].as_u64().map_or(4, |n| n.clamp(1, 4) as usize)
+}
+
 /// Aplica el texto corregido a mano sin perder los tiempos.
 pub fn apply_text(groups: &[Group], text: &str) -> Vec<Group> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
@@ -493,5 +510,18 @@ mod tests {
         let many: Vec<(f64, ChatLine)> = (0..6).map(|i| (f64::from(i), ChatLine { t: 0.0, user: String::new(), text: String::new() })).collect();
         let refs: Vec<(f64, &ChatLine)> = many.iter().map(|(t, c)| (*t, c)).collect();
         assert_eq!(chat_visible(&refs, 5.5), vec![2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn lo_corregido_sigue_en_su_lugar_al_cambiar_las_palabras_por_linea() {
+        let words: Vec<Word> = ["hola", "che", "que", "ondaa", "todo", "bien"].iter().enumerate().map(|(i, w)| Word { s: i as f64 * 0.3, e: i as f64 * 0.3 + 0.3, w: (*w).to_string() }).collect();
+        let four = group_words_max(&words, 4);
+        let typed = groups_text(&four).replace("ondaa", "onda");
+        let two = lines_for(&words, 2, Some(&typed), 4);
+        assert_eq!(groups_text(&two), "hola che\nque onda\ntodo bien");
+        assert!((two[1].s - 0.6).abs() < 0.01, "{two:?}");
+        // Sin corregir nada usa las de ahora
+        assert_eq!(lines_for(&words, 2, None, 4).len(), 3);
+        assert_eq!(typed_lines(&json!({})), 4);
     }
 }

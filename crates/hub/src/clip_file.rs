@@ -57,7 +57,7 @@ fn listen(path: &Path, length: f64, cancel: &AtomicBool, progress: &dyn Fn(f64))
         .spawn()
         .ok()?;
     let reader = BufReader::new(child.stdout.take()?);
-    let (mut text, mut lines, mut last_report) = (String::new(), 0u64, 0.0);
+    let (mut text, mut last_report) = (String::new(), 0.0);
     for line in reader.lines() {
         let Ok(line) = line else { break };
         if cancel.load(Ordering::Relaxed) {
@@ -65,14 +65,11 @@ fn listen(path: &Path, length: f64, cancel: &AtomicBool, progress: &dyn Fn(f64))
             let _ = child.wait();
             return None;
         }
-        lines += 1;
         // Cada tanto, cuánto del video ya se escuchó
-        if lines % 400 == 0 {
-            if let Some(t) = line.rsplit_once("pts_time:").and_then(|(_, t)| t.trim().parse::<f64>().ok()) {
-                if length > 0.0 && t - last_report >= 30.0 {
-                    last_report = t;
-                    progress((t / length).min(1.0));
-                }
+        if let Some(t) = line.rsplit_once("pts_time:").and_then(|(_, t)| t.trim().parse::<f64>().ok()) {
+            if length > 0.0 && t - last_report >= 30.0 {
+                last_report = t;
+                progress((t / length).min(1.0));
             }
         }
         text.push_str(&line);
@@ -176,7 +173,7 @@ mod tests {
     /// Un video de verdad con un grito a los 40 s (necesita ffmpeg).
     #[test]
     fn encuentra_el_grito_de_un_video() {
-        if !crate::clip_sources::has_ffmpeg() {
+        if !crate::clip_sources::ffmpeg_for_tests() {
             return;
         }
         let dir = std::env::temp_dir().join(format!("hub_clip_file_{}", std::process::id()));
@@ -200,6 +197,8 @@ mod tests {
         let clips: Vec<f64> = events.iter().filter_map(|e| if let ClipEvent::VodClip { moment, path, .. } = e { assert!(path.is_file()); Some(moment.t) } else { None }).collect();
         assert!(matches!(events.last(), Some(ClipEvent::VodDone(Ok(_)))), "{:?}", events.last());
         assert_eq!(clips.len(), 1, "{events:?}");
+        let heard = events.iter().filter(|e| matches!(e, ClipEvent::VodStatus { text, fraction: Some(f) } if text.starts_with("Escuchando") && *f > 0.0)).count();
+        assert!(heard >= 5, "el avance no se mueve: {events:?}");
         assert!((355.0..366.0).contains(&clips[0]), "{clips:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
