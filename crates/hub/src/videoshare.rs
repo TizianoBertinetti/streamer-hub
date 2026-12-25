@@ -223,6 +223,8 @@ pub struct Video {
     pub kind: String,
     pub limit: i64,
     pub play_id: u64,
+    /// Su número en la cola: no cambia aunque avance.
+    pub queue_id: u64,
 }
 
 /// short / music / video según el tipo y los datos que se pudieron obtener.
@@ -327,6 +329,7 @@ pub struct Manager {
     that: &'static str,
     the: &'static str,
     play_id: u64,
+    last_queue_id: u64,
     pending: HashSet<(String, String)>,
     last_request: HashMap<(String, String), f64>,
     skip_votes: HashSet<(String, String)>,
@@ -351,6 +354,7 @@ impl Manager {
             that,
             the,
             play_id: 0,
+            last_queue_id: 0,
             pending: HashSet::new(),
             last_request: HashMap::new(),
             skip_votes: HashSet::new(),
@@ -570,6 +574,8 @@ impl Manager {
         if meta.is_none() {
             self.log("△ No se pudieron obtener los datos; se reproduce igual");
         }
+        self.last_queue_id += 1;
+        video.queue_id = self.last_queue_id;
         self.queue.push(video);
         if self.flag("autoplay", true) && self.current.is_none() && self.next_at.is_none() {
             self.play_next(now);
@@ -677,21 +683,17 @@ impl Manager {
         }
     }
 
-    pub fn remove(&mut self, index: usize) {
-        if index < self.queue.len() {
-            self.queue.remove(index);
-        }
+    pub fn remove(&mut self, queue_id: u64) {
+        self.queue.retain(|v| v.queue_id != queue_id);
     }
 
-    /// Mueve un pedido en la cola y devuelve dónde quedó.
-    pub fn shift(&mut self, index: usize, delta: i64) -> usize {
+    /// Mueve un pedido en la cola.
+    pub fn shift(&mut self, queue_id: u64, delta: i64) {
+        let Some(index) = self.queue.iter().position(|v| v.queue_id == queue_id) else { return };
         let target = index as i64 + delta;
-        if index < self.queue.len() && target >= 0 && (target as usize) < self.queue.len() {
-            let video = self.queue.remove(index);
-            self.queue.insert(target as usize, video);
-            return target as usize;
+        if target >= 0 && (target as usize) < self.queue.len() {
+            self.queue.swap(index, target as usize);
         }
-        index
     }
 
     pub fn clear(&mut self) {
@@ -743,8 +745,9 @@ impl Manager {
         format!("[{platform} · {} · {length}] {name} — @{}", kind_label(&video.kind), video.user)
     }
 
-    pub fn describe_queue(&self) -> Vec<String> {
-        self.queue.iter().map(Self::describe).collect()
+    /// Cada pedido con su número.
+    pub fn describe_queue(&self) -> Vec<(u64, String)> {
+        self.queue.iter().map(|v| (v.queue_id, Self::describe(v))).collect()
     }
 
     pub fn describe_current(&self) -> Option<String> {
@@ -875,6 +878,22 @@ mod tests {
         assert_eq!(m.queue.len(), 1);
         m.handle_chat(&chat("ana", "!play https://youtu.be/aaaaaaaaaaa"), 0.0);
         assert!(m.take_jobs().is_empty());
+    }
+
+    #[test]
+    fn quitar_un_pedido_no_depende_de_su_lugar_en_la_cola() {
+        let mut m = manager();
+        m.settings["autoplay"] = json!(false);
+        for (user, link) in [("ana", "aaaaaaaaaaa"), ("beto", "bbbbbbbbbbb"), ("cami", "ccccccccccc")] {
+            m.handle_chat(&chat(user, &format!("!play https://youtu.be/{link}")), 0.0);
+            answer(&mut m, Some(meta()));
+        }
+        let beto = m.queue[1].queue_id;
+        m.play_next(0.0); // la cola avanza mientras «beto» está elegido
+        m.shift(beto, 1);
+        assert_eq!(m.queue.iter().map(|v| v.user.as_str()).collect::<Vec<_>>(), ["cami", "beto"]);
+        m.remove(beto);
+        assert_eq!(m.queue.iter().map(|v| v.user.as_str()).collect::<Vec<_>>(), ["cami"]);
     }
 
     #[test]

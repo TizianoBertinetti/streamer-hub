@@ -203,18 +203,22 @@ impl DeckPage {
         self.connected.get()
     }
 
-    fn save_connection(&self) {
+    /// Devuelve si los datos sirven y quedaron guardados.
+    fn save_connection(&self) -> bool {
         let Some(port) = self.port.value().trim().parse::<u16>().ok().filter(|p| *p > 0) else {
             self.add_log(false, "El puerto de OBS tiene que ser un número del 1 al 65535 (el normal es 4455)");
-            return;
+            return false;
         };
         let host = self.host.value().trim().to_string();
         let values = [("obs_host", json!(if host.is_empty() { "localhost" } else { &host })), ("obs_port", json!(port)), ("obs_password", json!(hub::secret::protect(&self.password.value())))];
+        let mut saved = true;
         for (key, value) in values {
             if let Err(e) = self.config.store.set_value(key, value) {
                 self.add_log(false, &e);
+                saved = false;
             }
         }
+        saved
     }
 
     fn sync_hotkeys(&self) {
@@ -246,6 +250,8 @@ impl DeckPage {
 
     pub fn on_hotkey(&self, event: HotkeyEvent) {
         match event {
+            // Mientras se elige la tecla de un botón, apretar una que ya se usa no la dispara
+            HotkeyEvent::Pressed(_) if self.editor.peek().is_some_and(|e| e.capturing.peek()) => {}
             HotkeyEvent::Pressed(id) => self.engine.borrow_mut().press(id, now_secs()),
             HotkeyEvent::Failed(error) => self.add_log(false, &error),
         }
@@ -692,7 +698,9 @@ fn obs_tab(page: &DeckPage) -> BoxedWidget {
     });
     let owner = page.clone();
     let save = button("Guardar y conectar", Kind::Primary, move || {
-        owner.save_connection();
+        if !owner.save_connection() {
+            return;
+        }
         owner.auto.set(true);
         let _ = owner.net.send(NetCommand::Obs(ObsCommand::SetAutoReconnect(true)));
         owner.connect();

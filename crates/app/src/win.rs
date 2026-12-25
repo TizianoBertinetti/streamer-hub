@@ -4,11 +4,12 @@
 //! minimizó y la bandeja está activada, la saca de la barra de tareas.
 
 use crate::theme::is_dark;
+use hub::sync::LockExt;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
@@ -49,6 +50,29 @@ pub fn autostart_enabled() -> bool {
 pub fn set_autostart(on: bool) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     set_enabled_at(on, &run_key(), RUN_NAME, &format!("\"{}\" {MINIMIZED_ARG}", exe.display()))
+}
+
+/// El programa que quedó anotado para abrir con Windows.
+fn autostart_target_at(key: &str, name: &str) -> Option<PathBuf> {
+    let command: String = RegKey::predef(HKEY_CURRENT_USER).open_subkey(key).ok()?.get_value(name).ok()?;
+    let exe = command.strip_prefix('"')?.split('"').next()?;
+    Some(PathBuf::from(exe))
+}
+
+/// La copia que abre Windows, si existe y no es esta.
+pub fn autostart_elsewhere() -> Option<String> {
+    let target = autostart_target_at(&run_key(), RUN_NAME)?;
+    let here = std::env::current_exe().ok()?;
+    let same = target.to_string_lossy().eq_ignore_ascii_case(&here.to_string_lossy());
+    (!same && target.is_file()).then(|| target.display().to_string())
+}
+
+/// Si la app se movió de carpeta, el arranque con Windows apunta a un programa que ya no está: se corrige.
+pub fn repair_autostart() {
+    let gone = autostart_target_at(&run_key(), RUN_NAME).is_some_and(|exe| !exe.exists());
+    if gone && std::env::var_os("HUB_DATA_DIR").is_none() {
+        set_autostart(true);
+    }
 }
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -214,6 +238,30 @@ pub fn shutdown() {
     remove_icon();
 }
 
+type LastStep = Box<dyn FnOnce() + Send>;
+
+/// Lo que queda para después de cerrar la ventana.
+static LAST_STEP: Mutex<Option<LastStep>> = Mutex::new(None);
+
+/// Cierra la app y hace esto al final, cuando ya no queda nada por guardar. Devuelve si se pudo pedir el cierre.
+pub fn close_and(step: impl FnOnce() + Send + 'static) -> bool {
+    let Some(main) = main_window() else { return false };
+    *LAST_STEP.locked() = Some(Box::new(step));
+    // SAFETY: solo deja un mensaje en la cola de una ventana de este proceso.
+    let asked = unsafe { PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok();
+    if !asked {
+        LAST_STEP.locked().take();
+    }
+    asked
+}
+
+pub fn run_last_step() {
+    let step = LAST_STEP.locked().take();
+    if let Some(step) = step {
+        step();
+    }
+}
+
 fn restore() {
     if let Some(window) = main_window() {
         // SAFETY: son llamadas sobre una ventana de este proceso.
@@ -374,6 +422,15 @@ mod tests {
         run_exit_actions();
         run_exit_actions();
         assert_eq!(runs.get(), 1);
+    }
+
+    #[test]
+    fn lee_que_programa_abre_windows() {
+        let key = format!(r"Software\StreamerHubTest-{}", std::process::id());
+        assert!(set_enabled_at(true, &key, "App", r#""C:\Mi carpeta\app.exe" --minimized"#));
+        assert_eq!(autostart_target_at(&key, "App"), Some(PathBuf::from(r"C:\Mi carpeta\app.exe")));
+        assert_eq!(autostart_target_at(&key, "Otra"), None);
+        RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&key).unwrap();
     }
 
     #[test]

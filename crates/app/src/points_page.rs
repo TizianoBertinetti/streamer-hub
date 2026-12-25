@@ -189,6 +189,14 @@ impl PointsPage {
         push_logs(&self.giveaway_log, logs);
     }
 
+    /// Al cerrar: se devuelve lo pagado en lo que quedó sin terminar y se guardan los puntos.
+    pub fn close(&self) {
+        self.casino.borrow_mut().clear();
+        self.giveaway.borrow_mut().clear();
+        self.sync();
+        let _ = self.points.borrow_mut().save();
+    }
+
     pub fn badge(&self) -> (Light, &'static str) {
         if self.points.borrow().enabled() {
             (Light::Ok, "Activo")

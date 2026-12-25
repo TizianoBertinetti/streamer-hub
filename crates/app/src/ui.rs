@@ -34,7 +34,7 @@ pub struct Ui {
     pub scrolls: [SmoothScroll; 6],
     pub tts: Signal<TtsState>,
     pub tts_log: Signal<Vec<String>>,
-    pub tts_selected: Signal<Option<usize>>,
+    pub tts_selected: Signal<Option<u64>>,
     pub tts_control: TtsControl,
     pub tts_form: tts_page::TtsForm,
     pub voices_add: voices_page::VoicesAdd,
@@ -63,6 +63,8 @@ pub struct Ui {
     /// Sube una vez por segundo: lo leen las pantallas con contadores.
     pub clock: Signal<u64>,
     pub alert_log: Signal<Vec<String>>,
+    /// Cuántas alertas hubo desde que se abrió: el registro se recorta, esto no.
+    pub alert_count: Signal<usize>,
     pub alert_scroll: AutoScrollController,
     pub look: settings_page::Look,
     /// Ancho de la ventana en el último dibujo.
@@ -125,6 +127,7 @@ impl Ui {
             summary: summary_page::SummaryPage::new(),
             clock: Signal::new(0),
             alert_log: Signal::new(Vec::new()),
+            alert_count: Signal::new(0),
             alert_scroll: AutoScrollController::new(),
             look,
             width: Rc::new(Cell::new(0.0)),
@@ -455,6 +458,7 @@ impl Ui {
             });
         }
         if !alert_logs.is_empty() {
+            self.alert_count.update(|n| *n += alert_logs.len());
             self.alert_log.update(|list| {
                 list.extend(alert_logs);
                 let extra = list.len().saturating_sub(MAX_LOG);

@@ -247,6 +247,8 @@ fn capitalize(s: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
+    /// Su número en la cola: no cambia aunque avance.
+    pub id: u64,
     pub user: String,
     pub platform: String,
     pub text: String,
@@ -275,6 +277,7 @@ pub struct TtsEngine {
     last_use: HashMap<(String, String), Instant>,
     current_job: u64,
     next_job_id: u64,
+    last_item_id: u64,
     started: Option<(Instant, usize)>,
     skip_requested: bool,
     logs: Vec<String>,
@@ -291,6 +294,7 @@ impl TtsEngine {
             last_use: HashMap::new(),
             current_job: 0,
             next_job_id: 1,
+            last_item_id: 0,
             started: None,
             skip_requested: false,
             logs: Vec::new(),
@@ -638,7 +642,8 @@ impl TtsEngine {
         }
         let voice = if self.voices.contains(&voice) { voice } else { self.default_voice() };
         self.log(format!("○ @{username} ({source}, {}): {text}", short_voice_name(&voice)));
-        self.queue.push_back(Item { user: username.into(), platform: platform.into(), text, voice, source });
+        self.last_item_id += 1;
+        self.queue.push_back(Item { id: self.last_item_id, user: username.into(), platform: platform.into(), text, voice, source });
         true
     }
 
@@ -681,7 +686,8 @@ impl TtsEngine {
 
     /// Prueba desde la ventana: va primera en la cola y sin filtros de chat.
     pub fn speak_test(&mut self, voice: String, text: String) {
-        self.queue.push_front(Item { user: String::new(), platform: String::new(), text, voice, source: "prueba" });
+        self.last_item_id += 1;
+        self.queue.push_front(Item { id: self.last_item_id, user: String::new(), platform: String::new(), text, voice, source: "prueba" });
     }
 
     // --- Control de la cola ---
@@ -692,8 +698,9 @@ impl TtsEngine {
         }
     }
 
-    pub fn remove(&mut self, index: usize) {
-        if let Some(item) = self.queue.remove(index) {
+    pub fn remove(&mut self, id: u64) {
+        let index = self.queue.iter().position(|i| i.id == id);
+        if let Some(item) = index.and_then(|i| self.queue.remove(i)) {
             let who = if item.user.is_empty() { "prueba" } else { item.user.as_str() };
             self.log(format!("○ Eliminado de la cola: @{who}"));
         }
@@ -986,7 +993,7 @@ mod tests {
         assert!(e.take_skip());
         assert!(logged(&mut e, "omitió el mensaje"));
 
-        e.queue.push_back(Item { user: "x".into(), platform: "kick".into(), text: "t".into(), voice: HELENA.into(), source: "chat" });
+        e.queue.push_back(Item { id: 0, user: "x".into(), platform: "kick".into(), text: "t".into(), voice: HELENA.into(), source: "chat" });
         e.handle_chat(&msg(Platform::Twitch, "mod1", "!ttsclear", m.clone()), now);
         assert!(e.queue.is_empty());
 

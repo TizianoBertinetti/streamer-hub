@@ -294,14 +294,15 @@ fn queue_panel(ui: &Ui, state: &TtsState) -> BoxedWidget {
         Some(now) => now_playing("Leyendo", now, true),
         None => now_playing("En silencio", "Nada en lectura", false),
     };
-    let selected = ui.tts_selected.get().filter(|i| *i < state.queue.len());
+    let selected = ui.tts_selected.get().filter(|id| state.queue.iter().any(|(other, _)| other == id));
     let rows: Vec<BoxedWidget> = state
         .queue
         .iter()
         .enumerate()
-        .map(|(index, item)| {
+        .map(|(index, (id, item))| {
+            let id = *id;
             let select = ui.tts_selected.clone();
-            list_row(selected == Some(index), move || select.set(Some(index)), vec![paragraph(format!("{}. {item}", index + 1), pal().ink, 12.0)])
+            list_row(selected == Some(id), move || select.set(Some(id)), vec![paragraph(format!("{}. {item}", index + 1), pal().ink, 12.0)])
         })
         .collect();
     let style = Style { flex_grow: 1.0, flex_shrink: 1.0, size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) }, ..Default::default() };
@@ -313,8 +314,8 @@ fn queue_panel(ui: &Ui, state: &TtsState) -> BoxedWidget {
     let remove = {
         let (control, select) = (ui.tts_control.clone(), ui.tts_selected.clone());
         move || {
-            if let Some(index) = select.get() {
-                control.send(TtsCommand::Remove(index));
+            if let Some(id) = select.get() {
+                control.send(TtsCommand::Remove(id));
                 select.set(None);
             }
         }

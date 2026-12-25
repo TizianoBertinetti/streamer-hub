@@ -137,7 +137,7 @@ impl KickPlaysPage {
             let _ = self.net.send(NetCommand::OverlayEvent("kickplays_event", data));
         }
         if let Some(state) = state {
-            let _ = self.net.send(NetCommand::OverlayEvent("kickplays_state", state));
+            let _ = self.net.send(NetCommand::OverlayState("kickplays_state", state));
         }
         if !lines.is_empty() {
             self.log.update(|list| {

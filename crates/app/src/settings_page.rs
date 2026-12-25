@@ -511,6 +511,9 @@ fn boot_panel(form: &SettingsForm) -> BoxedWidget {
         flag("Arrancar minimizada", "start_minimized", &form.start_minimized, |_| {}),
         flag("Al minimizar, ir a la bandeja (al lado del reloj)", "tray", &form.tray, win::set_tray),
     ];
+    if let Some(other) = win::autostart_elsewhere() {
+        body.push(note(format!("Con Windows se abre otra copia: {other}. Para que sea esta, apagá y volvé a prender la primera opción.")));
+    }
     body.extend(status_line(&form.boot_status));
     body.push(note("En la bandeja la app sigue andando (chat, alertas, texto a voz): clic en el ícono para volver a verla, clic derecho para salir."));
     panel("Inicio y bandeja", body)
@@ -539,7 +542,7 @@ fn version_panel(form: &SettingsForm) -> BoxedWidget {
 
 /// Los diálogos van en su propio hilo: Windows no llega a mostrar un mensaje modal en el hilo de la
 /// ventana, que nunca se queda sin eventos, y la app quedaría congelada esperando una respuesta invisible.
-fn run_backup(form: &SettingsForm, work: fn(&Config) -> Option<(bool, String)>) {
+fn run_backup(form: &SettingsForm, work: fn(&Arc<Config>) -> Option<(bool, String)>) {
     if BACKUP_BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -553,7 +556,7 @@ fn run_backup(form: &SettingsForm, work: fn(&Config) -> Option<(bool, String)>) 
     });
 }
 
-fn export_backup(config: &Config) -> Option<(bool, String)> {
+fn export_backup(config: &Arc<Config>) -> Option<(bool, String)> {
     let path = rfd::FileDialog::new()
         .set_title("Exportar ajustes")
         .set_file_name(backup::default_file_name())
@@ -569,7 +572,7 @@ fn export_backup(config: &Config) -> Option<(bool, String)> {
     })
 }
 
-fn import_backup(config: &Config) -> Option<(bool, String)> {
+fn import_backup(config: &Arc<Config>) -> Option<(bool, String)> {
     let path = rfd::FileDialog::new().set_title("Importar ajustes").add_filter("Copia de Streamer Hub", &["zip"]).pick_file()?;
     let info = match backup::read_backup(&path) {
         Ok(info) => info,
@@ -592,12 +595,16 @@ Lo que tenés ahora queda guardado en la carpeta _archive. La app se va a cerrar
     if answer != rfd::MessageDialogResult::Yes {
         return None;
     }
-    if let Err(e) = backup::import_backup(&config.store, &path) {
-        return Some((false, format!("× No se pudo importar: {e}")));
-    }
-    rfd::MessageDialog::new().set_title("Ajustes importados").set_description("Listo. Abrí la app de nuevo para usarlos.").show();
-    win::shutdown();
-    std::process::exit(0);
+    // Primero se cierra, que guarda lo de esta sesión, y recién ahí se reemplaza: al revés, lo viejo pisaría a lo importado
+    let config = config.clone();
+    let closing = win::close_and(move || {
+        let (title, text) = match backup::import_backup(&config.store, &path) {
+            Ok(_) => ("Ajustes importados", "Listo. Abrí la app de nuevo para usarlos.".to_string()),
+            Err(e) => ("Importar ajustes", format!("No se pudo importar: {e}. Tus ajustes siguen como estaban.")),
+        };
+        rfd::MessageDialog::new().set_title(title).set_description(text).show();
+    });
+    (!closing).then(|| (false, "× No se pudo cerrar la app para importar. Probá de nuevo.".to_string()))
 }
 
 fn backup_panel(form: &SettingsForm) -> BoxedWidget {
@@ -617,7 +624,7 @@ fn backup_panel(form: &SettingsForm) -> BoxedWidget {
     let policy = if inside.is_file() { inside } else { form.config.backend_dir.join("..").join("POLITICA_DE_DATOS.md") };
     if policy.is_file() {
         body.push(line(8.0, vec![small_button("Qué datos guarda la app", Kind::Ghost, move || {
-            let _ = std::process::Command::new("explorer").arg(policy.canonicalize().unwrap_or_else(|_| policy.clone())).spawn();
+            let _ = std::process::Command::new("explorer").arg(std::path::absolute(&policy).unwrap_or_else(|_| policy.clone())).spawn();
         })]));
     }
     panel("Copia de seguridad", body)

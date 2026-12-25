@@ -202,6 +202,10 @@ impl CommandsPage {
         if let Some(other) = list.iter().find(|c| c["id"] != id.as_str() && hub::commands::triggers(c).iter().any(|t| mine.contains(t))) {
             return self.status.set(Some((false, format!("× {} ya responde a esa palabra.", other["name"].as_str().unwrap_or("Otro comando")))));
         }
+        let listing = hub::commands::clean_name(self.engine.borrow().settings["list_command"].as_str().unwrap_or(""));
+        if !listing.is_empty() && mine.contains(&listing) {
+            return self.status.set(Some((false, format!("× {listing} ya muestra la lista de comandos."))));
+        }
         match list.iter().position(|c| c["id"] == id.as_str()) {
             Some(i) => list[i] = command.clone(),
             None if list.len() >= MAX_COMMANDS => return self.status.set(Some((false, format!("× Hasta {MAX_COMMANDS} comandos.")))),

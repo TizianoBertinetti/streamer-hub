@@ -36,7 +36,8 @@ struct Channel {
     form: SectionForm,
     log: Signal<Vec<String>>,
     log_scroll: AutoScrollController,
-    selected: Signal<Option<usize>>,
+    /// El número del pedido elegido, no su lugar: la cola avanza sola.
+    selected: Signal<Option<u64>>,
     input: TextController,
     /// Sube cuando cambia la cola, para volver a dibujarla.
     version: Signal<u64>,
@@ -210,29 +211,26 @@ fn queue_body(page: &VideoPage, channel: &Channel, idle: &str, caption_text: &st
         }
     });
     body.push(field("Volumen", field_line(8.0, vec![bar, name_cell(Box::new(label(format!("{volume}%"), pal().ink_2, 13.0)), 40.0)])));
-    let selected = channel.selected.get().filter(|i| *i < queue.len());
+    let selected = channel.selected.get().filter(|id| queue.iter().any(|(other, _)| other == id));
     if queue.is_empty() {
         body.push(paragraph("La cola está vacía.", pal().ink_2, 13.0));
     }
-    body.extend(queue.iter().enumerate().map(|(i, text)| {
+    body.extend(queue.iter().enumerate().map(|(i, (id, text))| {
+        let id = *id;
         let pick = channel.selected.clone();
-        list_row(selected == Some(i), move || pick.set(Some(i)), vec![Box::new(label(format!("{}. {text}", i + 1), pal().ink, 13.0))])
+        list_row(selected == Some(id), move || pick.set(Some(id)), vec![Box::new(label(format!("{}. {text}", i + 1), pal().ink, 13.0))])
     }));
     let mut tools = Vec::new();
-    if let Some(index) = selected {
+    if let Some(id) = selected {
         let shift = |text: &str, delta: i64| {
             let owner = channel.clone();
-            small_button(text, Kind::Ghost, move || {
-                let mut target = index;
-                owner.act(|e| target = e.shift(index, delta));
-                owner.selected.set(Some(target));
-            })
+            small_button(text, Kind::Ghost, move || owner.act(|e| e.shift(id, delta)))
         };
         tools.push(shift("Subir", -1));
         tools.push(shift("Bajar", 1));
         let owner = channel.clone();
         tools.push(small_button("Quitar", Kind::Danger, move || {
-            owner.act(|e| e.remove(index));
+            owner.act(|e| e.remove(id));
             owner.selected.set(None);
         }));
     }

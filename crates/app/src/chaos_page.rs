@@ -131,10 +131,13 @@ impl ChaosPage {
     fn save_game(&self) {
         let engine = self.engine.borrow();
         let game = engine.game.clone();
+        let known = engine.settings["known_effects"].clone();
         let (disabled, overrides, rdr2) = (engine.settings["disabled_effects"].clone(), engine.settings["effect_overrides"].clone(), engine.settings["rdr2"].clone());
         drop(engine);
         self.form.set("game", json!(game));
         if game == "sa" {
+            // Con los conocidos: si no, los efectos apagados de fábrica se vuelven a apagar en cada arranque
+            self.form.set("known_effects", known);
             self.form.set("disabled_effects", disabled);
             self.form.set("effect_overrides", overrides);
         } else {

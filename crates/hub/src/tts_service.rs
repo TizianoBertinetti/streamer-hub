@@ -25,7 +25,8 @@ pub struct TtsState {
     pub enabled: bool,
     pub paused: bool,
     pub now: Option<String>,
-    pub queue: Vec<String>,
+    /// Cada mensaje con su número.
+    pub queue: Vec<(u64, String)>,
     pub voices: Vec<String>,
     /// El nombre completo de cada voz de `voices`, que es su clave en los ajustes.
     pub voice_names: Vec<String>,
@@ -54,7 +55,7 @@ pub enum TtsCommand {
     Skip,
     Clear,
     TogglePause,
-    Remove(usize),
+    Remove(u64),
     Test,
     /// Lee un texto con esa voz (nombre completo).
     TestVoice(String, String),
@@ -90,7 +91,7 @@ fn state_of(engine: &TtsEngine, ready: bool, engines: &Engines, outputs: &[Strin
         enabled: engine.settings.get("enabled").and_then(Value::as_bool).unwrap_or(true),
         paused: engine.paused,
         now: engine.current.as_ref().map(TtsEngine::describe),
-        queue: engine.queue.iter().map(TtsEngine::describe).collect(),
+        queue: engine.queue.iter().map(|i| (i.id, TtsEngine::describe(i))).collect(),
         voices: engine.voices.iter().map(|v| short_voice_name(v)).collect(),
         voice_names: engine.voices.clone(),
         outputs: outputs.to_vec(),
@@ -166,7 +167,7 @@ impl Service {
             TtsCommand::Skip => self.engine.skip(),
             TtsCommand::Clear => self.engine.clear(),
             TtsCommand::TogglePause => self.engine.set_paused(!self.engine.paused),
-            TtsCommand::Remove(index) => self.engine.remove(index),
+            TtsCommand::Remove(id) => self.engine.remove(id),
             TtsCommand::Test => {
                 let voice = self.engine.default_voice();
                 self.engine.speak_test(voice, TEST_PHRASE.into());

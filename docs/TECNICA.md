@@ -285,7 +285,9 @@ viejos. Las dos situaciones quedan en el registro. Las órdenes de la ventana va
   demás.
 - Un vigía cada 2 s destraba el texto a voz (`TtsEngine::check_stuck`).
 - Los pánicos quedan en el registro (`crates/hub/src/app_log.rs`).
-- Al cerrar la app se sueltan las teclas de Kick Plays (`win::on_exit`).
+- Al cerrar la app se sueltan las teclas de Kick Plays, se devuelven los puntos de apuestas y sorteos sin terminar, y
+  se guardan los puntos, las metas y los clips (`win::on_exit`). Importar una copia corre después de eso
+  (`win::close_and`), para que lo de la sesión no pise a lo importado.
 - Una sola copia de la app por carpeta de datos (`win::claim_instance` en `crates/app/src/win.rs`): un mutex de
   Windows evita abrir dos instancias sobre los mismos archivos y trae al frente la ventana ya abierta.
 - En el relay, los resúmenes que fallan por causas pasajeras se reintentan a 1, 5 y 15 minutos con una alarma del

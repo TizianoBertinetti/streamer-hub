@@ -116,6 +116,7 @@ fn main() {
     let look = settings_page::Look::load(config.as_ref().ok().cloned());
     let saved = config.as_ref().map(|c| c.store.settings()).unwrap_or_default();
     let minimized = std::env::args().any(|a| a == win::MINIMIZED_ARG) || saved["start_minimized"].as_bool().unwrap_or(false);
+    win::repair_autostart();
     win::start(saved["tray"].as_bool().unwrap_or(false), minimized);
     // El editor del lienzo guarda por el canal interno del panel web
     if let Some((c, tool)) = config.as_ref().ok().and_then(|c| Some((c, c.tools.iter().find(|t| t.id == "canvas")?))) {
@@ -156,11 +157,15 @@ fn main() {
     ui.points = points;
     ui.emotes = emotes;
     ui.videoshare = videoshare;
-    // Los puntos se guardan cada 15 s: al cerrar faltan los últimos
+    // Los puntos, las metas y los clips se guardan cada tanto: al cerrar faltan los últimos
     if let Some(page) = ui.points.clone() {
-        win::on_exit(move || {
-            let _ = page.points.borrow_mut().save();
-        });
+        win::on_exit(move || page.close());
+    }
+    if let Some(page) = ui.community.clone() {
+        win::on_exit(move || page.save_stats());
+    }
+    if let Some(page) = clipper.clone() {
+        win::on_exit(move || page.engine.borrow_mut().library.save_pending());
     }
     // Al cerrar hay que soltar las teclas de Kick Plays antes de que termine el proceso
     if let Some(page) = kickplays.clone() {
@@ -227,4 +232,5 @@ fn main() {
         })
         .run();
     win::shutdown();
+    win::run_last_step();
 }

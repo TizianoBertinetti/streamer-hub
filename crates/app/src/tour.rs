@@ -238,7 +238,7 @@ fn check_channel(ui: &Ui) -> bool {
 }
 
 fn seen(ui: &Ui, step: Step) -> Seen {
-    let alerts = ui.alert_log.get().len();
+    let alerts = ui.alert_count.get();
     if step != Step::AlertTest {
         TOUR.with(|t| t.alerts_before.set(alerts));
     }

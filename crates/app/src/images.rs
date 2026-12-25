@@ -14,22 +14,26 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 /// Al llegar a esta cantidad se vacía el caché: lo que siga en pantalla se vuelve a pedir.
 const MAX_CACHED: usize = 800;
+const RETRY: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 pub struct Images {
     cache: Rc<RefCell<HashMap<String, Option<ImageData>>>>,
     asked: Rc<RefCell<HashSet<String>>>,
+    /// Las que no se pudieron bajar, y cuándo: se vuelven a pedir al rato.
+    failed: Rc<RefCell<HashMap<String, Instant>>>,
     net: UnboundedSender<NetCommand>,
     version: Signal<u64>,
 }
 
 impl Images {
     pub fn new(net: UnboundedSender<NetCommand>) -> Self {
-        Images { cache: Rc::default(), asked: Rc::default(), net, version: Signal::new(0) }
+        Images { cache: Rc::default(), asked: Rc::default(), failed: Rc::default(), net, version: Signal::new(0) }
     }
 
     fn store(&self, key: String, data: Option<ImageData>) -> Option<ImageData> {
@@ -37,6 +41,7 @@ impl Images {
         if cache.len() >= MAX_CACHED {
             cache.clear();
             self.asked.borrow_mut().clear();
+            self.failed.borrow_mut().clear();
         }
         cache.insert(key, data.clone());
         data
@@ -49,7 +54,8 @@ impl Images {
     /// Una imagen de internet: la primera vez la pide y devuelve `None` hasta que llega.
     pub fn url(&self, url: &str) -> Option<ImageData> {
         let _ = self.version.get();
-        if let Some(found) = self.cached(url) {
+        let retry = self.failed.borrow().get(url).is_some_and(|at| at.elapsed() >= RETRY);
+        if let Some(found) = self.cached(url).filter(|_| !retry) {
             return found;
         }
         if url.starts_with("https://") && self.asked.borrow_mut().insert(url.to_string()) {
@@ -61,7 +67,13 @@ impl Images {
     /// Llegó una imagen pedida (`None`: no se pudo bajar).
     pub fn loaded(&self, url: String, bytes: Option<&[u8]>) {
         self.asked.borrow_mut().remove(&url);
-        self.store(url, bytes.and_then(|b| ImageData::from_bytes(b).ok()));
+        let data = bytes.and_then(|b| ImageData::from_bytes(b).ok());
+        if data.is_some() {
+            self.failed.borrow_mut().remove(&url);
+        } else {
+            self.failed.borrow_mut().insert(url.clone(), Instant::now());
+        }
+        self.store(url, data);
         self.version.update(|v| *v += 1);
     }
 

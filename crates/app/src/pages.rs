@@ -12,6 +12,8 @@ use creamui_theme::Color;
 use crate::smooth::SmoothScroll;
 use creamui_widgets::layout::{column, fixed, row};
 use creamui_widgets::{AutoScrollController, RawText, RawView, ScrollView};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use hub::chat_style::{Badge, ChatStyle, Mentions};
 use hub::alerts::Alert;
 use hub::tts_service::TtsState;
@@ -73,26 +75,36 @@ pub fn tool_badge(ui: &Ui, key: &str) -> Option<BoxedWidget> {
 }
 
 fn platform_icon(platform: Platform, side: f32) -> BoxedWidget {
-    let bytes: &[u8] = match platform {
+    // Se dibujan en cada mensaje del chat: se decodifican una sola vez
+    thread_local! {
+        static ICONS: RefCell<HashMap<Platform, Option<ImageData>>> = RefCell::default();
+    }
+    icon(ICONS.with(|icons| icons.borrow_mut().entry(platform).or_insert_with(|| ImageData::from_bytes(platform_png(platform)).ok()).clone()), side)
+}
+
+fn icon(data: Option<ImageData>, side: f32) -> BoxedWidget {
+    let style = Style { size: fixed(side, side), flex_shrink: 0.0, ..Default::default() };
+    match data {
+        Some(data) => Box::new(Image::new(data).fit(ImageFit::Contain).layout(style)),
+        None => Box::new(RawView::new(style)),
+    }
+}
+
+fn platform_png(platform: Platform) -> &'static [u8] {
+    match platform {
         Platform::Kick => include_bytes!("../assets/kick.png"),
         Platform::Tiktok => include_bytes!("../assets/tiktok.png"),
         Platform::Twitch => include_bytes!("../assets/twitch.png"),
         Platform::Youtube => include_bytes!("../assets/youtube.png"),
-    };
-    let style = Style { size: fixed(side, side), flex_shrink: 0.0, ..Default::default() };
-    match ImageData::from_bytes(bytes) {
-        Ok(data) => Box::new(Image::new(data).fit(ImageFit::Contain).layout(style)),
-        Err(_) => Box::new(RawView::new(style)),
     }
 }
 
 /// El logo de la app.
 pub fn brand_logo(side: f32) -> BoxedWidget {
-    let style = Style { size: fixed(side, side), flex_shrink: 0.0, ..Default::default() };
-    match ImageData::from_bytes(include_bytes!("../assets/logo.png")) {
-        Ok(data) => Box::new(Image::new(data).fit(ImageFit::Contain).layout(style)),
-        Err(_) => Box::new(RawView::new(style)),
+    thread_local! {
+        static LOGO: Option<ImageData> = ImageData::from_bytes(include_bytes!("../assets/logo.png")).ok();
     }
+    icon(LOGO.with(Clone::clone), side)
 }
 
 /// Nombre de una plataforma con su ícono.

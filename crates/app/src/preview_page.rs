@@ -84,10 +84,9 @@ mod tests {
     }
 
     #[test]
-    fn solo_las_cinco_herramientas_tienen_vista_previa() {
-        for key in ["aichar", "alerts", "emotes", "nowplaying", "subathon"] {
-            assert!(has_preview(key), "{key}");
-        }
-        assert!(!has_preview("multichat"));
+    fn que_herramientas_tienen_vista_previa() {
+        let mut keys: Vec<&str> = crate::tools::tools().map(|t| t.key).filter(|k| has_preview(k)).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["aichar", "alerts", "emotes", "nowplaying", "subathon", "themes"]);
     }
 }
