@@ -24,6 +24,8 @@ type Pick = Mailbox<(bool, String)>;
 pub struct SummaryPage {
     pub stats: Rc<RefCell<SessionStats>>,
     status: Signal<Option<(bool, String)>>,
+    /// Se tocó «Empezar de cero» y falta confirmar.
+    confirm: Signal<bool>,
     /// Lo que deja el hilo del diálogo de guardar.
     mailbox: Pick,
     scroll: SmoothScroll,
@@ -34,6 +36,7 @@ impl SummaryPage {
         SummaryPage {
             stats: Rc::new(RefCell::new(SessionStats::new(now_secs()))),
             status: Signal::new(None),
+            confirm: Signal::new(false),
             mailbox: Mailbox::default(),
             scroll: SmoothScroll::default(),
         }
@@ -99,12 +102,17 @@ pub fn page(ui: &Ui) -> BoxedWidget {
         lines.push(format!("Pico: {n} mensajes en el minuto {}", minute + 1));
     }
 
-    let reset = {
-        let form = form.clone();
-        small_button("Empezar de cero", Kind::Ghost, move || {
+    let reset = if form.confirm.get() {
+        let (no, form) = (form.confirm.clone(), form.clone());
+        let yes = small_button("Sí, borrar lo contado", Kind::Danger, move || {
+            form.confirm.set(false);
             *form.stats.borrow_mut() = SessionStats::new(now_secs());
             form.status.set(Some((true, "Resumen nuevo desde ahora.".to_string())));
-        })
+        });
+        vec![yes, small_button("No", Kind::Normal, move || no.set(false))]
+    } else {
+        let ask = form.confirm.clone();
+        vec![small_button("Empezar de cero", Kind::Ghost, move || ask.set(true))]
     };
     let text = stats.as_text(now);
     let copy = {
@@ -143,6 +151,6 @@ pub fn page(ui: &Ui) -> BoxedWidget {
     if top.is_empty() {
         top.push(paragraph("Todavía no escribió nadie.", pal().ink_2, 13.0));
     }
-    let left = vec![panel_with("Este stream", vec![reset], false, totals), panel("Eventos", events)];
+    let left = vec![panel_with("Este stream", reset, false, totals), panel("Eventos", events)];
     scroll_page(&form.scroll, vec![columns(left, vec![panel("Los que más escribieron", top)])])
 }

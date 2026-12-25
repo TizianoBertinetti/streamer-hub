@@ -69,7 +69,9 @@ pub enum NeuralEvent {
 pub(crate) async fn download_checked(url: &str, dest: &Path, sha256: Option<&str>, progress: &impl Fn(f64)) -> Result<(), String> {
     use sha2::Digest as _;
     let mut hasher = sha2::Sha256::new();
-    let response = reqwest::get(url).await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
+    // Sin tope total (hay modelos de cientos de MB), pero sí si deja de llegar
+    let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(20)).read_timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    let response = http.get(url).send().await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
     let total = response.content_length().unwrap_or(0) as f64;
     let part = dest.with_extension("part");
     let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;

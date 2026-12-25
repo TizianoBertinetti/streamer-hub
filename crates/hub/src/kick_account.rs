@@ -295,10 +295,17 @@ async fn store_tokens(handle: &Handle, tokens: &Value) -> String {
     access
 }
 
+/// Renovar de a uno: Kick puede cambiar el permiso en cada renovación, y un segundo pedido con el viejo lo daría por vencido.
+static RENEWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn access_token(handle: &Handle, force: bool) -> Result<String, String> {
+    let before = handle.lock().await.access.0.clone();
+    let _turn = RENEWING.lock().await;
     let refresh = {
         let shared = handle.lock().await;
-        if !force && !shared.access.0.is_empty() && now() < shared.access.1 {
+        // Si otro pedido lo renovó mientras se esperaba el turno, ya sirve
+        let fresh = !force || shared.access.0 != before;
+        if fresh && !shared.access.0.is_empty() && now() < shared.access.1 {
             return Ok(shared.access.0.clone());
         }
         shared.data.refresh_token.clone()
@@ -404,7 +411,8 @@ pub(crate) async fn wait_callback(listener: tokio::net::TcpListener, state: &str
         loop {
             let Ok((mut stream, _)) = listener.accept().await else { continue };
             let mut buffer = vec![0u8; 4096];
-            let read = stream.read(&mut buffer).await.unwrap_or(0);
+            // El navegador puede abrir una conexión de más y no mandar nada
+            let read = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buffer)).await.map_or(0, |r| r.unwrap_or(0));
             let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
             let Some((code, _, error)) = parse_callback(&request).filter(|(_, got, _)| got == state) else {
                 let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;

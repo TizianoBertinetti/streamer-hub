@@ -60,7 +60,7 @@ fn tt_re() -> &'static Regex {
 
 fn tt_short_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?:https?://)?(?:vm\.tiktok\.com/\w+|vt\.tiktok\.com/\w+|(?:www\.)?tiktok\.com/t/\w+)/?").expect("regex de links cortos"))
+    RE.get_or_init(|| Regex::new(r"^(?:https?://)?(?:vm\.tiktok\.com/\w+|vt\.tiktok\.com/\w+|(?:www\.)?tiktok\.com/t/\w+)/?").expect("regex de links cortos"))
 }
 
 fn time_re() -> &'static Regex {

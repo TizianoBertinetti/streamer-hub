@@ -52,7 +52,7 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Vec<String> {
     let scene = config.canvas();
     let pruned = crate::canvas::prune_images(config.store.dir(), &scene);
     if pruned > 0 {
-        tracing::info!("Lienzo: imágenes sin usar borradas: {pruned}");
+        tracing::info!("Lienzo: imágenes sin usar apartadas en _archive: {pruned}");
     }
     bus.set_overlay_state(crate::canvas::EVENT, scene);
     for (tool, listener) in listeners {

@@ -43,6 +43,8 @@ pub struct ThemesPage {
     css: TextController,
     accent: TextController,
     status: Signal<Option<(bool, String)>>,
+    /// Se tocó «Volver al original» y falta confirmar.
+    confirm: Signal<bool>,
     picked: Mailbox<Picked>,
     scroll: SmoothScroll,
 }
@@ -65,6 +67,7 @@ impl ThemesPage {
             preview: Signal::new(first),
             preview_select: SelectController::new(first),
             status: Signal::new(None),
+            confirm: Signal::new(false),
             picked: Mailbox::default(),
             scroll: SmoothScroll::default(),
         }
@@ -313,8 +316,14 @@ fn css_panel(page: &ThemesPage) -> BoxedWidget {
 
 fn share_panel(page: &ThemesPage) -> BoxedWidget {
     let (export, import, reset) = (page.clone(), page.clone(), page.clone());
+    let sure = page.confirm.get();
     let mut body = vec![
-        line(8.0, vec![button("Exportar tema", Kind::Normal, move || export.pick_export()), button("Importar tema", Kind::Normal, move || import.pick_import()), spacer(), button("Volver al original", Kind::Ghost, move || reset.reset())]),
+        line(8.0, vec![button("Exportar tema", Kind::Normal, move || export.pick_export()), button("Importar tema", Kind::Normal, move || import.pick_import()), spacer(), button(if sure { "Tocá de nuevo para confirmar" } else { "Volver al original" }, if sure { Kind::Danger } else { Kind::Ghost }, move || {
+            if sure {
+                reset.reset();
+            }
+            reset.confirm.set(!sure);
+        })]),
         note("El archivo guarda los colores, la letra y el CSS de todos los overlays."),
     ];
     body.extend(page.status.get().map(|(ok, content)| status_text(ok, content)));

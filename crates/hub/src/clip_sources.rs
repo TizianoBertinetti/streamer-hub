@@ -673,7 +673,7 @@ impl Kick {
 
     async fn run(self) {
         let id = format!("kick:{}", self.slug);
-        let mut chat: Option<JoinHandle<()>> = None;
+        let mut chat: Option<StopOnDrop> = None;
         loop {
             let info: Value = match fetch(&self.client, &format!("https://kick.com/api/v2/channels/{}", self.slug)).await {
                 Ok(text) => serde_json::from_str(&text).unwrap_or(Value::Null),
@@ -697,7 +697,7 @@ impl Kick {
                 self.state.locked().name = name.to_string();
             }
             if let (None, Some(room)) = (&chat, info["chatroom"]["id"].as_i64()) {
-                chat = Some(tokio::spawn(run_chat(self.client.clone(), id.clone(), room, info["id"].as_i64().unwrap_or(0), self.state.clone(), self.emit.clone())));
+                chat = Some(StopOnDrop(tokio::spawn(run_chat(self.client.clone(), id.clone(), room, info["id"].as_i64().unwrap_or(0), self.state.clone(), self.emit.clone()))));
             }
             let stream = &info["livestream"];
             let Some(master) = info["playback_url"].as_str().filter(|_| stream["is_live"] == true) else {
@@ -714,6 +714,15 @@ impl Kick {
             };
             self.record(&variant.url).await;
         }
+    }
+}
+
+/// Corta la tarea al soltarla: si no, el chat de un canal que se dejó de mirar seguiría conectado.
+struct StopOnDrop(JoinHandle<()>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 

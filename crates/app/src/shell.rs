@@ -122,6 +122,9 @@ pub(crate) fn status_bar(ui: &Ui) -> BoxedWidget {
     let mut badges = vec![plain_badge(light, "Servidor")];
     badges.extend(Platform::ALL.iter().map(|p| plain_badge(pages::platform_light(&status, *p).0, p.label())));
     badges.push(spacer());
+    if let Some(error) = crate::section_form::save_error() {
+        badges.push(Box::new(label(format!("× El último cambio no se guardó: {error}"), pal().err_ink, 12.0)));
+    }
     if let Some(version) = ui.new_version.get() {
         badges.push(small_button(&format!("Hay una versión nueva: {version}"), Kind::Ghost, || settings_page::open_url(hub::update::RELEASES_URL)));
     }

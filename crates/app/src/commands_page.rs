@@ -49,6 +49,8 @@ pub struct CommandsPage {
     who: Signal<usize>,
     enabled: Signal<bool>,
     status: Status,
+    /// Se tocó «Borrar» y falta confirmar.
+    confirm: Signal<bool>,
     // Editor de automáticos
     timer_selected: Signal<Option<String>>,
     timer_text: TextController,
@@ -59,6 +61,31 @@ pub struct CommandsPage {
 
 fn new_id(prefix: &str) -> String {
     format!("{prefix}{}", (now_secs() * 1000.0) as u64)
+}
+
+/// Los segundos escritos; vacío es sin espera.
+fn seconds(field: &TextController) -> Option<i64> {
+    let value = field.value();
+    let value = value.trim();
+    if value.is_empty() {
+        Some(0)
+    } else {
+        value.parse().ok()
+    }
+}
+
+/// Borrar en dos pasos: el botón pide confirmar en el mismo lugar.
+fn delete_buttons(confirm: &Signal<bool>, remove: impl Fn() + 'static) -> Vec<BoxedWidget> {
+    let ask = confirm.clone();
+    if !confirm.get() {
+        return vec![button("Borrar", Kind::Danger, move || ask.set(true))];
+    }
+    let done = confirm.clone();
+    let yes = button("Sí, borrar", Kind::Danger, move || {
+        done.set(false);
+        remove();
+    });
+    vec![yes, button("No", Kind::Normal, move || ask.set(false))]
 }
 
 fn short(text: &str, max: usize) -> String {
@@ -92,6 +119,7 @@ impl CommandsPage {
             who: Signal::new(0),
             enabled: Signal::new(true),
             status: Signal::new(None),
+            confirm: Signal::new(false),
             timer_selected: Signal::new(None),
             timer_text: TextController::default(),
             timer_every: TextController::new("15"),
@@ -143,6 +171,7 @@ impl CommandsPage {
     fn open(&self, command: Option<&Value>) {
         let empty = json!({});
         let c = command.unwrap_or(&empty);
+        self.confirm.set(false);
         self.selected.set(Some(c["id"].as_str().unwrap_or(NEW).to_string()));
         self.name.set_value(c["name"].as_str().unwrap_or("").to_string());
         self.aliases.set_value(c["aliases"].as_str().unwrap_or("").to_string());
@@ -157,9 +186,11 @@ impl CommandsPage {
     fn save(&self) {
         let Some(id) = self.selected.peek() else { return };
         let id = if id == NEW { new_id("c") } else { id };
-        let number = |t: &TextController| t.value().trim().parse::<i64>().unwrap_or(0);
+        let (Some(cooldown), Some(user_cooldown)) = (seconds(&self.cooldown), seconds(&self.user_cooldown)) else {
+            return self.status.set(Some((false, "× Las esperas van en segundos, solo el número.".to_string())));
+        };
         let (name, aliases, reply) = (self.name.value(), self.aliases.value(), self.reply.value());
-        let draft = Draft { name: &name, aliases: &aliases, reply: &reply, who: WHO[self.who.peek().min(WHO.len() - 1)].0, cooldown: number(&self.cooldown), user_cooldown: number(&self.user_cooldown), enabled: self.enabled.peek() };
+        let draft = Draft { name: &name, aliases: &aliases, reply: &reply, who: WHO[self.who.peek().min(WHO.len() - 1)].0, cooldown, user_cooldown, enabled: self.enabled.peek() };
         let made = make_command(&id, &draft);
         let command = match made {
             Ok(c) => c,
@@ -176,7 +207,9 @@ impl CommandsPage {
             None if list.len() >= MAX_COMMANDS => return self.status.set(Some((false, format!("× Hasta {MAX_COMMANDS} comandos.")))),
             None => list.push(command.clone()),
         }
-        self.form.set("commands", json!(list));
+        if !self.form.try_set("commands", json!(list)) {
+            return self.status.set(Some((false, "× No se pudo guardar.".to_string())));
+        }
         self.open(Some(&command));
         self.status.set(Some((true, "○ Guardado.".to_string())));
     }
@@ -191,6 +224,7 @@ impl CommandsPage {
     fn open_timer(&self, timer: Option<&Value>) {
         let empty = json!({});
         let t = timer.unwrap_or(&empty);
+        self.confirm.set(false);
         self.timer_selected.set(Some(t["id"].as_str().unwrap_or(NEW).to_string()));
         self.timer_text.set_value(t["text"].as_str().unwrap_or("").to_string());
         self.timer_every.set_value(t["every"].as_i64().unwrap_or(15).to_string());
@@ -201,7 +235,9 @@ impl CommandsPage {
     fn save_timer(&self) {
         let Some(id) = self.timer_selected.peek() else { return };
         let id = if id == NEW { new_id("t") } else { id };
-        let every = self.timer_every.value().trim().parse::<i64>().unwrap_or(15);
+        let Ok(every) = self.timer_every.value().trim().parse::<i64>() else {
+            return self.timer_status.set(Some((false, "× «Cada» va en minutos, solo el número.".to_string())));
+        };
         let timer = match make_timer(&id, &self.timer_text.value(), every, self.timer_enabled.peek()) {
             Ok(t) => t,
             Err(e) => return self.timer_status.set(Some((false, format!("× {e}")))),
@@ -212,7 +248,9 @@ impl CommandsPage {
             None if list.len() >= MAX_TIMERS => return self.timer_status.set(Some((false, format!("× Hasta {MAX_TIMERS} mensajes.")))),
             None => list.push(timer.clone()),
         }
-        self.form.set("timers", json!(list));
+        if !self.form.try_set("timers", json!(list)) {
+            return self.timer_status.set(Some((false, "× No se pudo guardar.".to_string())));
+        }
         self.open_timer(Some(&timer));
         self.timer_status.set(Some((true, "○ Guardado.".to_string())));
     }
@@ -351,7 +389,7 @@ fn editor(ui: &Ui, page: &CommandsPage) -> BoxedWidget {
     }));
     if id != NEW {
         let remove = page.clone();
-        actions.push(button("Borrar", Kind::Danger, move || remove.remove()));
+        actions.extend(delete_buttons(&page.confirm, move || remove.remove()));
     }
     body.push(line(8.0, actions));
     body.extend(status_of(&page.status));
@@ -395,7 +433,7 @@ fn timers_tab(page: &CommandsPage) -> BoxedWidget {
             let mut actions = vec![button("Guardar", Kind::Primary, move || save.save_timer())];
             if id != NEW {
                 let remove = page.clone();
-                actions.push(button("Borrar", Kind::Danger, move || remove.remove_timer()));
+                actions.extend(delete_buttons(&page.confirm, move || remove.remove_timer()));
             }
             let mut body = vec![
                 rows(4.0, vec![Box::new(label("Mensaje", pal().ink_2, 13.0)), text_area(&page.timer_text, "Seguime en instagram.com/tucanal", 70.0)]),
@@ -414,8 +452,11 @@ pub fn page(ui: &Ui) -> BoxedWidget {
     let Some(page) = &ui.commands else {
         return paragraph("× No se pudieron leer los ajustes.", pal().err_ink, 13.0);
     };
-    let tab = page.tab.clone();
-    let tabs = index_tabs(&["Comandos", "Automáticos"], page.tab.get(), move |i| tab.set(i));
+    let (tab, confirm) = (page.tab.clone(), page.confirm.clone());
+    let tabs = index_tabs(&["Comandos", "Automáticos"], page.tab.get(), move |i| {
+        confirm.set(false);
+        tab.set(i);
+    });
     let body = if page.tab.get() == 0 { commands_tab(ui, page) } else { timers_tab(page) };
     stack(vec![tabs, body])
 }

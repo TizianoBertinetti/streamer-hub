@@ -288,6 +288,8 @@ impl EmoteLibrary {
                 failed += 1;
                 let name = result.label.as_deref().unwrap_or(&result.source.id);
                 self.logs.push(format!("× {} {name}: {}", kind_name(&result.source.kind), result.error));
+                // Los que ya se tenían de esa fuente siguen valiendo
+                merged.extend(self.emotes.iter().filter(|(_, info)| info["source"] == key.as_str()).map(|(n, i)| (n.clone(), i.clone())));
             }
             for (name, mut info) in result.items {
                 info["source"] = json!(key);
@@ -603,6 +605,14 @@ mod tests {
         let bad = SourceResult { source: jobs[0].clone(), label: None, items: vec![], error: "sin red".into() };
         l.finish(generation, vec![bad], &settings);
         assert_eq!(l.emotes.len(), 1);
+
+        // Si falla una sola, siguen los suyos junto con los de la que respondió
+        let settings = json!({ "sources": [{ "kind": "set", "id": "x", "enabled": true }, { "kind": "set", "id": "y", "enabled": true }] });
+        let (generation, jobs) = l.begin(&settings);
+        let bad = SourceResult { source: jobs[0].clone(), label: None, items: vec![], error: "sin red".into() };
+        let good = SourceResult { source: jobs[1].clone(), label: None, items: vec![("sapo".into(), json!({ "url": "https://y" }))], error: String::new() };
+        l.finish(generation, vec![bad, good], &settings);
+        assert_eq!(l.emotes.len(), 2);
     }
 
     #[test]

@@ -14,6 +14,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+thread_local! {
+    static SAVE_ERROR: Signal<Option<String>> = Signal::new(None);
+}
+
+/// El último ajuste que no se pudo guardar, para avisarlo en la barra de abajo.
+pub fn save_error() -> Option<String> {
+    SAVE_ERROR.with(Signal::get)
+}
+
 pub type Choices = &'static [(&'static str, &'static str)];
 
 const LABEL_WIDTH: f32 = 170.0;
@@ -23,7 +32,6 @@ pub struct SectionForm {
     config: Arc<Config>,
     section: &'static str,
     values: Signal<Value>,
-    error: Signal<Option<String>>,
     texts: Rc<RefCell<HashMap<String, TextController>>>,
     selects: Rc<RefCell<HashMap<String, SelectController>>>,
     on_change: Rc<dyn Fn(&Value)>,
@@ -49,7 +57,6 @@ impl SectionForm {
             config,
             section,
             values: Signal::new(values),
-            error: Signal::new(None),
             texts: Rc::new(RefCell::new(HashMap::new())),
             selects: Rc::new(RefCell::new(HashMap::new())),
             on_change: Rc::new(on_change),
@@ -65,15 +72,24 @@ impl SectionForm {
     }
 
     pub fn set(&self, key: &str, value: Value) {
+        self.try_set(key, value);
+    }
+
+    /// Como `set`, y devuelve si se pudo guardar.
+    pub fn try_set(&self, key: &str, value: Value) -> bool {
         match self.config.set_section_value(self.section, key, value.clone()) {
             Ok(()) => {
                 let mut next = self.values.peek();
                 next[key] = value;
                 self.values.set(next.clone());
-                self.error.set(None);
+                SAVE_ERROR.with(|s| s.set(None));
                 (self.on_change)(&next);
+                true
             }
-            Err(e) => self.error.set(Some(e)),
+            Err(e) => {
+                SAVE_ERROR.with(|s| s.set(Some(e)));
+                false
+            }
         }
     }
 

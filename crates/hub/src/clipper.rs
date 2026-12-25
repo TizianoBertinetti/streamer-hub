@@ -232,19 +232,26 @@ pub fn default_folder() -> PathBuf {
 pub struct Library {
     pub folder: PathBuf,
     pub clips: Vec<Value>,
+    /// Los que están en el índice pero no tienen su video a mano (disco sin conectar, archivo movido): no se muestran, pero no se pierden.
+    missing: Vec<Value>,
+    /// El índice existe y no se pudo leer: antes de escribir otro se guarda una copia.
+    damaged: bool,
 }
 
 impl Library {
     pub fn new(folder: PathBuf) -> Self {
-        let mut library = Library { folder, clips: Vec::new() };
+        let mut library = Library { folder, clips: Vec::new(), missing: Vec::new(), damaged: false };
         library.load();
         library
     }
 
     fn load(&mut self) {
-        let data: Value = std::fs::read_to_string(self.folder.join(INDEX)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let index = self.folder.join(INDEX);
+        let data: Option<Value> = std::fs::read_to_string(&index).ok().and_then(|t| serde_json::from_str(&t).ok());
+        self.damaged = data.is_none() && index.exists();
         let folder = self.folder.clone();
-        self.clips = data["clips"].as_array().cloned().unwrap_or_default().into_iter().filter(|c| c["id"].is_string() && folder.join(c["file"].as_str().unwrap_or("")).is_file()).collect();
+        let listed = data.and_then(|d| d["clips"].as_array().cloned()).unwrap_or_default().into_iter().filter(|c| c["id"].is_string());
+        (self.clips, self.missing) = listed.partition(|c| folder.join(c["file"].as_str().unwrap_or("")).is_file());
     }
 
     pub fn set_folder(&mut self, folder: PathBuf) {
@@ -252,10 +259,15 @@ impl Library {
         self.load();
     }
 
-    pub fn save(&self) -> Result<(), String> {
+    pub fn save(&mut self) -> Result<(), String> {
         std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
+        if self.damaged {
+            let copy = self.folder.join(format!("clips-sin-leer-{}.json", short_id()));
+            std::fs::copy(self.folder.join(INDEX), copy).map_err(|e| e.to_string())?;
+            self.damaged = false;
+        }
         let temp = self.folder.join(format!("{INDEX}.tmp"));
-        let text = serde_json::to_string_pretty(&json!({ "version": 1, "clips": self.clips })).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string_pretty(&json!({ "version": 1, "clips": self.clips.iter().chain(&self.missing).collect::<Vec<_>>() })).map_err(|e| e.to_string())?;
         std::fs::write(&temp, text).map_err(|e| e.to_string())?;
         crate::store::replace_file(&temp, &self.folder.join(INDEX)).map_err(|e| e.to_string())
     }
@@ -1120,6 +1132,28 @@ mod tests {
         let Order::Export(job) = e.take_orders().remove(0) else { panic!("exportación") };
         assert_eq!((job.words.len(), job.cuts.clone(), job.subs), (1, vec![(5.0, 8.0)], true));
         assert_eq!(job.upload.unwrap().title, "Jugada");
+    }
+
+    #[test]
+    fn la_biblioteca_no_pierde_clips_sin_su_video_ni_un_indice_roto() {
+        let folder = std::env::temp_dir().join(format!("clipper_tests_{}", short_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.mp4"), b"x").unwrap();
+        std::fs::write(folder.join(INDEX), r#"{"clips":[{"id":"a","file":"a.mp4"},{"id":"b","file":"b.mp4","favorite":true}]}"#).unwrap();
+        let mut library = Library::new(folder.clone());
+        assert_eq!(library.clips.len(), 1);
+        library.update("a", "favorite", json!(true));
+        // Vuelve el video que faltaba y con él lo que se sabía de ese clip
+        std::fs::write(folder.join("b.mp4"), b"x").unwrap();
+        let mut library = Library::new(folder.clone());
+        assert_eq!(library.get("b").unwrap()["favorite"], true);
+
+        std::fs::write(folder.join(INDEX), "{roto").unwrap();
+        library.set_folder(folder.clone());
+        library.save().unwrap();
+        let kept = std::fs::read_dir(&folder).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("clips-sin-leer-")).unwrap();
+        assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), "{roto");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

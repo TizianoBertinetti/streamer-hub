@@ -139,17 +139,20 @@ pub fn import_image(store: &Path, source: &Path) -> Result<String, String> {
     Ok(name)
 }
 
-/// Borra las imágenes que la escena ya no usa. Corre al arrancar, no al guardar: mientras el editor está abierto,
+/// Aparta en `_archive/lienzo` las imágenes que la escena ya no usa: si los ajustes se dañaron o se restauró una copia
+/// sin lienzo, la escena llega vacía y borrarlas sería perderlas. Corre al arrancar, no al guardar: mientras el editor está abierto,
 /// deshacer puede volver a traer una imagen borrada. Solo toca archivos con nombre propio del lienzo.
 pub fn prune_images(store: &Path, scene: &Value) -> usize {
     let used: Vec<&str> = scene["items"].as_array().into_iter().flatten().filter_map(|item| item["props"]["file"].as_str()).collect();
     let Ok(entries) = std::fs::read_dir(image_dir(store)) else { return 0 };
+    let archive = store.join("_archive").join("lienzo");
     let mut removed = 0;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let is_file = entry.file_type().is_ok_and(|t| t.is_file());
-        if is_file && is_image_name(&name) && !used.contains(&name.as_str()) && std::fs::remove_file(entry.path()).is_ok() {
-            removed += 1;
+        if is_file && is_image_name(&name) && !used.contains(&name.as_str()) {
+            let moved = std::fs::create_dir_all(&archive).and_then(|()| std::fs::rename(entry.path(), archive.join(&name)));
+            removed += usize::from(moved.is_ok());
         }
     }
     removed
@@ -239,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn al_arrancar_se_borran_las_imagenes_que_no_se_usan() {
+    fn al_arrancar_se_apartan_las_imagenes_que_no_se_usan() {
         let dir = std::env::temp_dir().join(format!("hub-canvas-prune-{}", std::process::id()));
         let images = image_dir(&dir);
         std::fs::create_dir_all(&images).unwrap();
@@ -250,6 +253,7 @@ mod tests {
         assert_eq!(prune_images(&dir, &scene), 1);
         assert!(images.join("img-1.png").exists());
         assert!(!images.join("img-2.png").exists());
+        assert!(dir.join("_archive/lienzo/img-2.png").exists(), "se aparta, no se borra");
         assert!(images.join("otro.txt").exists(), "lo que no es del lienzo no se toca");
         assert_eq!(prune_images(&dir.join("no-existe"), &scene), 0);
         std::fs::remove_dir_all(&dir).ok();

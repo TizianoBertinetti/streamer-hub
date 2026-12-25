@@ -160,6 +160,7 @@ impl Store {
                 std::fs::copy(&current, archive.join(name)).map_err(fail)?;
             }
         }
+        let before = self.settings();
         if let Some(value) = settings {
             let mut current = self.settings.locked();
             write_object(&self.dir.join(SETTINGS_FILE), &value)?;
@@ -167,7 +168,13 @@ impl Store {
         }
         if let Some(value) = config {
             let mut current = self.config.locked();
-            write_object(&self.dir.join(CONFIG_FILE), &value)?;
+            if let Err(e) = write_object(&self.dir.join(CONFIG_FILE), &value) {
+                // Los ajustes ya eran los de la copia: se vuelve atrás para no dejar una mezcla
+                let mut current = self.settings.locked();
+                let _ = write_object(&self.dir.join(SETTINGS_FILE), &before);
+                *current = before;
+                return Err(e);
+            }
             *current = value;
         }
         Ok(())

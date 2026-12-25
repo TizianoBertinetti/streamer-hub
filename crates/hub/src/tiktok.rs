@@ -51,9 +51,11 @@ pub fn spawn(bus: Bus, username: String) -> JoinHandle<()> {
             .build()
             .expect("cliente HTTP");
         let mut delay = Duration::from_secs(30);
+        // Vale para todas las reconexiones: cada una vuelve a traer los últimos mensajes, con sus regalos
+        let mut seen = Seen::default();
         loop {
             bus.set_platform(Platform::Tiktok, false, "");
-            let reason = match run(&bus, &http, &username, &mut delay).await {
+            let reason = match run(&bus, &http, &username, &mut delay, &mut seen).await {
                 Ok(()) => "Directo finalizado".to_string(),
                 Err(TikTokError::Offline(m) | TikTokError::Other(m)) => m,
             };
@@ -302,7 +304,7 @@ async fn signed_connection(http: &reqwest::Client, room_id: &str) -> Result<(pb:
     Ok((fetch, cookie, room))
 }
 
-async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Duration) -> Result<(), TikTokError> {
+async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Duration, seen: &mut Seen) -> Result<(), TikTokError> {
     let (room, mut cookies) = find_room(http, username).await?;
     let (fetch, sign_cookie, room_id) = signed_connection(http, &room.room_id).await?;
     cookies.extend(sign_cookie);
@@ -329,7 +331,6 @@ async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Dura
     bus.set_platform(Platform::Tiktok, true, "");
     bus.log(format!("○ [TikTok] Conectado al directo de {username}"));
     // Lo que trajo la conexión inicial (los últimos comentarios)
-    let mut seen = Seen::default();
     for message in fetch.messages.iter().filter(|m| seen.first_time(m.msg_id)) {
         for out in translate(message) {
             out.emit(bus);
