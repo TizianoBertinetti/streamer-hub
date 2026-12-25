@@ -169,6 +169,7 @@ impl ChaosPage {
             LinkEvent::Connected(connected) => engine.on_connection(connected),
             LinkEvent::Message(data) => engine.on_game_message(&data),
             LinkEvent::Failed(error) => engine.link_failed(error),
+            LinkEvent::Rejected(reason) => engine.link_rejected(reason),
         }
     }
 

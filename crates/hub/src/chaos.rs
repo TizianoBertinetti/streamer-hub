@@ -5,6 +5,8 @@
 //! RDR2: el mod abre el servidor y la app se conecta. El motor no sabe quién abrió la conexión:
 //! deja lo que hay que mandar en `take_outgoing` y recibe lo que llega con `on_game_message`.
 
+pub mod link;
+
 use crate::alerts::Alert;
 use crate::events::ChatMessage;
 use rand::rngs::StdRng;
@@ -732,6 +734,7 @@ impl Chaos {
         }
         self.link.push(LinkOrder::Stop);
         self.connected = false;
+        self.mod_enabled = None;
         self.phase = "idle".into();
         self.time_left = 0;
         self.options.clear();
@@ -739,6 +742,7 @@ impl Chaos {
         self.modifiers.clear();
         self.next_modifiers.clear();
         self.events.clear();
+        self.event_wait = 0;
         self.changed = true;
         self.log(true, "Chaos detenido.");
     }
@@ -1125,18 +1129,16 @@ impl Chaos {
             self.event_wait -= 1;
             return;
         }
-        let Some(event) = self.events.front() else { return };
         if self.phase == "rapid_fire" {
             return;
         }
+        // El fuego rápido espera a la próxima votación, sin frenar a los que vienen detrás
+        let voting = self.phase == "voting";
+        let next = self.events.iter().position(|e| voting || e.action != "rapid_fire");
+        let Some(event) = next.and_then(|i| self.events.remove(i)) else { return };
         if event.action == "rapid_fire" {
-            // Espera a la próxima votación
-            if self.phase != "voting" {
-                return;
-            }
-            self.events.pop_front();
             self.trigger_rapid_fire();
-        } else if let Some(event) = self.events.pop_front() {
+        } else {
             let levels: Option<&[&str]> = match event.action.as_str() {
                 "suave" => Some(&["suave"]),
                 "heavy" => Some(&["fuerte", "extremo"]),
@@ -1193,7 +1195,7 @@ impl Chaos {
         let payload = &data["data"];
         match data["type"].as_str() {
             Some("rapid_fire") => {
-                if !self.trigger_rapid_fire() && self.running() {
+                if !(self.game_ready() && self.trigger_rapid_fire()) && self.running() {
                     self.queue_reward("Kick");
                 }
             }
@@ -1227,6 +1229,11 @@ impl Chaos {
         self.changed = true;
     }
 
+    /// Alguien intentó conectarse al puerto y no se lo dejó.
+    pub fn link_rejected(&mut self, reason: String) {
+        self.log(false, reason);
+    }
+
     /// Se conectó o se desconectó el juego.
     pub fn on_connection(&mut self, connected: bool) {
         self.connected = connected;
@@ -1238,128 +1245,6 @@ impl Chaos {
         if connected && self.phase == "voting" {
             self.send_votes(VOTE_UNDETERMINED);
             self.send_time();
-        }
-    }
-}
-
-/// La conexión con el juego, en una tarea de tokio.
-pub mod link {
-    use futures_util::{SinkExt as _, StreamExt as _};
-    use serde_json::Value;
-    use std::time::Duration;
-    use tokio::net::{TcpListener, TcpStream};
-    use tokio::sync::mpsc::UnboundedReceiver;
-    use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
-    use tokio_tungstenite::tungstenite::http::StatusCode;
-    use tokio_tungstenite::tungstenite::Message;
-    use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-
-    const RETRY: Duration = Duration::from_secs(2);
-
-    #[derive(Debug, Clone, PartialEq)]
-    pub enum LinkEvent {
-        Connected(bool),
-        Message(Value),
-        Failed(String),
-    }
-
-    fn parse(text: &str) -> Option<LinkEvent> {
-        serde_json::from_str::<Value>(text).ok().filter(Value::is_object).map(LinkEvent::Message)
-    }
-
-    /// El mod del juego no manda Origin: si lo trae, es una página web intentando colarse.
-    #[allow(clippy::result_large_err)]
-    fn reject_web_pages(request: &Request, response: Response) -> Result<Response, ErrorResponse> {
-        if request.headers().contains_key("origin") {
-            let mut denied = ErrorResponse::new(None);
-            *denied.status_mut() = StatusCode::FORBIDDEN;
-            return Err(denied);
-        }
-        Ok(response)
-    }
-
-    /// GTA SA: la app abre el puerto y el mod se conecta. Termina cuando se cierra el canal de salida.
-    pub async fn serve(port: u16, mut outgoing: UnboundedReceiver<String>, emit: impl Fn(LinkEvent)) {
-        let listener = match TcpListener::bind(("127.0.0.1", port)).await {
-            Ok(listener) => listener,
-            Err(e) => {
-                emit(LinkEvent::Failed(format!("No se pudo abrir el puerto {port}: {e}. ¿Está abierta la KickChaosGUI u otro programa en ese puerto?")));
-                return;
-            }
-        };
-        let mut client: Option<WebSocketStream<TcpStream>> = None;
-        loop {
-            tokio::select! {
-                accepted = listener.accept() => {
-                    let Ok((stream, _)) = accepted else { continue };
-                    if let Ok(socket) = tokio_tungstenite::accept_hdr_async(stream, reject_web_pages).await {
-                        // El juego se reconectó: queda la conexión nueva
-                        let replaced = client.replace(socket).is_some();
-                        if !replaced {
-                            emit(LinkEvent::Connected(true));
-                        }
-                    }
-                }
-                order = outgoing.recv() => {
-                    let Some(text) = order else { break };
-                    if let Some(socket) = client.as_mut() {
-                        let _ = socket.send(Message::text(text)).await;
-                    }
-                }
-                message = async { client.as_mut()?.next().await }, if client.is_some() => match message {
-                    Some(Ok(Message::Text(text))) => {
-                        if let Some(event) = parse(text.as_str()) {
-                            emit(event);
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => {
-                        client = None;
-                        emit(LinkEvent::Connected(false));
-                    }
-                    _ => {}
-                },
-            }
-        }
-        if let Some(mut socket) = client {
-            let _ = socket.close(None).await;
-        }
-    }
-
-    /// RDR2: el mod abre el puerto y la app se conecta. Reintenta sola hasta lograrlo.
-    pub async fn connect(port: u16, mut outgoing: UnboundedReceiver<String>, emit: impl Fn(LinkEvent)) {
-        let url = format!("ws://127.0.0.1:{port}");
-        let mut client: Option<WebSocketStream<MaybeTlsStream<TcpStream>>> = None;
-        let mut retry = tokio::time::interval(RETRY);
-        loop {
-            tokio::select! {
-                _ = retry.tick(), if client.is_none() => {
-                    if let Ok((socket, _)) = tokio_tungstenite::connect_async(url.as_str()).await {
-                        client = Some(socket);
-                        emit(LinkEvent::Connected(true));
-                    }
-                }
-                order = outgoing.recv() => {
-                    let Some(text) = order else { break };
-                    if let Some(socket) = client.as_mut() {
-                        let _ = socket.send(Message::text(text)).await;
-                    }
-                }
-                message = async { client.as_mut()?.next().await }, if client.is_some() => match message {
-                    Some(Ok(Message::Text(text))) => {
-                        if let Some(event) = parse(text.as_str()) {
-                            emit(event);
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => {
-                        client = None;
-                        emit(LinkEvent::Connected(false));
-                    }
-                    _ => {}
-                },
-            }
-        }
-        if let Some(mut socket) = client {
-            let _ = socket.close(None).await;
         }
     }
 }
@@ -1490,6 +1375,32 @@ mod tests {
         assert_eq!(e.pending_events(), EVENT_QUEUE_MAX - 1, "todavía no pasó la separación");
         run(&mut e, 1);
         assert_eq!(e.pending_events(), EVENT_QUEUE_MAX - 2);
+    }
+
+    #[test]
+    fn un_canje_en_espera_no_frena_a_los_eventos() {
+        let mut e = engine();
+        e.start();
+        e.on_connection(true);
+        e.set_phase("cooldown", 30);
+        e.queue_reward("@ana");
+        e.events.push_back(QueuedEvent { action: "random".into(), subtext: "Sub de @beto".into() });
+        e.run_events();
+        assert_eq!(e.events.iter().map(|e| e.action.as_str()).collect::<Vec<_>>(), ["rapid_fire"]);
+    }
+
+    #[test]
+    fn detener_no_arrastra_el_estado_del_juego() {
+        let mut e = engine();
+        e.start();
+        e.on_connection(true);
+        e.on_game_message(&json!({ "type": "status", "data": { "enabled": false } }));
+        e.on_game_message(&json!({ "type": "rapid_fire" }));
+        assert_eq!((e.phase.as_str(), e.pending_events()), ("voting", 1), "con el mod apagado espera");
+        e.stop();
+        e.start();
+        e.on_connection(true);
+        assert!(e.game_ready());
     }
 
     #[test]

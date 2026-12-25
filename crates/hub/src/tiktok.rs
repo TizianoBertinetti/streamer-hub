@@ -298,13 +298,12 @@ async fn signed_connection(http: &reqwest::Client, room_id: &str) -> Result<(pb:
     Ok((fetch, cookie, room))
 }
 
-async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Duration, seen: &mut Seen<i64>) -> Result<(), TikTokError> {
-    let (room, mut cookies) = find_room(http, username).await?;
-    let (fetch, sign_cookie, room_id) = signed_connection(http, &room.room_id).await?;
-    cookies.extend(sign_cookie);
-    let room_num: i64 = room_id.parse().unwrap_or(0);
-
-    let mut request = ws_url(&fetch, &room_id)
+async fn connect_ws(
+    fetch: &pb::FetchResult,
+    room_id: &str,
+    cookies: &[String],
+) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, TikTokError> {
+    let mut request = ws_url(fetch, room_id)
         .into_client_request()
         .map_err(|e| TikTokError::Other(format!("URL del chat inválida ({e})")))?;
     let headers = request.headers_mut();
@@ -316,6 +315,24 @@ async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Dura
         .await
         .map_err(|_| TikTokError::Other("TikTok tardó demasiado en abrir el chat".into()))?
         .map_err(|e| TikTokError::Other(format!("TikTok rechazó el chat ({e})")))?;
+    Ok(ws)
+}
+
+fn is_stream_end(message: &pb::BaseMessage) -> bool {
+    if message.method != "WebcastControlMessage" {
+        return false;
+    }
+    pb::ControlMessage::decode(&message.payload[..])
+        .is_ok_and(|control| control.action == 3 || control.action == 4)
+}
+
+async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Duration, seen: &mut Seen<i64>) -> Result<(), TikTokError> {
+    let (room, mut cookies) = find_room(http, username).await?;
+    let (fetch, sign_cookie, room_id) = signed_connection(http, &room.room_id).await?;
+    cookies.extend(sign_cookie);
+    let room_num: i64 = room_id.parse().unwrap_or(0);
+
+    let ws = connect_ws(&fetch, &room_id, &cookies).await?;
     let (mut tx, mut rx) = ws.split();
     tx.send(Message::binary(enter_room_frame(room_num)))
         .await
@@ -355,12 +372,8 @@ async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Dura
                     let _ = tx.send(Message::binary(frame("ack", result.internal_ext.as_bytes().to_vec(), log_id))).await;
                 }
                 for message in result.messages.iter().filter(|m| m.msg_id == 0 || seen.first_time(m.msg_id)) {
-                    if message.method == "WebcastControlMessage" {
-                        if let Ok(control) = pb::ControlMessage::decode(&message.payload[..]) {
-                            if control.action == 3 || control.action == 4 {
-                                return Ok(());
-                            }
-                        }
+                    if is_stream_end(message) {
+                        return Ok(());
                     }
                     for out in translate(message) {
                         out.emit(bus);
@@ -423,78 +436,86 @@ fn first_url(image: Option<&pb::ImageModel>) -> String {
     image.and_then(|i| i.url_list.first()).cloned().unwrap_or_default()
 }
 
+fn translate_chat(payload: &[u8]) -> Vec<Out> {
+    let Ok(chat) = pb::ChatMessage::decode(payload) else { return vec![] };
+    let username = name_of(chat.user.as_ref());
+    let identity = chat.user_identity.unwrap_or_default();
+    let mut badges = Vec::new();
+    if chat.user.as_ref().is_some_and(|u| u.user_role == 1) || identity.is_moderator_of_anchor {
+        badges.push(json!({ "type": "moderator_tiktok" }));
+    }
+    if identity.is_subscriber_of_anchor {
+        badges.push(json!({ "type": "subscriber_tiktok" }));
+    }
+    let color = string_to_color(&username);
+    vec![Out::Chat(ChatMessage::plain(Platform::Tiktok, username, color, chat.content, badges))]
+}
+
+fn translate_gift(payload: &[u8]) -> Vec<Out> {
+    let Ok(g) = pb::GiftMessage::decode(payload) else { return vec![] };
+    let gift = g.gift.unwrap_or_default();
+    // Combo en curso: se anuncia una sola vez, cuando termina
+    if gift.r#type == 1 && g.repeat_end == 0 {
+        return vec![];
+    }
+    let count = g.repeat_count.max(1);
+    let name = if gift.name.is_empty() { "un regalo".to_string() } else { gift.name.clone() };
+    vec![Out::Alert(
+        AlertInput {
+            kind: "gift",
+            platform: "tiktok",
+            username: name_of(g.user.as_ref()),
+            amount: Some(f64::from(count)),
+            title: format!("¡Envió {count}x {name}!"),
+            image_url: first_url(gift.image.as_ref()),
+            ..Default::default()
+        },
+        true,
+    )]
+}
+
+fn translate_social(payload: &[u8]) -> Vec<Out> {
+    let Ok(s) = pb::SocialMessage::decode(payload) else { return vec![] };
+    let key = s.common.and_then(|c| c.display_text).map(|t| t.key).unwrap_or_default();
+    if !key.contains("follow") {
+        return vec![];
+    }
+    vec![Out::Alert(
+        AlertInput {
+            kind: "follow",
+            platform: "tiktok",
+            username: name_of(s.user.as_ref()),
+            title: "¡Comenzó a seguir en TikTok!".into(),
+            image_url: first_url(s.user.as_ref().and_then(|u| u.avatar_thumb.as_ref())),
+            ..Default::default()
+        },
+        false,
+    )]
+}
+
+fn translate_sub(payload: &[u8]) -> Vec<Out> {
+    let Ok(s) = pb::SubNotifyMessage::decode(payload) else { return vec![] };
+    vec![Out::Alert(
+        AlertInput {
+            kind: "sub",
+            platform: "tiktok",
+            username: name_of(s.user.as_ref()),
+            title: "¡Se suscribió en TikTok!".into(),
+            image_url: first_url(s.user.as_ref().and_then(|u| u.avatar_thumb.as_ref())),
+            ..Default::default()
+        },
+        true,
+    )]
+}
+
 /// Un mensaje de TikTok -> chat y/o alertas (como los manejadores de server.js).
 pub fn translate(message: &pb::BaseMessage) -> Vec<Out> {
     let payload = &message.payload[..];
     match message.method.as_str() {
-        "WebcastChatMessage" => {
-            let Ok(chat) = pb::ChatMessage::decode(payload) else { return vec![] };
-            let username = name_of(chat.user.as_ref());
-            let identity = chat.user_identity.unwrap_or_default();
-            let mut badges = Vec::new();
-            if chat.user.as_ref().is_some_and(|u| u.user_role == 1) || identity.is_moderator_of_anchor {
-                badges.push(json!({ "type": "moderator_tiktok" }));
-            }
-            if identity.is_subscriber_of_anchor {
-                badges.push(json!({ "type": "subscriber_tiktok" }));
-            }
-            let color = string_to_color(&username);
-            vec![Out::Chat(ChatMessage::plain(Platform::Tiktok, username, color, chat.content, badges))]
-        }
-        "WebcastGiftMessage" => {
-            let Ok(g) = pb::GiftMessage::decode(payload) else { return vec![] };
-            let gift = g.gift.unwrap_or_default();
-            // Combo en curso: se anuncia una sola vez, cuando termina
-            if gift.r#type == 1 && g.repeat_end == 0 {
-                return vec![];
-            }
-            let count = g.repeat_count.max(1);
-            let name = if gift.name.is_empty() { "un regalo".to_string() } else { gift.name.clone() };
-            vec![Out::Alert(
-                AlertInput {
-                    kind: "gift",
-                    platform: "tiktok",
-                    username: name_of(g.user.as_ref()),
-                    amount: Some(f64::from(count)),
-                    title: format!("¡Envió {count}x {name}!"),
-                    image_url: first_url(gift.image.as_ref()),
-                    ..Default::default()
-                },
-                true,
-            )]
-        }
-        "WebcastSocialMessage" => {
-            let Ok(s) = pb::SocialMessage::decode(payload) else { return vec![] };
-            let key = s.common.and_then(|c| c.display_text).map(|t| t.key).unwrap_or_default();
-            if !key.contains("follow") {
-                return vec![];
-            }
-            vec![Out::Alert(
-                AlertInput {
-                    kind: "follow",
-                    platform: "tiktok",
-                    username: name_of(s.user.as_ref()),
-                    title: "¡Comenzó a seguir en TikTok!".into(),
-                    image_url: first_url(s.user.as_ref().and_then(|u| u.avatar_thumb.as_ref())),
-                    ..Default::default()
-                },
-                false,
-            )]
-        }
-        "WebcastSubNotifyMessage" => {
-            let Ok(s) = pb::SubNotifyMessage::decode(payload) else { return vec![] };
-            vec![Out::Alert(
-                AlertInput {
-                    kind: "sub",
-                    platform: "tiktok",
-                    username: name_of(s.user.as_ref()),
-                    title: "¡Se suscribió en TikTok!".into(),
-                    image_url: first_url(s.user.as_ref().and_then(|u| u.avatar_thumb.as_ref())),
-                    ..Default::default()
-                },
-                true,
-            )]
-        }
+        "WebcastChatMessage" => translate_chat(payload),
+        "WebcastGiftMessage" => translate_gift(payload),
+        "WebcastSocialMessage" => translate_social(payload),
+        "WebcastSubNotifyMessage" => translate_sub(payload),
         _ => vec![],
     }
 }

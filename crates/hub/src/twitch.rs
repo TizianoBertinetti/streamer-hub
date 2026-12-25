@@ -43,10 +43,17 @@ pub fn spawn(bus: Bus, channel: String) -> JoinHandle<()> {
     })
 }
 
-async fn run(bus: &Bus, channel: &str, delay: &mut Duration, bombs: &mut GiftBombs) -> Result<(), String> {
+enum LineAction {
+    Continue,
+    Send(String),
+    Reconnect,
+}
+
+async fn connect_irc(
+    channel: &str,
+) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, String> {
     let connecting = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(IRC_URL));
-    let (ws, _) = connecting.await.map_err(|_| "Twitch no respondió".to_string())?.map_err(|e| format!("No se pudo conectar ({e})"))?;
-    let (mut tx, mut rx) = ws.split();
+    let (mut ws, _) = connecting.await.map_err(|_| "Twitch no respondió".to_string())?.map_err(|e| format!("No se pudo conectar ({e})"))?;
     let nick = format!("justinfan{}", rand::random::<u32>() % 80_000 + 10_000);
     for line in [
         "CAP REQ :twitch.tv/tags twitch.tv/commands".to_string(),
@@ -54,8 +61,48 @@ async fn run(bus: &Bus, channel: &str, delay: &mut Duration, bombs: &mut GiftBom
         format!("NICK {nick}"),
         format!("JOIN #{channel}"),
     ] {
-        tx.send(Message::text(line)).await.map_err(|e| format!("No se pudo entrar al chat ({e})"))?;
+        ws.send(Message::text(line)).await.map_err(|e| format!("No se pudo entrar al chat ({e})"))?;
     }
+    Ok(ws)
+}
+
+fn handle_irc_line(
+    line: &IrcLine,
+    bus: &Bus,
+    channel: &str,
+    delay: &mut Duration,
+    bombs: &mut GiftBombs,
+) -> Result<LineAction, String> {
+    match line.command.as_str() {
+        "PING" => return Ok(LineAction::Send(format!("PONG :{}", line.trailing().unwrap_or("tmi.twitch.tv")))),
+        "RECONNECT" => return Ok(LineAction::Reconnect),
+        // Fin de la lista de nombres: ya estamos en el canal
+        "366" => {
+            *delay = Duration::from_secs(5);
+            bus.set_platform(Platform::Twitch, true, "");
+            bus.log(format!("○ [Twitch] Conectado al chat de {channel}"));
+        }
+        "NOTICE" => {
+            let text = line.trailing().unwrap_or("").to_string();
+            if let Some(err) = notice_error(line.tag("msg-id"), &text) {
+                return Err(err);
+            }
+        }
+        _ => {
+            for out in translate(line, bombs, Instant::now()) {
+                match out {
+                    Out::Chat(m) => bus.chat(m),
+                    Out::Alert(a) => bus.alert(a, true),
+                }
+            }
+        }
+    }
+    Ok(LineAction::Continue)
+}
+
+async fn run(bus: &Bus, channel: &str, delay: &mut Duration, bombs: &mut GiftBombs) -> Result<(), String> {
+    let ws = connect_irc(channel).await?;
+    let (mut tx, mut rx) = ws.split();
 
     // Twitch manda PING cada ~5 min; si en 6 min no llegó nada, la conexión está muerta.
     let mut last_seen = Instant::now();
@@ -79,32 +126,10 @@ async fn run(bus: &Bus, channel: &str, delay: &mut Duration, bombs: &mut GiftBom
                 // Un frame puede traer varias líneas
                 for raw in text.split("\r\n").filter(|l| !l.is_empty()) {
                     let Some(line) = parse_line(raw) else { continue };
-                    match line.command.as_str() {
-                        "PING" => {
-                            let pong = format!("PONG :{}", line.trailing().unwrap_or("tmi.twitch.tv"));
-                            let _ = tx.send(Message::text(pong)).await;
-                        }
-                        "RECONNECT" => return Ok(()),
-                        // Fin de la lista de nombres: ya estamos en el canal
-                        "366" => {
-                            *delay = Duration::from_secs(5);
-                            bus.set_platform(Platform::Twitch, true, "");
-                            bus.log(format!("○ [Twitch] Conectado al chat de {channel}"));
-                        }
-                        "NOTICE" => {
-                            let text = line.trailing().unwrap_or("").to_string();
-                            if let Some(err) = notice_error(line.tag("msg-id"), &text) {
-                                return Err(err);
-                            }
-                        }
-                        _ => {
-                            for out in translate(&line, bombs, Instant::now()) {
-                                match out {
-                                    Out::Chat(m) => bus.chat(m),
-                                    Out::Alert(a) => bus.alert(a, true),
-                                }
-                            }
-                        }
+                    match handle_irc_line(&line, bus, channel, delay, bombs)? {
+                        LineAction::Continue => {}
+                        LineAction::Send(pong) => { let _ = tx.send(Message::text(pong)).await; }
+                        LineAction::Reconnect => return Ok(()),
                     }
                 }
             }
@@ -324,64 +349,69 @@ fn strip_cheers(message: &str) -> String {
         .join(" ")
 }
 
-pub fn translate(line: &IrcLine, bombs: &mut GiftBombs, now: Instant) -> Vec<Out> {
-    let alert = |kind, username: String, amount: Option<f64>, title: String, message: String| {
-        Out::Alert(AlertInput { kind, platform: "twitch", username, amount, title, message, ..Default::default() })
+fn twitch_alert(kind: &'static str, username: String, amount: Option<f64>, title: String, message: String) -> Out {
+    Out::Alert(AlertInput { kind, platform: "twitch", username, amount, title, message, ..Default::default() })
+}
+
+fn translate_privmsg(line: &IrcLine) -> Vec<Out> {
+    let message = line.trailing().unwrap_or("");
+    // «/me saluda» llega envuelto; Twitch cuenta los emotes sobre el texto solo
+    let message = message.strip_prefix("\u{1}ACTION ").map_or(message, |m| m.trim_end_matches('\u{1}')).to_string();
+    let username = display_name(line);
+    // Los bits llegan como mensaje con el tag "bits": van como alerta, no como chat
+    if !line.tag("bits").is_empty() {
+        let bits = tag_num(line, "bits");
+        return vec![twitch_alert("bits", username, Some(bits), format!("¡Envió {bits} bits!"), strip_cheers(&message))];
+    }
+    let color = match line.tag("color") {
+        "" => string_to_color(&line.nick),
+        c => c.to_string(),
     };
-    match line.command.as_str() {
-        "PRIVMSG" => {
-            let message = line.trailing().unwrap_or("");
-            // «/me saluda» llega envuelto; Twitch cuenta los emotes sobre el texto solo
-            let message = message.strip_prefix("\u{1}ACTION ").map_or(message, |m| m.trim_end_matches('\u{1}')).to_string();
-            let username = display_name(line);
-            // Los bits llegan como mensaje con el tag "bits": van como alerta, no como chat
-            if !line.tag("bits").is_empty() {
-                let bits = tag_num(line, "bits");
-                return vec![alert("bits", username, Some(bits), format!("¡Envió {bits} bits!"), strip_cheers(&message))];
+    let emotes = native_emotes(line.tag("emotes"), &message);
+    let mut msg = ChatMessage::plain(Platform::Twitch, username, color, message, badges(line));
+    msg.native_emotes = Some(emotes);
+    msg.reply_to = Reply::new(Some(line.tag("reply-parent-display-name")), Some(line.tag("reply-parent-msg-body")));
+    vec![Out::Chat(msg)]
+}
+
+fn translate_usernotice(line: &IrcLine, bombs: &mut GiftBombs, now: Instant) -> Vec<Out> {
+    let username = display_name(line);
+    let message = line.trailing().unwrap_or("").to_string();
+    match line.tag("msg-id") {
+        "sub" => vec![twitch_alert("sub", username, None, "¡Se suscribió en Twitch!".into(), message)],
+        "resub" => {
+            let total = tag_num(line, "msg-param-cumulative-months").max(1.0);
+            vec![twitch_alert("resub", username, Some(total), format!("¡{total} meses de suscripción!"), message)]
+        }
+        "submysterygift" => {
+            let n = tag_num(line, "msg-param-mass-gift-count").max(1.0);
+            bombs.add(&username, n as u32, now);
+            vec![twitch_alert("gift", username, Some(n), format!("¡Regaló {n} suscripciones a la comunidad!"), String::new())]
+        }
+        "subgift" => {
+            // Parte de un regalo masivo ya anunciado
+            if bombs.consume(&username, now) {
+                return vec![];
             }
-            let color = match line.tag("color") {
-                "" => string_to_color(&line.nick),
-                c => c.to_string(),
+            let to = line.tag("msg-param-recipient-display-name");
+            vec![twitch_alert("gift", username, Some(1.0), format!("¡Regaló una suscripción a {to}!"), String::new())]
+        }
+        "raid" => {
+            let n = tag_num(line, "msg-param-viewerCount").max(0.0);
+            let raider = match line.tag("msg-param-displayName") {
+                "" => username,
+                r => r.to_string(),
             };
-            let emotes = native_emotes(line.tag("emotes"), &message);
-            let mut msg = ChatMessage::plain(Platform::Twitch, username, color, message, badges(line));
-            msg.native_emotes = Some(emotes);
-            msg.reply_to = Reply::new(Some(line.tag("reply-parent-display-name")), Some(line.tag("reply-parent-msg-body")));
-            vec![Out::Chat(msg)]
+            vec![twitch_alert("raid", raider, Some(n), format!("¡Raid de {n} espectadores!"), String::new())]
         }
-        "USERNOTICE" => {
-            let username = display_name(line);
-            let message = line.trailing().unwrap_or("").to_string();
-            match line.tag("msg-id") {
-                "sub" => vec![alert("sub", username, None, "¡Se suscribió en Twitch!".into(), message)],
-                "resub" => {
-                    let total = tag_num(line, "msg-param-cumulative-months").max(1.0);
-                    vec![alert("resub", username, Some(total), format!("¡{total} meses de suscripción!"), message)]
-                }
-                "submysterygift" => {
-                    let n = tag_num(line, "msg-param-mass-gift-count").max(1.0);
-                    bombs.add(&username, n as u32, now);
-                    vec![alert("gift", username, Some(n), format!("¡Regaló {n} suscripciones a la comunidad!"), String::new())]
-                }
-                "subgift" => {
-                    // Parte de un regalo masivo ya anunciado
-                    if bombs.consume(&username, now) {
-                        return vec![];
-                    }
-                    let to = line.tag("msg-param-recipient-display-name");
-                    vec![alert("gift", username, Some(1.0), format!("¡Regaló una suscripción a {to}!"), String::new())]
-                }
-                "raid" => {
-                    let n = tag_num(line, "msg-param-viewerCount").max(0.0);
-                    let raider = match line.tag("msg-param-displayName") {
-                        "" => username,
-                        r => r.to_string(),
-                    };
-                    vec![alert("raid", raider, Some(n), format!("¡Raid de {n} espectadores!"), String::new())]
-                }
-                _ => vec![],
-            }
-        }
+        _ => vec![],
+    }
+}
+
+pub fn translate(line: &IrcLine, bombs: &mut GiftBombs, now: Instant) -> Vec<Out> {
+    match line.command.as_str() {
+        "PRIVMSG" => translate_privmsg(line),
+        "USERNOTICE" => translate_usernotice(line, bombs, now),
         _ => vec![],
     }
 }

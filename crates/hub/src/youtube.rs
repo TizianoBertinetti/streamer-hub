@@ -99,7 +99,7 @@ pub fn options_from_page(page: &str) -> Result<LiveOptions, String> {
     })
 }
 
-async fn run(bus: &Bus, http: &reqwest::Client, id: &str, delay: &mut Duration, history: &mut History) -> Result<(), String> {
+async fn fetch_live_options(http: &reqwest::Client, id: &str) -> Result<LiveOptions, String> {
     let page = http
         .get(live_url(id))
         .header("Accept-Language", "es-AR,es;q=0.9,en;q=0.8")
@@ -110,7 +110,11 @@ async fn run(bus: &Bus, http: &reqwest::Client, id: &str, delay: &mut Duration, 
         return Err(format!("No existe el canal «{id}»"));
     }
     let page = page.text().await.map_err(|e| format!("No se pudo leer el canal ({e})"))?;
-    let mut opts = options_from_page(&page)?;
+    options_from_page(&page)
+}
+
+async fn run(bus: &Bus, http: &reqwest::Client, id: &str, delay: &mut Duration, history: &mut History) -> Result<(), String> {
+    let mut opts = fetch_live_options(http, id).await?;
     *delay = Duration::from_secs(30);
     bus.set_platform(Platform::Youtube, true, "");
     bus.log(format!("○ [YouTube] Conectado al chat del directo {}", opts.live_id));
