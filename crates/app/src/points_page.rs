@@ -112,7 +112,8 @@ impl PointsPage {
     pub fn feed_chat(&self, message: &ChatMessage) {
         let now = now_secs();
         self.points.borrow_mut().handle_chat(message, now);
-        let cost = self.points.borrow().settings["casino_cost"].as_i64().unwrap_or(0);
+        let cost = Some(self.points.borrow()).filter(|p| p.enabled()).and_then(|p| p.settings["casino_cost"].as_i64()).unwrap_or(0);
+        self.casino.borrow_mut().cost = cost;
         let points = self.points.clone();
         self.casino.borrow_mut().handle_chat(message, now, &mut |user, platform| points.borrow_mut().spend(platform, user, cost));
         let points = self.points.clone();
@@ -154,15 +155,21 @@ impl PointsPage {
     pub fn sync(&self) {
         let mut casino = self.casino.borrow_mut();
         let won = casino.take_won();
+        let refunds = casino.take_refunds();
         let logs = casino.take_logs();
         let state = casino.take_changed().then(|| casino.state());
         drop(casino);
         if !won.is_empty() {
             let mut points = self.points.borrow_mut();
-            let prize = points.settings["casino_win"].as_i64().unwrap_or(0);
-            won.iter().for_each(|user| {
-                points.add_by_name(user, prize);
-            });
+            let prize = Some(&points).filter(|p| p.enabled()).and_then(|p| p.settings["casino_win"].as_i64()).unwrap_or(0);
+            // Sin plataforma es una partida de prueba
+            for (platform, user) in won.iter().filter(|(platform, _)| !platform.is_empty()) {
+                points.add(platform, user, prize);
+            }
+        }
+        let entries = self.giveaway.borrow_mut().take_refunds().into_iter().map(|e| (e.platform, e.name, e.paid));
+        for (platform, user, paid) in refunds.into_iter().chain(entries) {
+            self.points.borrow_mut().add(&platform, &user, paid);
         }
         if let Some(state) = state {
             let _ = self.net.send(NetCommand::OverlayState("casino_state", state));
@@ -423,7 +430,10 @@ fn giveaway_tab(page: &PointsPage) -> BoxedWidget {
     }
     if !open && (count > 0 || !winners.is_empty()) {
         let clear = page.clone();
-        actions.push(button("Borrar", Kind::Ghost, move || clear.giveaway.borrow_mut().clear()));
+        actions.push(button("Borrar", Kind::Ghost, move || {
+            clear.giveaway.borrow_mut().clear();
+            clear.sync();
+        }));
     }
     setup.push(line(8.0, actions));
     if let Some(winner) = winners.last() {

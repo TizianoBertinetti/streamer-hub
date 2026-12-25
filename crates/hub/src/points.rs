@@ -151,14 +151,6 @@ impl Points {
         self.balances.iter().filter(|(k, _)| k.split_once(':').is_some_and(|(_, n)| n == name)).max_by_key(|(_, b)| b.n).map(|(k, _)| k.clone())
     }
 
-    pub fn add_by_name(&mut self, user: &str, amount: i64) -> bool {
-        let Some(found) = self.find(user).filter(|_| self.enabled()) else { return false };
-        let platform = found.split(':').next().unwrap_or("").to_string();
-        let name = self.balances[&found].name.clone();
-        self.add(&platform, &name, amount);
-        true
-    }
-
     pub fn top(&self, count: usize) -> Vec<(String, i64)> {
         let mut rows: Vec<&Balance> = self.balances.values().filter(|b| b.n > 0).collect();
         rows.sort_by(|a, b| b.n.cmp(&a.n).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -252,6 +244,8 @@ pub struct Entrant {
     pub name: String,
     pub platform: String,
     pub tickets: i64,
+    /// Lo que pagó por anotarse.
+    pub paid: i64,
 }
 
 pub struct Giveaway {
@@ -263,11 +257,12 @@ pub struct Giveaway {
     pub winners: Vec<Entrant>,
     logs: Vec<String>,
     says: Vec<String>,
+    refunds: Vec<Entrant>,
 }
 
 impl Giveaway {
     pub fn new(settings: Value) -> Self {
-        Giveaway { settings, open: false, prize: String::new(), entries: Vec::new(), winners: Vec::new(), logs: Vec::new(), says: Vec::new() }
+        Giveaway { settings, open: false, prize: String::new(), entries: Vec::new(), winners: Vec::new(), logs: Vec::new(), says: Vec::new(), refunds: Vec::new() }
     }
 
     pub fn keyword(&self) -> String {
@@ -282,6 +277,19 @@ impl Giveaway {
         std::mem::take(&mut self.says)
     }
 
+    /// Quienes pagaron un sorteo que se descartó sin sacar ganador.
+    pub fn take_refunds(&mut self) -> Vec<Entrant> {
+        std::mem::take(&mut self.refunds)
+    }
+
+    fn empty(&mut self) {
+        let entries = std::mem::take(&mut self.entries);
+        if self.winners.is_empty() {
+            self.refunds.extend(entries.into_iter().map(|(_, e)| e).filter(|e| e.paid > 0));
+        }
+        self.winners.clear();
+    }
+
     fn cost(&self) -> i64 {
         self.settings["cost"].as_i64().unwrap_or(0)
     }
@@ -293,8 +301,7 @@ impl Giveaway {
     pub fn start(&mut self, prize: &str) {
         self.open = true;
         self.prize = prize.trim().to_string();
-        self.entries.clear();
-        self.winners.clear();
+        self.empty();
         let extra = if self.cost() > 0 { format!(" (cuesta {} puntos)", self.cost()) } else { String::new() };
         self.logs.push(format!("○ Sorteo{} abierto: se anotan con «{}».", self.prize_text(), self.keyword()));
         self.says.push(format!("¡Sorteo{}! Escribí {} para participar{extra}.", self.prize_text(), self.keyword()));
@@ -310,8 +317,7 @@ impl Giveaway {
     pub fn clear(&mut self) {
         self.open = false;
         self.prize.clear();
-        self.entries.clear();
-        self.winners.clear();
+        self.empty();
     }
 
     pub fn total_tickets(&self) -> i64 {
@@ -341,7 +347,7 @@ impl Giveaway {
             return;
         }
         let tickets = if is_sub(&message.badges) { self.settings["sub_tickets"].as_i64().unwrap_or(1).max(1) } else { 1 };
-        self.entries.push((id, Entrant { name: user.to_string(), platform: platform.to_string(), tickets }));
+        self.entries.push((id, Entrant { name: user.to_string(), platform: platform.to_string(), tickets, paid: cost.max(0) }));
     }
 
     /// Saca un ganador (cada anotado pesa según sus chances) y lo quita de la lista.
@@ -376,6 +382,23 @@ mod tests {
 
     fn chat(user: &str, text: &str) -> ChatMessage {
         ChatMessage::plain(Platform::Kick, user.into(), "#fff".into(), text.into(), vec![])
+    }
+
+    #[test]
+    fn un_sorteo_descartado_devuelve_las_entradas() {
+        let mut g = Giveaway::new(default_giveaway());
+        g.settings["cost"] = json!(20);
+        g.start("");
+        let word = g.keyword();
+        g.handle_chat(&chat("Ana", &word), &mut |_, _, _| true);
+        g.clear();
+        assert_eq!(g.take_refunds().iter().map(|e| (e.platform.as_str(), e.name.as_str(), e.paid)).collect::<Vec<_>>(), [("kick", "Ana", 20)]);
+        g.start("");
+        g.handle_chat(&chat("Ana", &word), &mut |_, _, _| true);
+        g.handle_chat(&chat("Beto", &word), &mut |_, _, _| true);
+        assert!(g.draw().is_some());
+        g.start("");
+        assert!(g.take_refunds().is_empty(), "con ganador, la entrada ya se usó");
     }
 
     #[test]

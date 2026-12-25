@@ -144,7 +144,15 @@ export class Canal extends DurableObject<Env> {
     /** Resume los streams cerrados que esperan su resumen. */
     override async alarm(): Promise<void> {
         const ahora = Date.now();
-        for (const s of this.historial.pendientes(ahora)) await this.resumirStream(s.id, s.intentos, ahora);
+        for (const s of this.historial.pendientes(ahora)) {
+            try {
+                await this.resumirStream(s.id, s.intentos, ahora);
+            } catch (e) {
+                // Por ejemplo, una clave guardada que ya no se puede descifrar: no tiene que trabar a los demás
+                console.error('resumen', e instanceof Error ? e.message : e);
+                this.historial.terminar(s.id, 'error', null, 'No se pudo hacer el resumen: volvé a cargar la clave en el panel', ahora);
+            }
+        }
         const proximo = this.historial.proximoIntento();
         if (proximo !== null) await this.programar(proximo);
     }

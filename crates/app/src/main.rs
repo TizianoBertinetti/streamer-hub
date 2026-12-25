@@ -156,6 +156,12 @@ fn main() {
     ui.points = points;
     ui.emotes = emotes;
     ui.videoshare = videoshare;
+    // Los puntos se guardan cada 15 s: al cerrar faltan los últimos
+    if let Some(page) = ui.points.clone() {
+        win::on_exit(move || {
+            let _ = page.points.borrow_mut().save();
+        });
+    }
     // Al cerrar hay que soltar las teclas de Kick Plays antes de que termine el proceso
     if let Some(page) = kickplays.clone() {
         win::on_exit(move || {

@@ -204,8 +204,10 @@ impl DeckPage {
     }
 
     fn save_connection(&self) {
-        let port = self.port.value().trim().parse::<u16>().unwrap_or(4455).max(1);
-        self.port.set_value(port.to_string());
+        let Some(port) = self.port.value().trim().parse::<u16>().ok().filter(|p| *p > 0) else {
+            self.add_log(false, "El puerto de OBS tiene que ser un número del 1 al 65535 (el normal es 4455)");
+            return;
+        };
         let host = self.host.value().trim().to_string();
         let values = [("obs_host", json!(if host.is_empty() { "localhost" } else { &host })), ("obs_port", json!(port)), ("obs_password", json!(hub::secret::protect(&self.password.value())))];
         for (key, value) in values {
@@ -401,6 +403,7 @@ fn run_local(ui: &Ui, page: &DeckPage, order: &Order) -> (bool, String, Option<b
             let saved = page.engine.borrow_mut().panic.take();
             match saved {
                 Some(saved) => {
+                    page.form.set("panic", Value::Null);
                     set_states(ui, saved.tts, saved.alerts, saved.videoshare);
                     (true, "Silenciar todo desactivado: todo volvió como estaba".to_string(), Some(false))
                 }
@@ -411,6 +414,8 @@ fn run_local(ui: &Ui, page: &DeckPage, order: &Order) -> (bool, String, Option<b
                         videoshare: ui.videoshare.as_ref().is_none_or(|v| v.accepting()),
                     };
                     page.engine.borrow_mut().panic = Some(current);
+                    // Si se cierra la app así, al volver hay que saber qué estaba prendido
+                    page.form.set("panic", current.to_json());
                     set_states(ui, false, false, false);
                     (true, "Silenciar todo activado: TTS, Alertas y VideoShare apagados".to_string(), Some(true))
                 }
@@ -493,8 +498,10 @@ pub fn sync(ui: &Ui) {
     }
     let found = page.captured.take();
     if let (Some(found), Some(editor)) = (found, page.editor.peek()) {
+        // La captura pudo pedirla otro botón que ya se cerró
+        let asked = editor.capturing.peek();
         editor.capturing.set(false);
-        if let Some(keys) = found {
+        if let Some(keys) = found.filter(|_| asked) {
             editor.hotkey.set_value(keys);
             page.check_hotkey(&editor);
         }

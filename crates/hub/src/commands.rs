@@ -60,7 +60,7 @@ pub fn triggers(command: &Value) -> Vec<String> {
 /// Lo que no puede salir en el chat: cortado al largo de Kick y sin barras que parezcan órdenes.
 pub fn clean_reply(text: &str) -> String {
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = text.trim_start_matches('/').trim();
+    let text = text.trim_start_matches(|c: char| c == '/' || c.is_whitespace()).trim_end();
     text.chars().take(MAX_REPLY).collect()
 }
 
@@ -286,7 +286,7 @@ fn fill(template: &str, message: &ChatMessage, rest: &str, count: i64, now: f64,
     let mut out = template.to_string();
     let simple = [
         ("{usuario}", user.to_string()),
-        ("{texto}", clean_reply(rest).trim_start_matches('!').to_string()),
+        ("{texto}", clean_reply(rest.trim_start_matches(|c: char| "!/".contains(c) || c.is_whitespace()))),
         ("{canal}", lookup.channel.clone()),
         ("{plataforma}", message.platform.label().to_string()),
         ("{contador}", count.to_string()),
@@ -308,6 +308,13 @@ fn fill(template: &str, message: &ChatMessage, rest: &str, count: i64, now: f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_espectador_no_puede_colar_ordenes() {
+        for text in ["/ban ana", "/ /ban ana", " // / /ban ana"] {
+            assert_eq!(clean_reply(text), "ban ana");
+        }
+    }
     use crate::Platform;
 
     #[allow(clippy::too_many_arguments)]

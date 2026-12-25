@@ -50,7 +50,7 @@ export type ResultadoResumen =
     | { tipo: 'error'; motivo: string };
 
 const linea = (m: MensajeChat, inicio: number): string =>
-    `[${Math.max(0, Math.floor((m.at - inicio) / 60_000))}] ${m.usuario}: ${m.texto.replace(/\s+/g, ' ')}`;
+    `[${Math.max(0, Math.floor((m.at - inicio) / 60_000))}] ${m.usuario}: ${m.texto.replace(/\s+/g, ' ').replace(/<(?=\/?chat)/gi, '‹')}`;
 
 /**
  * La muestra del chat: todos los mensajes de los 10 minutos con más actividad, y una muestra pareja del resto,

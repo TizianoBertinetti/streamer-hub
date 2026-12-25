@@ -134,19 +134,34 @@ fn cards_text(cards: &[Card]) -> String {
     cards.iter().map(|(r, s)| format!("{r}{s}")).collect::<Vec<_>>().join(" ")
 }
 
-fn set_bet(bets: &mut Vec<(String, String)>, user: &str, bet: &str) {
-    match bets.iter_mut().find(|(u, _)| u == user) {
-        Some(item) => item.1 = bet.to_string(),
-        None => bets.push((user.to_string(), bet.to_string())),
-    }
+/// Una apuesta en la ruleta, con lo que costó entrar.
+#[derive(Debug, Clone, Default)]
+struct Bet {
+    key: String,
+    user: String,
+    platform: String,
+    bet: String,
+    paid: i64,
 }
 
 #[derive(Debug, Clone, Default)]
 struct Item {
     game: String,
     user: String,
+    platform: String,
     key: String,
-    bets: Vec<(String, String)>,
+    /// Lo que costó la partida (en la ruleta, cada apuesta tiene lo suyo).
+    paid: i64,
+    bets: Vec<Bet>,
+}
+
+impl Item {
+    /// Lo que hay que devolver si no se llega a jugar: (plataforma, usuario, puntos).
+    fn refunds(&self) -> Vec<(String, String, i64)> {
+        let own = (self.platform.clone(), self.user.clone(), self.paid);
+        let bets = self.bets.iter().map(|b| (b.platform.clone(), b.user.clone(), b.paid));
+        std::iter::once(own).chain(bets).filter(|(_, _, paid)| *paid > 0).collect()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -183,7 +198,10 @@ pub struct Casino {
     seq: u64,
     changed: bool,
     logs: Vec<String>,
-    won: Vec<String>,
+    won: Vec<(String, String)>,
+    /// Lo que `charge` cobra por partida: se anota para poder devolverlo.
+    pub cost: i64,
+    refunds: Vec<(String, String, i64)>,
 }
 
 impl Casino {
@@ -192,7 +210,7 @@ impl Casino {
     }
 
     fn with_rng(settings: Value, rng: StdRng) -> Self {
-        Casino { settings, emotes: Vec::new(), rng, queue: Vec::new(), current: None, wins: HashMap::new(), last_play: HashMap::new(), seq: 0, changed: true, logs: Vec::new(), won: Vec::new() }
+        Casino { settings, emotes: Vec::new(), rng, queue: Vec::new(), current: None, wins: HashMap::new(), last_play: HashMap::new(), seq: 0, changed: true, logs: Vec::new(), won: Vec::new(), cost: 0, refunds: Vec::new() }
     }
 
     pub fn enabled(&self) -> bool {
@@ -217,9 +235,14 @@ impl Casino {
         std::mem::take(&mut self.logs)
     }
 
-    /// Quienes ganaron una partida desde la última vez.
-    pub fn take_won(&mut self) -> Vec<String> {
+    /// Quienes ganaron una partida desde la última vez: (plataforma, usuario).
+    pub fn take_won(&mut self) -> Vec<(String, String)> {
         std::mem::take(&mut self.won)
+    }
+
+    /// Los puntos de las partidas pagadas que se cancelaron: (plataforma, usuario, puntos).
+    pub fn take_refunds(&mut self) -> Vec<(String, String, i64)> {
+        std::mem::take(&mut self.refunds)
     }
 
     fn log(&mut self, line: impl Into<String>) {
@@ -251,7 +274,7 @@ impl Casino {
         let moderator = is_mod(&message.badges);
         let hit = self.commands("hit").contains(&command);
         if hit || self.commands("stand").contains(&command) {
-            self.bj_action(user, hit, now);
+            self.bj_action(&format!("{platform}:{}", user.to_lowercase()), hit, now);
         } else if self.commands("slots").contains(&command) && self.game_on("slots") {
             self.request("slots", user, platform, None, moderator, false, now, charge);
         } else if self.commands("roulette").contains(&command) && self.game_on("roulette") {
@@ -273,12 +296,20 @@ impl Casino {
         let bet_text = bet.clone().unwrap_or_default();
         // Ronda de ruleta abierta: sumarse no tiene cooldown (y se puede cambiar la apuesta)
         if game == "roulette" {
-            if self.current.as_ref().is_some_and(|c| c.item.game == "roulette" && c.phase == "betting") {
-                self.add_bet(user, &bet_text);
-                return true;
-            }
-            if let Some(pending) = self.queue.iter_mut().find(|q| q.game == "roulette") {
-                set_bet(&mut pending.bets, user, &bet_text);
+            let open = self.current.as_mut().filter(|c| c.item.game == "roulette" && c.phase == "betting").map(|c| &mut c.item);
+            if let Some(round) = open.or_else(|| self.queue.iter_mut().find(|q| q.game == "roulette")) {
+                if let Some(own) = round.bets.iter_mut().find(|b| b.key == key) {
+                    own.bet = bet_text;
+                    self.changed = true;
+                    return true;
+                }
+                if !test && !charge(user, platform) {
+                    self.log(format!("△ @{user} no tiene puntos suficientes para jugar"));
+                    return false;
+                }
+                let line = format!("○ @{user} apuesta {}", bet_label(&bet_text));
+                round.bets.push(Bet { key, user: user.to_string(), platform: platform.to_string(), bet: bet_text, paid: if test { 0 } else { self.cost } });
+                self.log(line);
                 self.changed = true;
                 return true;
             }
@@ -304,8 +335,14 @@ impl Casino {
             return false;
         }
         self.last_play.insert(key.clone(), now);
-        let bets = if game == "roulette" { vec![(user.to_string(), bet_text)] } else { Vec::new() };
-        self.queue.push(Item { game: game.to_string(), user: user.to_string(), key, bets });
+        let paid = if test { 0 } else { self.cost };
+        let (user, platform) = (user.to_string(), platform.to_string());
+        let (bets, paid) = if game == "roulette" {
+            (vec![Bet { key: key.clone(), user: user.clone(), platform: platform.clone(), bet: bet_text, paid }], 0)
+        } else {
+            (Vec::new(), paid)
+        };
+        self.queue.push(Item { game: game.to_string(), user, platform, key, paid, bets });
         self.changed = true;
         if self.current.is_none() {
             self.next(now);
@@ -368,18 +405,27 @@ impl Casino {
             let line = format!("△ Partida de {} cancelada", game_name(&cur.item.game).to_lowercase());
             self.log(line);
         }
+        self.refund_current();
         self.next(now);
     }
 
     pub fn clear(&mut self) {
-        self.queue.clear();
+        self.refund_current();
+        self.refunds.extend(self.queue.drain(..).flat_map(|q| q.refunds()));
         self.current = None;
         self.changed = true;
     }
 
-    fn win(&mut self, user: &str) {
+    /// Devuelve lo pagado si la partida que está en la mesa todavía no tiene resultado.
+    fn refund_current(&mut self) {
+        if let Some(cur) = self.current.as_ref().filter(|c| matches!(c.phase.as_str(), "betting" | "playing" | "dealer")) {
+            self.refunds.extend(cur.item.refunds());
+        }
+    }
+
+    fn win(&mut self, platform: &str, user: &str) {
         *self.wins.entry(user.to_string()).or_default() += 1;
-        self.won.push(user.to_string());
+        self.won.push((platform.to_string(), user.to_string()));
     }
 
     pub fn top_winners(&self, count: usize) -> Vec<(String, u32)> {
@@ -422,7 +468,7 @@ impl Casino {
         };
         let line = format!("○ Tragamonedas de @{}: {} — {text}", item.user, names.join(" "));
         if matches!(outcome, "jackpot" | "win") {
-            self.win(&item.user);
+            self.win(&item.platform, &item.user);
         }
         self.log(line);
         self.current = Some(Current { item, id: self.seq, symbols, reels, outcome: outcome.to_string(), phase: "spin".into(), until: Some(now + SPIN_SECONDS + SLOTS_RESULT_SECONDS), ..Default::default() });
@@ -436,20 +482,11 @@ impl Casino {
         self.changed = true;
     }
 
-    fn add_bet(&mut self, user: &str, bet: &str) {
-        let Some(cur) = self.current.as_mut() else { return };
-        let new = !cur.item.bets.iter().any(|(u, _)| u == user);
-        set_bet(&mut cur.item.bets, user, bet);
-        if new {
-            self.log(format!("○ @{user} apuesta {}", bet_label(bet)));
-        }
-        self.changed = true;
-    }
-
     fn spin_roulette(&mut self, now: f64) {
         let n = self.rng.random_range(0..37);
         let Some(cur) = self.current.as_mut() else { return };
-        let winners: Vec<String> = cur.item.bets.iter().filter(|(_, b)| bet_wins(b, n)).map(|(u, _)| u.clone()).collect();
+        let lucky: Vec<(String, String)> = cur.item.bets.iter().filter(|b| bet_wins(&b.bet, n)).map(|b| (b.platform.clone(), b.user.clone())).collect();
+        let winners: Vec<String> = lucky.iter().map(|(_, u)| u.clone()).collect();
         cur.phase = "spin".into();
         cur.number = n;
         cur.color = number_color(n).to_string();
@@ -460,7 +497,7 @@ impl Casino {
             "black" => "negro",
             _ => "verde",
         };
-        winners.iter().for_each(|u| self.win(u));
+        lucky.iter().for_each(|(platform, user)| self.win(platform, user));
         let who = if winners.is_empty() { "nadie".to_string() } else { winners.iter().map(|u| format!("@{u}")).collect::<Vec<_>>().join(", ") };
         self.log(format!("○ Ruleta: salió el {n} {color}. Acertaron: {who}"));
         self.changed = true;
@@ -481,9 +518,9 @@ impl Casino {
         }
     }
 
-    fn bj_action(&mut self, user: &str, hit: bool, now: f64) {
+    fn bj_action(&mut self, key: &str, hit: bool, now: f64) {
         let timeout = self.timeout();
-        let Some(cur) = self.current.as_mut().filter(|c| c.item.game == "blackjack" && c.phase == "playing" && c.item.user.to_lowercase() == user.to_lowercase()) else { return };
+        let Some(cur) = self.current.as_mut().filter(|c| c.item.game == "blackjack" && c.phase == "playing" && c.item.key == key) else { return };
         if !hit {
             self.bj_stand(now);
             return;
@@ -536,7 +573,7 @@ impl Casino {
         cur.phase = "done".into();
         cur.result = Some(result.to_string());
         cur.until = Some(now + BJ_RESULT_SECONDS);
-        let user = cur.item.user.clone();
+        let (platform, user) = (cur.item.platform.clone(), cur.item.user.clone());
         let line = format!(
             "○ Blackjack de @{user}: {} ({}) contra {} ({}) — {}",
             cards_text(&cur.player),
@@ -546,7 +583,7 @@ impl Casino {
             result_name(result)
         );
         if matches!(result, "win" | "blackjack") {
-            self.win(&user);
+            self.win(&platform, &user);
         }
         self.log(line);
         self.changed = true;
@@ -572,7 +609,7 @@ impl Casino {
             }
             "roulette" => {
                 let bets = &cur.item.bets;
-                let last: Vec<Value> = bets[bets.len().saturating_sub(5)..].iter().map(|(u, b)| json!({ "user": u, "bet": bet_label(b) })).collect();
+                let last: Vec<Value> = bets[bets.len().saturating_sub(5)..].iter().map(|b| json!({ "user": b.user, "bet": bet_label(&b.bet) })).collect();
                 out["left"] = json!(cur.left);
                 out["count"] = json!(bets.len());
                 out["bets"] = json!(last);
@@ -708,6 +745,30 @@ mod tests {
             }
             assert_eq!(e.state()["phase"], "done");
         }
+    }
+
+    #[test]
+    fn cada_apuesta_de_la_ruleta_se_cobra_una_vez_y_se_devuelve_si_se_cancela() {
+        let mut e = engine();
+        e.cost = 50;
+        let mut charged = Vec::new();
+        for (user, text) in [("ana", "!ruleta rojo"), ("beto", "!ruleta negro"), ("beto", "!ruleta par")] {
+            e.handle_chat(&chat(user, text), 0.0, &mut |u, _| {
+                charged.push(u.to_string());
+                true
+            });
+        }
+        assert_eq!(charged, ["ana", "beto"], "cambiar la apuesta no se vuelve a cobrar");
+        e.handle_chat(&chat("cami", "!ruleta rojo"), 1.0, &mut |_, _| false);
+        assert_eq!(e.state()["count"], 2, "sin puntos no se suma a la ronda");
+        e.handle_chat(&chat("dani", "!slots"), 1.0, &mut |_, _| true);
+        e.clear();
+        let back = |user: &str| ("kick".to_string(), user.to_string(), 50);
+        assert_eq!(e.take_refunds(), [back("ana"), back("beto"), back("dani")]);
+        // Con el resultado a la vista ya no se devuelve
+        e.handle_chat(&chat("eva", "!slots"), 2.0, &mut |_, _| true);
+        e.cancel_current(3.0);
+        assert!(e.take_refunds().is_empty());
     }
 
     #[test]

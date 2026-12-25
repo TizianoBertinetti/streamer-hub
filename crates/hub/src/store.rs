@@ -89,7 +89,12 @@ pub(crate) fn load_state(path: &Path) -> (Option<Value>, bool) {
         return (None, false);
     }
     let _ = replace_file(path, &path.with_extension("json.danado"));
-    (read_object(&backup_path(path)), true)
+    let value = read_object(&backup_path(path));
+    // Se guarda ya: si se cierra sin cambios, la próxima vez no habría archivo y se empezaría de cero
+    if let Some(value) = &value {
+        let _ = write_object(path, value);
+    }
+    (value, true)
 }
 
 /// Guarda el estado de una herramienta, dejando el anterior como `.json.bak`.

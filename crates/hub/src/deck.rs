@@ -58,7 +58,7 @@ pub fn find_action(id: &str) -> Option<&'static Action> {
 }
 
 pub fn default_settings() -> Value {
-    json!({ "buttons": [], "rules": [], "sound_feedback": false })
+    json!({ "buttons": [], "rules": [], "sound_feedback": false, "panic": null })
 }
 
 /// Una acción para ejecutar ahora.
@@ -91,6 +91,17 @@ pub struct Saved {
     pub videoshare: bool,
 }
 
+impl Saved {
+    pub fn to_json(self) -> Value {
+        json!({ "tts": self.tts, "alerts": self.alerts, "videoshare": self.videoshare })
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        let on = |key: &str| value[key].as_bool();
+        Some(Saved { tts: on("tts")?, alerts: on("alerts")?, videoshare: on("videoshare")? })
+    }
+}
+
 pub struct Deck {
     pub buttons: Vec<Value>,
     pub rules: Vec<Value>,
@@ -111,7 +122,7 @@ impl Deck {
         let buttons = (0..total)
             .map(|id| saved.iter().find(|b| b["id"] == id).cloned().unwrap_or_else(|| json!({ "id": id, "label": format!("Botón {}", id + 1), "action_id": "", "hotkey": "", "params": {} })))
             .collect();
-        Deck { buttons, rules: settings["rules"].as_array().cloned().unwrap_or_default(), panic: None, timers: Vec::new(), orders: Vec::new(), logs: Vec::new() }
+        Deck { buttons, rules: settings["rules"].as_array().cloned().unwrap_or_default(), panic: Saved::from_json(&settings["panic"]), timers: Vec::new(), orders: Vec::new(), logs: Vec::new() }
     }
 
     pub fn take_orders(&mut self) -> Vec<Order> {
@@ -218,6 +229,13 @@ pub fn beep(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_panico_sobrevive_a_cerrar_la_app() {
+        let saved = Saved { tts: true, alerts: false, videoshare: true };
+        assert_eq!(Deck::new(&json!({ "panic": saved.to_json() })).panic, Some(saved));
+        assert_eq!(Deck::new(&default_settings()).panic, None);
+    }
 
     fn deck() -> Deck {
         Deck::new(&json!({

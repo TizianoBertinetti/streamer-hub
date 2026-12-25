@@ -41,7 +41,7 @@ function ownedElsewhere(id) {
 // ---------------------------------------------------------------------------
 // Personajes
 // ---------------------------------------------------------------------------
-function render(state) {
+function render(state, periodic = false) {
     lastState = state;
     document.body.classList.toggle('no-subs', state.subtitles === false);
     document.body.classList.toggle('only-talking', state.only_talking !== false);
@@ -53,7 +53,7 @@ function render(state) {
     for (const c of list) {
         const key = JSON.stringify(c);
         // Un Live2D que falló (por ejemplo, sin el motor) se vuelve a armar con cada estado nuevo
-        if (actors[c.id] && actors[c.id].key === key && !actors[c.id].failed) continue;
+        if (actors[c.id] && actors[c.id].key === key && (periodic || !actors[c.id].failed)) continue;
         if (actors[c.id]) removeActor(c.id);
         actors[c.id] = createActor(c, key);
     }
@@ -391,7 +391,7 @@ if (onlyChar && !isPreview) {
     setInterval(claim, 4000);
 }
 // Si la fuente propia se cerró, el personaje vuelve al overlay general
-setInterval(() => { if (lastState && !onlyChar) render(lastState); }, 5000);
+setInterval(() => { if (lastState && !onlyChar) render(lastState, true); }, 5000);
 socket.on('aichar_stop', () => {
     stopSpeech(false);
     Object.values(actors).forEach(a => hideBubble(a, 0));
