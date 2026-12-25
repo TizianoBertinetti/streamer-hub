@@ -803,6 +803,8 @@ impl Chaos {
     pub fn refresh_game_voting(&mut self) {
         if self.phase == "voting" {
             self.send_votes(VOTE_UNDETERMINED);
+        } else if self.phase == "cooldown" && self.vote_source() == "app" && !self.picked.is_empty() {
+            self.send_votes(self.picked.iter().map(|i| 1i64 << i).sum());
         }
     }
 
@@ -1104,7 +1106,16 @@ impl Chaos {
     }
 
     /// Lanza los efectos de eventos de a uno, separados por `events.gap` segundos.
+    /// Lo que se manda con el juego cerrado o el mod apagado se pierde.
+    fn game_ready(&self) -> bool {
+        self.connected && self.mod_enabled != Some(false)
+    }
+
+    /// Los eventos esperan en la cola hasta que el juego los pueda recibir.
     fn run_events(&mut self) {
+        if !self.game_ready() {
+            return;
+        }
         if self.event_wait > 0 {
             self.event_wait -= 1;
             return;
@@ -1146,7 +1157,7 @@ impl Chaos {
     /// El canje ya gastó los puntos: si no se puede lanzar en el momento, espera en la cola.
     fn handle_reward(&mut self, title: &str, user: &str) {
         let wanted = self.settings["rapid_fire_reward"].as_str().unwrap_or("").trim().to_lowercase();
-        if wanted.is_empty() || title.trim().to_lowercase() != wanted || self.trigger_rapid_fire() {
+        if wanted.is_empty() || title.trim().to_lowercase() != wanted || (self.game_ready() && self.trigger_rapid_fire()) {
             return;
         }
         self.queue_reward(&format!("@{user}"));
@@ -1523,6 +1534,41 @@ mod tests {
         assert!(e.take_fired()[0]["subtext"].as_str().unwrap().contains("@ana"));
         e.handle_alert(&alert(AlertInput { kind: "gift", platform: "kick", username: "ana".into(), amount: Some(1.0), ..Default::default() }));
         assert_eq!(e.pending_events(), 0);
+    }
+
+    #[test]
+    fn con_el_juego_cerrado_nada_se_gasta() {
+        let mut e = engine();
+        e.start();
+        let sub = alert(AlertInput { kind: "sub", platform: "kick", username: "ana".into(), ..Default::default() });
+        let mut reward = chat("ana", "");
+        reward.kind = Some("reward".into());
+        reward.reward_title = Some("rapid fire".into());
+        for (connected, enabled) in [(false, None), (true, Some(false))] {
+            (e.connected, e.mod_enabled) = (connected, enabled);
+            e.events.clear();
+            e.handle_alert(&sub);
+            e.handle_chat(&reward);
+            run(&mut e, 3);
+            assert_eq!((e.phase.as_str(), e.pending_events()), ("voting", 2), "conectado: {connected}");
+        }
+        e.mod_enabled = Some(true);
+        run(&mut e, 1);
+        assert_eq!(e.pending_events(), 1);
+    }
+
+    #[test]
+    fn ocultar_la_votacion_vale_tambien_en_la_espera() {
+        let mut e = engine();
+        e.start();
+        e.finish_vote();
+        e.set_phase("cooldown", 20);
+        e.take_outgoing();
+        e.settings["game_voting"] = json!(false);
+        e.refresh_game_voting();
+        let sent = e.take_outgoing();
+        assert!(sent[0]["data"]["effects"].as_array().unwrap().iter().all(|name| name == ""));
+        assert!(sent[0]["data"]["pickedChoice"].as_i64().unwrap() > 0, "sigue marcando al ganador");
     }
 
     #[test]
