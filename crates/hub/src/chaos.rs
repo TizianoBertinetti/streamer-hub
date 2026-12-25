@@ -1034,7 +1034,7 @@ impl Chaos {
                 self.chatters.pop_front();
             }
         }
-        if self.phase != "voting" || self.vote_source() != "app" {
+        if !self.running() || self.vote_source() != "app" {
             return;
         }
         let platform = message.platform.key();
@@ -1043,9 +1043,12 @@ impl Chaos {
         }
         if message.kind.as_deref() == Some("reward") {
             if let Some(title) = message.reward_title.as_deref().filter(|t| !t.is_empty()) {
-                self.handle_reward(title);
+                self.handle_reward(title, user);
                 return;
             }
+        }
+        if self.phase != "voting" {
+            return;
         }
         let Some(index) = parse_vote(&message.message).filter(|i| *i < self.options.len()) else { return };
         if self.voters.insert(format!("{platform}:{}", message.username.to_lowercase())) {
@@ -1120,11 +1123,19 @@ impl Chaos {
         self.changed = true;
     }
 
-    fn handle_reward(&mut self, title: &str) {
+    /// El canje ya gastó los puntos: si no se puede lanzar en el momento, espera en la cola.
+    fn handle_reward(&mut self, title: &str, user: &str) {
         let wanted = self.settings["rapid_fire_reward"].as_str().unwrap_or("").trim().to_lowercase();
-        if !wanted.is_empty() && title.trim().to_lowercase() == wanted {
-            self.trigger_rapid_fire();
+        if wanted.is_empty() || title.trim().to_lowercase() != wanted || self.trigger_rapid_fire() {
+            return;
         }
+        if self.events.len() >= EVENT_QUEUE_MAX {
+            self.log(false, format!("Cola de eventos llena: se descartó el canje de @{user}."));
+            return;
+        }
+        self.events.push_back(QueuedEvent { action: "rapid_fire".into(), subtext: format!("Canje de @{user}") });
+        self.log(true, format!("Canje de @{user}: el fuego rápido sale en la próxima votación."));
+        self.changed = true;
     }
 
     pub fn trigger_rapid_fire(&mut self) -> bool {
@@ -1432,6 +1443,34 @@ mod tests {
         assert!(e.take_fired()[0]["subtext"].as_str().unwrap().contains("@ana"));
         e.handle_alert(&alert(AlertInput { kind: "gift", platform: "kick", username: "ana".into(), amount: Some(1.0), ..Default::default() }));
         assert_eq!(e.pending_events(), 0);
+    }
+
+    #[test]
+    fn un_canje_entre_votaciones_espera_a_la_proxima() {
+        let mut e = engine();
+        e.settings["two_phase"] = json!(true);
+        e.settings["vote_window"] = json!(10);
+        e.settings["interval"] = json!(10);
+        let reward = |user: &str| {
+            let mut m = chat(user, "");
+            m.kind = Some("reward".into());
+            m.reward_title = Some("rapid fire".into());
+            m
+        };
+        e.handle_chat(&reward("ana"));
+        assert_eq!(e.pending_events(), 0, "sin empezar no se guarda");
+        assert!(e.start());
+        run(&mut e, 10);
+        assert_eq!(e.phase, "cooldown");
+        e.handle_chat(&reward("ana"));
+        assert_eq!((e.phase.as_str(), e.pending_events()), ("cooldown", 1));
+        for _ in 0..30 {
+            run(&mut e, 1);
+            if e.phase == "rapid_fire" {
+                break;
+            }
+        }
+        assert_eq!((e.phase.as_str(), e.pending_events()), ("rapid_fire", 0), "los puntos gastados no se pierden");
     }
 
     #[test]
