@@ -171,6 +171,7 @@ impl History {
     }
 }
 
+#[allow(clippy::needless_update)] // en los Chaos, AlertInput no tiene más campos que estos
 fn emit(bus: &Bus, item: ChatItem) {
     let mut msg = ChatMessage::plain(
         Platform::Youtube,
