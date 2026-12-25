@@ -3,6 +3,8 @@
 //! Dos modos: pulsar para hablar y siempre escuchando (corta cada frase por silencio). El audio se
 //! convierte a 16 kHz mono, que es lo que espera Whisper.
 
+mod worker;
+
 use crate::whisper::{self, Whisper};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
@@ -177,13 +179,16 @@ pub fn parse_wav(bytes: &[u8]) -> Option<(usize, usize, Vec<f32>)> {
         let start = position + 8;
         let end = (start + size).min(bytes.len());
         match &bytes[position..position + 4] {
-            b"fmt " if end - start >= 16 => {
+            b"fmt " if end >= start + 16 => {
                 let word = |at: usize| u16::from_le_bytes([bytes[start + at], bytes[start + at + 1]]);
                 let rate = u32::from_le_bytes(bytes[start + 4..start + 8].try_into().ok()?) as usize;
                 format = Some((word(0), word(2) as usize, rate, word(14)));
             }
             b"data" => {
                 let (tag, channels, rate, bits) = format?;
+                if rate == 0 {
+                    return None;
+                }
                 let body = &bytes[start..end];
                 let float = tag == 3 || (tag == 0xFFFE && bits == 32);
                 let samples: Vec<f32> = match bits {
@@ -301,242 +306,19 @@ pub enum MicEvent {
     Installed(Result<(), String>),
 }
 
-enum Input {
-    Order(MicOrder),
-    Samples(Vec<f32>),
-    Transcribed(Result<String, String>),
-    /// Se cortó ese micrófono (lo desenchufaron).
-    Lost(u64),
-    /// Toca volver a probar.
-    Retry,
-}
-
 /// Se le mandan órdenes al micrófono.
 #[derive(Clone)]
-pub struct MicControl(Sender<Input>);
+pub struct MicControl(Sender<worker::Input>);
 
 impl MicControl {
     pub fn send(&self, order: MicOrder) {
-        let _ = self.0.send(Input::Order(order));
+        let _ = self.0.send(worker::Input::Order(order));
     }
 }
 
-fn input_stream<T>(device: &cpal::Device, config: &cpal::StreamConfig, tx: Sender<Input>, id: u64) -> Result<cpal::Stream, String>
-where
-    T: SizedSample,
-    f32: FromSample<T>,
-{
-    let (channels, rate) = (config.channels as usize, config.sample_rate.0 as usize);
-    let lost = tx.clone();
-    device
-        .build_input_stream(
-            config,
-            move |data: &[T], _| {
-                let samples: Vec<f32> = data.iter().map(|s| s.to_sample::<f32>()).collect();
-                let _ = tx.send(Input::Samples(to_mono(&samples, channels, rate, RATE)));
-            },
-            move |e| {
-                tracing::warn!("Micrófono: {e}");
-                let _ = lost.send(Input::Lost(id));
-            },
-            None,
-        )
-        .map_err(|e| e.to_string())
-}
-
-fn open(name: &str, tx: Sender<Input>, id: u64) -> Result<cpal::Stream, String> {
-    let host = cpal::default_host();
-    let chosen = if name.is_empty() { None } else { host.input_devices().ok().and_then(|mut list| list.find(|d| d.name().is_ok_and(|n| n == name))) };
-    let device = chosen.or_else(|| host.default_input_device()).ok_or("No se encontró ningún micrófono.")?;
-    let supported = device.default_input_config().map_err(|e| e.to_string())?;
-    let config = supported.config();
-    let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => input_stream::<f32>(&device, &config, tx, id),
-        cpal::SampleFormat::I16 => input_stream::<i16>(&device, &config, tx, id),
-        cpal::SampleFormat::U16 => input_stream::<u16>(&device, &config, tx, id),
-        cpal::SampleFormat::I32 => input_stream::<i32>(&device, &config, tx, id),
-        cpal::SampleFormat::U8 => input_stream::<u8>(&device, &config, tx, id),
-        other => Err(format!("Formato de micrófono no soportado: {other}")),
-    }?;
-    stream.play().map_err(|e| e.to_string())?;
-    Ok(stream)
-}
-
-/// Guarda el audio en un archivo temporal para Whisper.
-fn write_samples(samples: &[f32]) -> Result<PathBuf, String> {
-    let path = std::env::temp_dir().join(format!("hub_mic_{}.f32", std::process::id()));
-    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path)
-}
-
 /// Arranca el hilo del micrófono. Llamar desde adentro del runtime de tokio.
-#[allow(unused_assignments)]
 pub fn spawn(whisper: Whisper, emit: impl Fn(MicEvent) + Send + Sync + 'static) -> MicControl {
-    let (tx, rx) = channel::<Input>();
-    let control = MicControl(tx.clone());
-    let runtime = tokio::runtime::Handle::current();
-    let emit = Arc::new(emit);
-    std::thread::spawn(move || {
-        let mut gate = Gate::default();
-        let mut config = MicConfig::default();
-        // Se guarda solo para que siga abierto: soltarlo cierra el micrófono
-        let mut _stream: Option<cpal::Stream> = None;
-        let mut last_level = Instant::now();
-        // Cada apertura lleva su número: un aviso atrasado de la anterior no corta la nueva
-        let mut opened_id = 0;
-        loop {
-            let input = if config.mode == MicMode::Always && _stream.is_none() {
-                match rx.recv_timeout(MIC_RETRY) {
-                    Ok(input) => input,
-                    Err(RecvTimeoutError::Timeout) => Input::Retry,
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-            } else {
-                match rx.recv() {
-                    Ok(input) => input,
-                    Err(_) => break,
-                }
-            };
-            let out = match input {
-                Input::Order(MicOrder::Configure(next)) => {
-                    let closed = next.mode == MicMode::Always && _stream.is_none();
-                    let reopen = closed || next.device != config.device || next.mode != config.mode;
-                    config = next;
-                    gate.mode = config.mode;
-                    gate.threshold = config.threshold;
-                    if reopen {
-                        opened_id += 1;
-                        _stream = None;
-                        gate.reset();
-                        match config.mode {
-                            MicMode::Off => emit(MicEvent::State("off")),
-                            // Pulsando no se abre hasta que hace falta: Windows no lo muestra en uso todo el tiempo
-                            MicMode::Push => emit(MicEvent::State("ready")),
-                            MicMode::Always => match open(&config.device, tx.clone(), opened_id) {
-                                Ok(opened) => {
-                                    _stream = Some(opened);
-                                    emit(MicEvent::State("ready"));
-                                }
-                                Err(e) => {
-                                    emit(MicEvent::Log(format!("× {e}")));
-                                    emit(MicEvent::State("error"));
-                                }
-                            },
-                        }
-                    }
-                    GateOut::Nothing
-                }
-                Input::Order(MicOrder::TogglePush) if config.mode == MicMode::Push && !gate.busy => {
-                    if gate.recording() {
-                        _stream = None;
-                        gate.end()
-                    } else {
-                        opened_id += 1;
-                        match open(&config.device, tx.clone(), opened_id) {
-                            Ok(opened) => {
-                                _stream = Some(opened);
-                                gate.begin();
-                                GateOut::Began
-                            }
-                            Err(e) => {
-                                emit(MicEvent::Log(format!("× {e}")));
-                                emit(MicEvent::State("error"));
-                                GateOut::Nothing
-                            }
-                        }
-                    }
-                }
-                Input::Order(MicOrder::TogglePush) => GateOut::Nothing,
-                Input::Lost(id) => {
-                    if id == opened_id && _stream.is_some() {
-                        _stream = None;
-                        gate.reset();
-                        emit(MicEvent::Level(0.0));
-                        emit(MicEvent::Log("× Se cortó el micrófono: fijate que siga enchufado.".to_string()));
-                        emit(MicEvent::State("error"));
-                    }
-                    GateOut::Nothing
-                }
-                Input::Retry => {
-                    opened_id += 1;
-                    if let Ok(opened) = open(&config.device, tx.clone(), opened_id) {
-                        _stream = Some(opened);
-                        emit(MicEvent::Log("○ Volvió el micrófono.".to_string()));
-                        emit(MicEvent::State(if gate.busy { "transcribing" } else { "ready" }));
-                    }
-                    GateOut::Nothing
-                }
-                Input::Order(MicOrder::Speaking(speaking)) => {
-                    gate.muted = speaking && config.mute_while_speaking;
-                    GateOut::Nothing
-                }
-                Input::Order(MicOrder::Check) => {
-                    let emit = emit.clone();
-                    runtime.spawn(async move { emit(MicEvent::Available(whisper::available().await)) });
-                    GateOut::Nothing
-                }
-                Input::Order(MicOrder::Install(dir, model)) => {
-                    let emit = emit.clone();
-                    runtime.spawn(async move {
-                        let (progress, shown) = (emit.clone(), std::sync::atomic::AtomicI64::new(-1));
-                        // Un aviso por cada 1 %: los pedazos de la bajada son muchos
-                        let result = whisper::install_engine(&dir, &model, move |f| {
-                            let percent = (f * 100.0) as i64;
-                            if shown.swap(percent, std::sync::atomic::Ordering::Relaxed) != percent {
-                                progress(MicEvent::Installing(f));
-                            }
-                        })
-                        .await;
-                        emit(MicEvent::Available(whisper::available().await));
-                        emit(MicEvent::Installed(result));
-                    });
-                    GateOut::Nothing
-                }
-                Input::Samples(samples) => {
-                    if last_level.elapsed() >= LEVEL_EVERY {
-                        last_level = Instant::now();
-                        emit(MicEvent::Level((rms(&samples) * 8.0).min(1.0)));
-                    }
-                    gate.feed(&samples)
-                }
-                Input::Transcribed(result) => {
-                    gate.busy = false;
-                    emit(MicEvent::State(if config.mode == MicMode::Off { "off" } else { "ready" }));
-                    match result {
-                        Ok(text) if !text.is_empty() => emit(MicEvent::Heard(text)),
-                        Ok(_) => {}
-                        Err(e) => emit(MicEvent::Log(format!("× Whisper: {e}"))),
-                    }
-                    GateOut::Nothing
-                }
-            };
-            match out {
-                GateOut::Nothing => {}
-                GateOut::Began => emit(MicEvent::State("recording")),
-                GateOut::Dropped => emit(MicEvent::State("ready")),
-                GateOut::Phrase(samples) => {
-                    if config.mode == MicMode::Push {
-                        _stream = None;
-                    }
-                    emit(MicEvent::State("transcribing"));
-                    let (whisper, done, model, language) = (whisper.clone(), tx.clone(), config.model.clone(), config.language.clone());
-                    runtime.spawn(async move {
-                        let result = match write_samples(&samples) {
-                            Ok(path) => {
-                                let heard = whisper.transcribe(&path, &model, &language, false).await.map(|t| t.text);
-                                let _ = std::fs::remove_file(&path);
-                                heard
-                            }
-                            Err(e) => Err(e),
-                        };
-                        let _ = done.send(Input::Transcribed(result));
-                    });
-                }
-            }
-        }
-    });
-    control
+    worker::spawn(whisper, emit)
 }
 
 #[cfg(test)]
@@ -630,6 +412,10 @@ mod tests {
         let (_, _, floats) = parse_wav(&wav(32, 3, &0.25f32.to_le_bytes())).unwrap();
         assert_eq!(floats, [0.25]);
         assert!(parse_wav(b"no es un wav").is_none());
+        // Un encabezado roto se rechaza en vez de dividir por cero al remuestrear
+        let mut broken = wav(16, 1, &16_384i16.to_le_bytes());
+        broken[24..28].fill(0);
+        assert!(parse_wav(&broken).is_none());
     }
 
     #[test]
