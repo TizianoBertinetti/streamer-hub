@@ -69,6 +69,7 @@ use hub::tts_service::{self, TtsCommand, TtsControl, TtsState};
 use hub::{Bus, ChatMessage, Config, HubEvent, Platform, PlatformStatus};
 use kit::*;
 use network::network;
+use serde_json::Value;
 use settings_page::NetCommand;
 use shell::{content, sidebar, status_bar};
 use std::cell::Cell;
@@ -79,7 +80,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use theme::*;
 use ui::{Row, Ui};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 pub const MAX_CHAT: usize = 200;
 
@@ -118,74 +119,7 @@ fn main() {
     let minimized = std::env::args().any(|a| a == win::MINIMIZED_ARG) || saved["start_minimized"].as_bool().unwrap_or(false);
     win::repair_autostart();
     win::start(saved["tray"].as_bool().unwrap_or(false), minimized);
-    // El editor del lienzo guarda por el canal interno del panel web
-    if let Some((c, tool)) = config.as_ref().ok().and_then(|c| Some((c, c.tools.iter().find(|t| t.id == "canvas")?))) {
-        canvas_page::install(c.clone(), net_tx.clone(), format!("http://127.0.0.1:{}/", tool.port));
-    }
-    let voices_add = voices_page::VoicesAdd::new(net_tx.clone());
-    let images = images::Images::new(net_tx.clone());
-    let chatmod = config.as_ref().ok().map(|c| chatmod_page::ChatModPage::new(c.clone(), net_tx.clone()));
-    if let Ok(c) = &config {
-        let _ = net_tx.send(NetCommand::FetchProfile(c.kick_profile()));
-    }
-    let alerts = config.as_ref().ok().map(|c| alerts_page::AlertsForm::new(c.clone(), net_tx.clone()));
-    let subathon = config.as_ref().ok().map(|c| subathon_page::SubathonPage::new(c.clone(), net_tx.clone()));
-    let community = config.as_ref().ok().map(|c| community_page::CommunityPage::new(c.clone(), net_tx.clone()));
-    let points = config.as_ref().ok().map(|c| points_page::PointsPage::new(c.clone(), net_tx.clone()));
-    let emotes = config.as_ref().ok().map(|c| emotes_page::EmotesPage::new(c.clone(), net_tx.clone()));
-    if let (Some(page), Some(points)) = (&emotes, &points) {
-        points.casino.borrow_mut().emotes = page.pool();
-    }
-    let videoshare = config.as_ref().ok().map(|c| videoshare_page::VideoPage::new(c.clone(), net_tx.clone()));
-    let kickplays = config.as_ref().ok().map(|c| kickplays_page::KickPlaysPage::new(c.clone(), net_tx.clone()));
-    let chaos = config.as_ref().ok().map(|c| chaos_page::ChaosPage::new(c.clone(), net_tx.clone()));
-    let deck = config.as_ref().ok().map(|c| deck_page::DeckPage::new(c.clone(), net_tx.clone()));
-    let aichar = config.as_ref().ok().map(|c| aichar_page::AiCharPage::new(c.clone(), net_tx.clone()));
-    let clipper = config.as_ref().ok().map(|c| clipper_page::ClipperPage::new(c.clone(), net_tx.clone()));
-    let nowplaying = config.as_ref().ok().map(|c| nowplaying_page::NowPlayingPage::new(c.clone(), net_tx.clone()));
-    let media = nowplaying.as_ref().map(|page| page.watching.clone());
-    let themes = config.as_ref().ok().map(|c| themes_page::ThemesPage::new(c.clone(), net_tx.clone()));
-    let commands = config.as_ref().ok().map(|c| commands_page::CommandsPage::new(c.clone(), net_tx.clone()));
-    let chat_look = config.as_ref().ok().map(|c| chat_look_page::ChatLookPage::new(c.clone(), net_tx.clone()));
-    let form = config.clone().map(|c| settings_page::SettingsForm::new(c, net_tx, look.clone()));
-    let welcome = form.as_ref().is_ok_and(|form| form.should_welcome());
-    let mut ui = Ui::new(tts_control, tts_page::TtsForm::new(&tts_settings), voices_add, images, look, form);
-    ui.chatmod = chatmod;
-    ui.alerts = alerts;
-    ui.subathon = subathon;
-    ui.community = community;
-    ui.points = points;
-    ui.emotes = emotes;
-    ui.videoshare = videoshare;
-    // Los puntos, las metas y los clips se guardan cada tanto: al cerrar faltan los últimos
-    if let Some(page) = ui.points.clone() {
-        win::on_exit(move || page.close());
-    }
-    if let Some(page) = ui.community.clone() {
-        win::on_exit(move || page.save_stats());
-    }
-    if let Some(page) = clipper.clone() {
-        win::on_exit(move || page.engine.borrow_mut().library.save_pending());
-    }
-    // Al cerrar hay que soltar las teclas de Kick Plays antes de que termine el proceso
-    if let Some(page) = kickplays.clone() {
-        win::on_exit(move || {
-            page.engine.borrow().release_now();
-        });
-    }
-    ui.kickplays = kickplays;
-    ui.chaos = chaos;
-    ui.deck = deck;
-    ui.aichar = aichar;
-    ui.clipper = clipper;
-    ui.nowplaying = nowplaying;
-    tour::install(&ui);
-    if welcome {
-        tour::start();
-    }
-    ui.themes = themes;
-    ui.commands = commands;
-    ui.chat_look = chat_look;
+    let (ui, media) = build_ui(&config, tts_control, &tts_settings, look, net_tx);
     let theme = uplifto();
 
     AppBuilder::new()
@@ -208,29 +142,104 @@ fn main() {
                     let slot = ui.look.window.clone();
                     move |handle| *slot.borrow_mut() = Some(handle)
                 },
-                move |viewport: Size| -> BoxedWidget {
-                    ui.width.set(viewport.width);
-                    // Que el tema y el tamaño del texto vuelvan a dibujar todo
-                    let _ = (ui.look.dark.get(), ui.look.scale.get());
-                    let all: Vec<&tools::Tool> = tools::tools().collect();
-                    let tool = all[ui.tool.get().min(all.len() - 1)];
-                    let main_style = Style {
-                        flex_grow: 1.0,
-                        flex_shrink: 1.0,
-                        size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) },
-                        align_items: Some(AlignItems::Stretch),
-                        ..row(0.0)
-                    };
-                    let root = Style { size: LayoutSize { width: Dimension::Length(viewport.width), height: Dimension::Length(viewport.height) }, ..column(0.0) };
-                    ui.web.begin();
-                    let main = RawView::new(main_style).child(sidebar(&ui)).child(content(&ui, tool));
-                    ui.web.finish();
-                    let window = RawView::new(root).background(pal().paper).child(Box::new(main)).child(status_bar(&ui));
-                    Box::new(tour::layers(&ui, viewport).into_iter().fold(window, |window, layer| window.child(layer)))
-                },
+                move |viewport: Size| window_content(&ui, viewport),
             );
         })
         .run();
     win::shutdown();
     win::run_last_step();
+}
+
+type Net = UnboundedSender<NetCommand>;
+
+/// Una página, si la configuración se pudo leer.
+fn page<T>(config: &Result<Arc<Config>, String>, net: &Net, new: impl FnOnce(Arc<Config>, Net) -> T) -> Option<T> {
+    config.as_ref().ok().map(|c| new(c.clone(), net.clone()))
+}
+
+/// Arma todas las páginas, y deja anotado lo que cada una tiene que guardar o soltar al cerrar.
+fn build_ui(
+    config: &Result<Arc<Config>, String>,
+    tts_control: TtsControl,
+    tts_settings: &Value,
+    look: settings_page::Look,
+    net: Net,
+) -> (Ui, Option<Arc<AtomicBool>>) {
+    if let Ok(c) = config {
+        // El editor del lienzo guarda por el canal interno del panel web
+        if let Some(tool) = c.tools.iter().find(|t| t.id == "canvas") {
+            canvas_page::install(c.clone(), net.clone(), format!("http://127.0.0.1:{}/", tool.port));
+        }
+        let _ = net.send(NetCommand::FetchProfile(c.kick_profile()));
+    }
+    let form = config.clone().map(|c| settings_page::SettingsForm::new(c, net.clone(), look.clone()));
+    let welcome = form.as_ref().is_ok_and(|form| form.should_welcome());
+    let voices = voices_page::VoicesAdd::new(net.clone());
+    let mut ui = Ui::new(tts_control, tts_page::TtsForm::new(tts_settings), voices, images::Images::new(net.clone()), look, form);
+    ui.chatmod = page(config, &net, chatmod_page::ChatModPage::new);
+    ui.alerts = page(config, &net, alerts_page::AlertsForm::new);
+    ui.subathon = page(config, &net, subathon_page::SubathonPage::new);
+    ui.community = page(config, &net, community_page::CommunityPage::new);
+    ui.points = page(config, &net, points_page::PointsPage::new);
+    ui.emotes = page(config, &net, emotes_page::EmotesPage::new);
+    ui.videoshare = page(config, &net, videoshare_page::VideoPage::new);
+    ui.kickplays = page(config, &net, kickplays_page::KickPlaysPage::new);
+    ui.chaos = page(config, &net, chaos_page::ChaosPage::new);
+    ui.deck = page(config, &net, deck_page::DeckPage::new);
+    ui.aichar = page(config, &net, aichar_page::AiCharPage::new);
+    ui.clipper = page(config, &net, clipper_page::ClipperPage::new);
+    ui.nowplaying = page(config, &net, nowplaying_page::NowPlayingPage::new);
+    ui.themes = page(config, &net, themes_page::ThemesPage::new);
+    ui.commands = page(config, &net, commands_page::CommandsPage::new);
+    ui.chat_look = page(config, &net, chat_look_page::ChatLookPage::new);
+    if let (Some(emotes), Some(points)) = (&ui.emotes, &ui.points) {
+        points.casino.borrow_mut().emotes = emotes.pool();
+    }
+    save_on_exit(&ui);
+    tour::install(&ui);
+    if welcome {
+        tour::start();
+    }
+    let media = ui.nowplaying.as_ref().map(|page| page.watching.clone());
+    (ui, media)
+}
+
+fn save_on_exit(ui: &Ui) {
+    // Los puntos, las metas y los clips se guardan cada tanto: al cerrar faltan los últimos
+    if let Some(page) = ui.points.clone() {
+        win::on_exit(move || page.close());
+    }
+    if let Some(page) = ui.community.clone() {
+        win::on_exit(move || page.save_stats());
+    }
+    if let Some(page) = ui.clipper.clone() {
+        win::on_exit(move || page.engine.borrow_mut().library.save_pending());
+    }
+    // Al cerrar hay que soltar las teclas de Kick Plays antes de que termine el proceso
+    if let Some(page) = ui.kickplays.clone() {
+        win::on_exit(move || {
+            page.engine.borrow().release_now();
+        });
+    }
+}
+
+fn window_content(ui: &Ui, viewport: Size) -> BoxedWidget {
+    ui.width.set(viewport.width);
+    // Que el tema y el tamaño del texto vuelvan a dibujar todo
+    let _ = (ui.look.dark.get(), ui.look.scale.get());
+    let all: Vec<&tools::Tool> = tools::tools().collect();
+    let tool = all[ui.tool.get().min(all.len() - 1)];
+    let main_style = Style {
+        flex_grow: 1.0,
+        flex_shrink: 1.0,
+        size: LayoutSize { width: Dimension::Percent(1.0), height: Dimension::Length(0.0) },
+        align_items: Some(AlignItems::Stretch),
+        ..row(0.0)
+    };
+    let root = Style { size: LayoutSize { width: Dimension::Length(viewport.width), height: Dimension::Length(viewport.height) }, ..column(0.0) };
+    ui.web.begin();
+    let main = RawView::new(main_style).child(sidebar(ui)).child(content(ui, tool));
+    ui.web.finish();
+    let window = RawView::new(root).background(pal().paper).child(Box::new(main)).child(status_bar(ui));
+    Box::new(tour::layers(ui, viewport).into_iter().fold(window, |window, layer| window.child(layer)))
 }
