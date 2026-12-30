@@ -4,7 +4,10 @@
   "identifier": "ar.uplifto.streamerhub",
   "build": {
     "frontendDist": "../../ui/dist",
-    "devUrl": "http://localhost:5174"
+    "devUrl": "http://localhost:5174",
+    "windows": {
+      "staticVCRuntime": false
+    }
   },
   "app": {
     "windows": [
