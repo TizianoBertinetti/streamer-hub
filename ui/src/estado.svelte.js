@@ -8,10 +8,14 @@ export const app = $state({ listo: false, servidor: null, plataformas: {}, herra
 export const chat = $state({ lineas: [], recibidos: 0 });
 /** La pantalla abierta: qué herramienta es y sus datos, tal como los manda el motor. */
 export const pantalla = $state({ clave: "inicio", datos: null });
+/** La pestaña que quedó abierta en cada herramienta. */
+export const pestanas = new Map();
+/** La pestaña que hay que mostrar al llegar a una herramienta desde otra. */
+export const destino = $state({ pestana: null });
 export const aviso = $state({ texto: "", mal: false });
 
-/** Cómo se ve la app: queda guardado en esta PC. */
-export const tema = $state({ claro: false, tamano: "1", ...JSON.parse(localStorage.tema ?? "{}") });
+/** Cómo se ve la app: lo guarda el motor con los demás ajustes. */
+export const tema = $state({ oscuro: false, tamano: 1 });
 
 let reloj;
 export function avisar(texto, mal = false) {
@@ -28,19 +32,28 @@ export async function abrir(clave) {
   pantalla.datos = datos;
 }
 
+/** Abre una herramienta en una pestaña. */
+export async function irA(clave, pestana) {
+  destino.pestana = pestana;
+  if (clave !== pantalla.clave) await abrir(clave);
+}
+
 /**
- * Le pide algo a la herramienta abierta. Si falla, muestra el motivo y devuelve undefined.
+ * Le pide algo a una herramienta. Si falla, muestra el motivo y devuelve undefined.
  * `hecho` es el aviso cuando sale bien.
  */
-export async function pedir(accion, datos = {}, hecho = "") {
+export async function pedirA(clave, accion, datos = {}, hecho = "") {
   try {
-    const salida = await invoke("pedir", { clave: pantalla.clave, accion, datos });
+    const salida = await invoke("pedir", { clave, accion, datos });
     if (hecho) avisar(hecho);
     return salida ?? null;
   } catch (e) {
     avisar(String(e), true);
   }
 }
+
+/** Lo mismo, a la herramienta abierta. */
+export const pedir = (accion, datos, hecho) => pedirA(pantalla.clave, accion, datos, hecho);
 
 function sumarChat(lineas, recibidos) {
   chat.lineas = [...chat.lineas, ...lineas].slice(-MAX_CHAT);
@@ -55,8 +68,9 @@ export async function conectar() {
     if (payload.clave === pantalla.clave && pantalla.datos) Object.assign(pantalla.datos, payload.datos);
   });
   const todo = await invoke("empezar");
+  Object.assign(tema, todo.tema);
   Object.assign(app, todo.general, { listo: true });
   chat.lineas = todo.chat.lineas;
   chat.recibidos = todo.chat.recibidos;
-  if (location.hash !== "#flotante") await abrir("inicio");
+  if (location.hash !== "#flotante") await abrir(todo.clave);
 }

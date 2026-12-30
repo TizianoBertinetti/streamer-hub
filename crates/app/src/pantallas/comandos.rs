@@ -84,7 +84,7 @@ impl Comandos {
         } else if engine.commands().is_empty() && engine.timers().is_empty() {
             ("apagado", "Sin comandos")
         } else {
-            ("bien", "Activo")
+            ("bien", "Prendido")
         }
     }
 
@@ -105,6 +105,8 @@ impl Comandos {
             "ajuste" => self.form.set_from(args).map(|()| Value::Null),
             "guardar" => self.save(args),
             "borrar" => self.remove("commands", self.engine.borrow().commands(), args),
+            "alternar" => self.toggle("commands", self.engine.borrow().commands(), args),
+            "alternar_automatico" => self.toggle("timers", self.engine.borrow().timers(), args),
             "probar" => self.preview(app, args),
             "guardar_automatico" => self.save_timer(args),
             "borrar_automatico" => self.remove("timers", self.engine.borrow().timers(), args),
@@ -156,6 +158,12 @@ impl Comandos {
         put(&mut list, timer, MAX_TIMERS, "mensajes")?;
         self.form.set("timers", json!(list))?;
         Ok(json!(id))
+    }
+
+    fn toggle(&self, key: &str, mut list: Vec<Value>, args: &Value) -> Result<Value, String> {
+        let item = list.iter_mut().find(|item| item["id"] == args["id"]).ok_or("Ese ya no está en la lista.")?;
+        item["enabled"] = json!(!item["enabled"].as_bool().unwrap_or(true));
+        self.form.set(key, json!(list)).map(|()| Value::Null)
     }
 
     fn remove(&self, key: &str, mut list: Vec<Value>, args: &Value) -> Result<Value, String> {

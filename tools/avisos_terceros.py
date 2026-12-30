@@ -17,7 +17,6 @@ STANDARD = ("MIT", "BSL-1.0", "MPL-2.0", "BSD-3-Clause")
 WINDOW = [
     ("svelte", ["LICENSE.md"]),
     ("@tauri-apps/api", ["LICENSE-MIT"]),
-    ("@fontsource-variable/atkinson-hyperlegible-next", ["LICENSE"]),
 ]
 
 # Lo que no es un crate: (nombre, licencia, origen, archivo de licencia dentro del repo)

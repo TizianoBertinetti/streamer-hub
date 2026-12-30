@@ -1,70 +1,91 @@
-/* Verde petróleo de sala a oscuras y coral de «en vivo»: se lee de reojo, con el juego al lado. */
+/* Papel y tinta, y laca oscura: los mismos colores de los overlays (backend/public_shared/overlay.css). */
 :root {
-  --fondo: #10201f; --costado: #0b1817; --bloque: #182c2a; --alto: #233c39; --linea: #2f4a47;
-  --tinta: #ecf3ee; --suave: #a3b8b1; --vivo: #ff8066; --sobre-vivo: #2a0d06;
-  --bien: #7ed6a5; --aviso: #f2c465; --mal: #ff9c9c;
-  color-scheme: dark;
-}
-:root[data-tema="claro"] {
-  --fondo: #eef4f1; --costado: #dce8e3; --bloque: #ffffff; --alto: #c9dad4; --linea: #b3c8c0;
-  --tinta: #12302c; --suave: #4d6761; --vivo: #c93f22; --sobre-vivo: #ffffff;
-  --bien: #1b7a4b; --aviso: #8a5a00; --mal: #b3261e;
+  --fondo: #f2eee6; --costado: #e8e2d6; --bloque: #fcfaf6; --cabeza: #f5f1e9; --campo: #fffefb; --alto: #ece6db;
+  --linea: #ded7ca; --linea-fuerte: #c3baa9; --renglon: #ede8df; --filo: #b4aa98;
+  --tinta: #23211d; --suave: #5f594f; --tenue: #6f685c; --dato: #2d4c74; --elegido: #dce3ec;
+  --vivo: #c8402b; --vivo-encima: #b53924; --vivo-filo: #842819; --vivo-texto: #b23a26; --sobre-vivo: #fff9f2;
+  --bien: #2e6b45; --bien-fondo: #e1ede2; --aviso: #86590d; --aviso-fondo: #f6eacb; --mal: #a1291e; --mal-fondo: #f7e0db;
+  --titulos: Georgia, "Times New Roman", serif;
   color-scheme: light;
+}
+:root[data-tema="oscuro"] {
+  --fondo: #1b1a18; --costado: #151413; --bloque: #232220; --cabeza: #1f1e1c; --campo: #181715; --alto: #2b2926;
+  --linea: #35322d; --linea-fuerte: #4a463f; --renglon: #292724; --filo: #0d0c0b;
+  --tinta: #ece6da; --suave: #aba395; --tenue: #958d80; --dato: #8ea8cb; --elegido: #2b3646;
+  --vivo: #c9452e; --vivo-encima: #d65239; --vivo-filo: #7e2a1b; --vivo-texto: #e06a50; --sobre-vivo: #fff6ee;
+  --bien: #8dc29c; --bien-fondo: #1e2b22; --aviso: #ddb35f; --aviso-fondo: #30281a; --mal: #ec8d7c; --mal-fondo: #3a211c;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { font: 15px/1.45 "Atkinson Hyperlegible Next Variable", "Segoe UI", sans-serif; color: var(--tinta); background: var(--fondo); }
+body { font: 14px/1.45 "Segoe UI", sans-serif; color: var(--tinta); background: var(--fondo); }
 h1, h2, h3, p, ul, ol { margin: 0; }
-h1 { font-size: 26px; line-height: 1.15; font-weight: 750; }
-h2 { font-size: 17px; font-weight: 700; margin-top: 14px; }
-h2:first-child { margin-top: 0; }
-h3 { font-size: 15px; }
-small { font-size: 13px; color: var(--suave); }
+h1 { font: 400 28px/1.2 var(--titulos); }
+h3 { font-size: 14px; }
+small { font-size: 12.5px; color: var(--tenue); }
+
+/* Paneles: cada grupo lleva su franja de título con la marca bermellón */
+section, form, .ficha { display: grid; gap: 10px; align-content: start; min-width: 0; padding: 0 14px 14px; background: var(--bloque); border: 1px solid var(--linea); }
+:is(section, form, .ficha) :is(section, form, .ficha) { padding: 0; background: none; border: 0; }
+:is(section, form, .ficha):not(:has(> h2:first-child, > :is(.cabecera, .grupo-titulo, .fila):first-child > h2, > form:first-child > h2:first-child)) { padding-top: 14px; }
+:is(section, form, .ficha) :is(section, form, .ficha) { padding-top: 0 !important; }
+h2, :is(.cabecera, .grupo-titulo, .fila):has(> h2) { display: flex; align-items: center; gap: 8px; min-height: 34px; margin: 6px -14px 2px; padding: 4px 12px; background: var(--cabeza); border: solid var(--linea); border-width: 1px 0; }
+:is(h2, .cabecera, .grupo-titulo, .fila:has(> h2)):first-child { margin-top: 0; border-top: 0; }
+h2 { font-size: 12px; font-weight: 700; text-transform: uppercase; }
+h2::before { content: ""; width: 6px; height: 6px; flex: none; background: var(--vivo); }
+:is(.cabecera, .grupo-titulo, .fila) > h2 { min-height: 0; margin: 0 auto 0 0; padding: 0; background: none; border: 0; }
 
 button, input, select, textarea { font: inherit; color: inherit; }
-button { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 6px; background: var(--alto); cursor: pointer; }
-button:hover:not(:disabled) { background: var(--linea); }
-button:disabled { opacity: .5; cursor: default; }
-.principal { background: var(--vivo); color: var(--sobre-vivo); font-weight: 650; }
-.principal:hover:not(:disabled) { background: color-mix(in srgb, var(--vivo) 86%, var(--tinta)); }
-/* Elegido entre varios, o prendido: nunca con el color de las acciones */
-button[aria-pressed="true"] { background: var(--linea); box-shadow: inset 0 0 0 1.5px var(--tinta); font-weight: 650; }
-.peligro { background: none; box-shadow: inset 0 0 0 1px var(--mal); color: var(--mal); }
-.chico { min-height: 28px; padding: 3px 10px; font-size: 13.5px; }
+/* Los botones son teclas: el filo de abajo se hunde al apretar */
+button { min-height: 32px; padding: 4px 14px 6px; border: 1px solid var(--linea-fuerte); border-radius: 2px; background: var(--campo); box-shadow: inset 0 -2px var(--filo); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--alto); }
+button:active:not(:disabled) { box-shadow: none; padding: 5px 14px; }
+button:disabled { background: none !important; border-color: var(--linea) !important; box-shadow: none !important; color: var(--tenue) !important; font-weight: 400; cursor: default; }
+.principal { background: var(--vivo); border-color: var(--vivo-filo); box-shadow: inset 0 -2px var(--vivo-filo); color: var(--sobre-vivo); font-weight: 700; }
+.principal:hover:not(:disabled) { background: var(--vivo-encima); }
+/* Elegido entre varios: tinta llena, nunca el color de las acciones */
+button[aria-pressed="true"] { background: var(--tinta) !important; border-color: var(--tinta); box-shadow: none; color: var(--fondo); }
+.peligro { color: var(--mal); }
+.peligro:hover:not(:disabled) { background: var(--mal-fondo); }
+.chico { min-height: 26px; padding: 1px 10px 3px; font-size: 13px; }
+.chico:active:not(:disabled) { padding: 2px 10px; }
 input:not([type="checkbox"], [type="range"], [type="color"], [type="radio"]), select, textarea {
-  width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--linea); border-radius: 6px; background: var(--fondo);
+  width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid var(--linea-fuerte); border-radius: 2px; background: var(--campo);
 }
+:is(input, select, textarea):hover { border-color: var(--tenue); }
 input[type="number"] { width: 96px; }
 input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--vivo); }
-input[type="color"] { width: 48px; height: 32px; padding: 2px; border: 1px solid var(--linea); border-radius: 6px; background: var(--fondo); }
+input[type="color"] { width: 48px; height: 30px; padding: 2px; border: 1px solid var(--linea-fuerte); border-radius: 2px; background: var(--campo); }
 textarea { resize: vertical; }
-::placeholder { color: var(--suave); opacity: .8; }
-:focus-visible { outline: 2px solid var(--vivo); outline-offset: 2px; }
+::placeholder { color: var(--tenue); opacity: .85; }
+:focus-visible { outline: 2px solid var(--dato); outline-offset: 1px; }
 
-section, form, .ficha { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; align-items: start; }
+.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .angosta { max-width: 680px; }
 :is(section, form, .ficha) > button { justify-self: start; }
-.fila { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fila > input, .fila > select { flex: 1; width: auto; min-width: 120px; }
-.ficha { background: var(--bloque); border-radius: 10px; padding: 20px; }
-.ficha footer { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
-.nota, .vacio { color: var(--suave); font-size: 14px; max-width: 70ch; }
-.alerta { padding: 10px 14px; border-left: 3px solid var(--aviso); background: var(--bloque); max-width: 80ch; }
-.muestra { padding: 10px 14px; background: var(--fondo); border-radius: 6px; overflow-wrap: anywhere; }
+.ficha footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.nota, .vacio { color: var(--suave); font-size: 13px; max-width: 70ch; }
+.alerta { padding: 10px 14px; border-left: 3px solid var(--aviso); background: var(--aviso-fondo); color: var(--tinta); max-width: 80ch; }
+.muestra { padding: 9px 12px; background: var(--cabeza); border: 1px solid var(--linea); border-left: 3px solid var(--vivo); overflow-wrap: anywhere; }
 .variables { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.lista { list-style: none; padding: 0; display: grid; }
-.lista > li { border-bottom: 1px solid var(--linea); }
+.lista { list-style: none; padding: 0; display: grid; background: var(--campo); border: 1px solid var(--linea-fuerte); }
+.lista > li { border-bottom: 1px solid var(--renglon); }
 .lista > li:last-child { border: 0; }
-.lista > li > button:only-child { display: grid; grid-template-columns: minmax(90px, auto) 1fr auto; gap: 14px; align-items: baseline; width: 100%; padding: 9px 10px; border-radius: 0; background: none; text-align: left; }
+.lista > li > button:only-child { display: grid; grid-template-columns: minmax(90px, auto) 1fr auto; gap: 14px; align-items: baseline; width: 100%; padding: 7px 10px; border: 0; box-shadow: none; background: none; text-align: left; }
 .lista > li > button:only-child > span { color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lista > li > button:only-child:hover { background: var(--bloque); }
-.lista > li > button[aria-pressed="true"] { background: var(--alto) !important; box-shadow: inset 3px 0 var(--vivo); }
-.lista .vacio { padding: 10px 0; }
+.lista > li > button:only-child:hover { background: var(--alto); }
+.lista > li > button[aria-pressed="true"] { background: var(--elegido) !important; color: var(--tinta); }
+.lista .vacio { padding: 10px; }
 button.apagado > b { color: var(--suave); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: var(--linea); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
-@container (max-width: 720px) { .dos { grid-template-columns: 1fr; gap: 20px; } }
+::-webkit-scrollbar-thumb { background: var(--linea-fuerte); border-radius: 0; border: 2px solid transparent; background-clip: content-box; }
+@container (max-width: 720px) { .dos { grid-template-columns: 1fr; gap: 16px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Filas con su casilla para prender o apagar sin abrirlas */
+.lista > .con-llave { display: flex; align-items: center; padding-left: 10px; }
+.con-llave > input { flex: none; width: 16px; height: 16px; margin: 0; }
+.con-llave > button { flex: 1; min-width: 0; border: 0; box-shadow: none !important; background: none; text-align: left; }

@@ -47,7 +47,8 @@
 
   async function ajustarMano(accion) {
     const n = Number.parseInt(minutos, 10);
-    await pedir(accion, { minutos: Number.isNaN(n) ? 5 : n });
+    minutos = Number.isNaN(n) ? 5 : Math.min(600, Math.max(1, n));
+    await pedir(accion, { minutos }, `${accion === "sumar" ? "Sumaste" : "Restaste"} ${minutos} min`);
   }
 
   async function agregarCanje(e) {
@@ -71,7 +72,7 @@
         {#if d.estado === "idle"}
           Sin empezar: tocá «Empezar» para arrancar con el tiempo base.
         {:else}
-          Sumado: {fmtCantidad(d.sumado)}, Follows que sumaron: {d.follows}
+          {d.estado === "paused" ? "En pausa. " : d.activo ? "" : "Terminado. "}Sumado: {fmtCantidad(d.sumado)}. Follows que sumaron: {d.follows}
         {/if}
       </p>
 
@@ -89,11 +90,7 @@
           </button>
         {/if}
         {#if d.estado !== "idle"}
-          {#if d.activo}
-            <Borrar nombre="Reiniciar" seguro="Sí, poner en cero" borrar={() => pedir("reiniciar", {}, "Contador reiniciado")} />
-          {:else}
-            <button class="peligro" onclick={() => pedir("reiniciar", {}, "Contador reiniciado")}>Reiniciar</button>
-          {/if}
+          <Borrar nombre="Poner en cero" seguro="Sí, poner en cero" borrar={() => pedir("reiniciar", {}, "Contador en cero")} />
         {/if}
       </div>
       <p class="nota">«Empezar» arranca con el tiempo base y olvida los follows del extensible anterior.</p>
@@ -102,10 +99,10 @@
       <div class="fila">
         <input class="corto" type="number" min="1" max="600" bind:value={minutos} />
         <span>min</span>
-        <button onclick={() => ajustarMano("sumar")}>Sumar</button>
-        <button onclick={() => ajustarMano("restar")}>Restar</button>
+        <button disabled={!d.activo} onclick={() => ajustarMano("sumar")}>Sumar</button>
+        <button disabled={!d.activo} onclick={() => ajustarMano("restar")}>Restar</button>
       </div>
-      <p class="nota">Lo que sumás a mano no respeta el tope.</p>
+      <p class="nota">{d.activo ? "Lo que sumás a mano no respeta el tope." : "Se puede cuando el contador está andando."}</p>
     </section>
 
     <section>
@@ -135,7 +132,7 @@
           <li class="canje">
             <b>{canje.title}</b>
             <span>{fmtCantidad(canje.seconds)}</span>
-            <button class="chico" onclick={() => pedir("quitar_canje", { indice: i })}>Quitar</button>
+            <Borrar chico nombre="Quitar" seguro="Sí, quitar" borrar={() => pedir("quitar_canje", { indice: i })} />
           </li>
         {:else}
           <li class="vacio">Todavía no hay canjes configurados.</li>
@@ -145,7 +142,7 @@
         <input bind:value={canjeTitulo} placeholder="Nombre del canje en Kick" />
         <input class="corto" type="number" min="1" max="36000" bind:value={canjeSegundos} />
         <span>s</span>
-        <button>Agregar</button>
+        <button disabled={!canjeTitulo.trim()}>Agregar</button>
       </form>
       <p class="nota">Escribí el nombre del canje tal como está en Kick (no importan mayúsculas). Cada vez que alguien lo canjea, suma ese tiempo.</p>
     </section>
@@ -160,10 +157,10 @@
 {/if}
 
 <style>
-  .reloj { font-size: 3.2rem; font-weight: 700; line-height: 1.05; margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+  .reloj { font: 3.2rem/1.05 var(--titulos); margin: 0 0 8px; font-variant-numeric: lining-nums tabular-nums; }
   .pausa { color: var(--aviso); }
   .apagado { color: var(--suave); }
-  .corto { width: 84px; }
+  .fila > .corto { flex: none; width: 84px; min-width: 0; }
   .canje { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--linea); }
   .canje b { flex: 1; }
   .canje span { color: var(--suave); }

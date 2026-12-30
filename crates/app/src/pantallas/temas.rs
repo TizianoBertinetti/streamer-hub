@@ -6,7 +6,7 @@ use crate::mailbox::Mailbox;
 use crate::orders::{Net, NetCommand};
 use crate::signal::Signal;
 use hub::config::Config;
-use hub::overlay_theme::{clean_accent, clean_css, default_settings, find_preset, normalize, read_file, to_file, DEFAULT_PRESET, FONTS, KEYS, PRESETS, SECTION};
+use hub::overlay_theme::{clean_accent, clean_css, default_settings, normalize, read_file, to_file, DEFAULT_PRESET, FONTS, KEYS, PRESETS, SECTION};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -40,11 +40,6 @@ impl Temas {
             picked: Mailbox::default(),
             notice: Signal::new(None),
         }
-    }
-
-    pub fn state(&self) -> (&'static str, &'static str) {
-        let values = self.form.values();
-        ("bien", values["preset"].as_str().and_then(find_preset).map_or("Clásico", |p| p.name))
     }
 
     /// Después de cada lote de eventos: atiende el archivo que se eligió.

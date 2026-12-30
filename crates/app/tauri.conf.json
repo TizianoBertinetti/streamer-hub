@@ -9,14 +9,13 @@
   "app": {
     "windows": [
       {
-        "title": "Streamer Hub de Uplifto",
+        "create": false,
+        "title": "Streamer Hub",
         "width": 1280,
         "height": 820,
         "minWidth": 1000,
         "minHeight": 640,
-        "center": true,
-        "theme": "Dark",
-        "backgroundColor": "#10201f"
+        "center": true
       }
     ],
     "security": {

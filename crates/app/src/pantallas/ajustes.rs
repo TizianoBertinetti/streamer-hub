@@ -97,6 +97,7 @@ impl Ajustes {
             "importar" => self.run_backup(import_backup),
             "puertos" => return self.save_ports(args),
             "registro" => open(self.config.store.dir().join("logs")),
+            "carpeta_datos" => open(self.config.store.dir()),
             "politica" => {
                 if let Some(path) = self.policy() {
                     open(std::path::absolute(&path).unwrap_or(path));

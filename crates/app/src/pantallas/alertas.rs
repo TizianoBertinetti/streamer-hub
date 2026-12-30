@@ -160,7 +160,7 @@ impl Alertas {
 
     pub fn state(&self) -> (&'static str, &'static str) {
         if self.enabled() {
-            ("bien", "Activo")
+            ("bien", "Prendido")
         } else {
             ("apagado", "Apagado")
         }

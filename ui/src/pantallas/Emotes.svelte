@@ -1,7 +1,8 @@
 <script>
-  import { pantalla, pedir } from "../estado.svelte.js";
+  import { avisar, pantalla, pedir } from "../estado.svelte.js";
   import Ajuste from "../kit/Ajuste.svelte";
   import Llave from "../kit/Llave.svelte";
+  import Borrar from "../kit/Borrar.svelte";
   import Pestanas from "../kit/Pestanas.svelte";
   import Registro from "../kit/Registro.svelte";
 
@@ -32,6 +33,11 @@
   });
   const visibles = $derived(filtrados.slice(0, MAX_GRILLA));
 
+  async function copiar(nombre) {
+    await navigator.clipboard.writeText(nombre);
+    avisar(`Copiado: ${nombre}`);
+  }
+
   async function agregarFuente() {
     const texto = link.trim();
     if (!texto) return;
@@ -52,9 +58,10 @@
       <h2>Efectos en pantalla</h2>
       <Ajuste tipo="si" clave="enabled" nombre="Mostrar combos y lluvia de emotes en OBS" />
       <div class="fila">
-        <button class="principal" onclick={() => pedir("probar", { lluvia: false }, "Combo enviado al overlay")}>Probar combo</button>
-        <button onclick={() => pedir("probar", { lluvia: true }, "Lluvia enviada al overlay")}>Probar lluvia</button>
+        <button class="principal" disabled={!d.emotes.length} onclick={() => pedir("probar", { lluvia: false }, "Combo enviado al overlay")}>Probar combo</button>
+        <button disabled={!d.emotes.length} onclick={() => pedir("probar", { lluvia: true }, "Lluvia enviada al overlay")}>Probar lluvia</button>
       </div>
+      {#if !d.emotes.length}<p class="nota">Para probar, cargá antes algún emote en «Emotes 7TV».</p>{/if}
 
       <h2>Actividad</h2>
       <Registro
@@ -67,7 +74,7 @@
     <section>
       <div class="fila">
         <h2>Más usados</h2>
-        <button class="chico" onclick={() => pedir("reiniciar_estadisticas", {}, "Contadores reiniciados")}>Reiniciar</button>
+        <Borrar chico nombre="Reiniciar" seguro="Sí, a cero" disabled={!d.top.length} borrar={() => pedir("reiniciar_estadisticas", {}, "Contadores reiniciados")} />
       </div>
       {#if d.top.length}
         <ul class="lista">
@@ -111,7 +118,10 @@
               puesta={f.activa}
               cambiar={() => pedir("alternar_fuente", { indice: f.indice })}
             />
-            <button class="chico peligro" onclick={() => pedir("quitar_fuente", { indice: f.indice }, "Fuente quitada")}>Quitar</button>
+            <div class="fila">
+              {#if f.indice > 0}<button class="chico" onclick={() => pedir("subir_fuente", { indice: f.indice })}>Subir</button>{/if}
+              <Borrar chico nombre="Quitar" seguro="Sí, quitar" borrar={() => pedir("quitar_fuente", { indice: f.indice }, "Fuente quitada")} />
+            </div>
           </li>
         {:else}
           <li class="vacio">Todavía no cargaste ningún link.</li>
@@ -131,10 +141,10 @@
       {#if visibles.length}
         <div class="grilla">
           {#each visibles as emote (emote.nombre)}
-            <div class="emote">
-              <img src={emote.url} alt={emote.nombre} loading="lazy" />
+            <button class="emote" title="Copiar «{emote.nombre}»" onclick={() => copiar(emote.nombre)}>
+              <img src={emote.url} alt="" loading="lazy" />
               <span>{emote.nombre}</span>
-            </div>
+            </button>
           {/each}
         </div>
       {:else}
@@ -155,26 +165,30 @@
 
     <h2>Combos</h2>
     <Ajuste tipo="si" clave="combo_enabled" nombre="Mostrar combos" ayuda="El mismo emote usado por varios usuarios seguidos aparece en pantalla con la cuenta." />
+    {#if d.ajustes.combo_enabled}
     <Ajuste tipo="numero" clave="combo_min" nombre="Aparece desde" min={2} max={100} unidad="usuarios" />
     <Ajuste tipo="numero" clave="combo_timeout" nombre="Se corta tras" min={2} max={60} unidad="segundos sin el emote" />
     <Ajuste tipo="si" clave="combo_one_per_user" nombre="Cada usuario suma una sola vez por combo" />
     <Ajuste tipo="opciones" clave="combo_position" nombre="Posición" opciones={POSICIONES} />
     <Ajuste tipo="opciones" clave="combo_style" nombre="Estilo" opciones={ESTILOS} />
+    {/if}
 
     <h2>Lluvia de emotes</h2>
     <Ajuste tipo="si" clave="rain_enabled" nombre="Hacer llover un emote cuando se usa mucho" />
+    {#if d.ajustes.rain_enabled}
     <Ajuste tipo="numero" clave="rain_threshold" nombre="Cuando lo usan" min={2} max={200} unidad="usuarios" />
     <Ajuste tipo="numero" clave="rain_window" nombre="En" min={3} max={120} unidad="segundos" />
     <Ajuste tipo="numero" clave="rain_amount" nombre="Cantidad" min={5} max={150} unidad="emotes" />
     <Ajuste tipo="numero" clave="rain_cooldown" nombre="Repetir el mismo tras" min={0} max={600} unidad="segundos (0 = sin espera)" />
     <Ajuste tipo="opciones" clave="rain_style" nombre="Movimiento" opciones={MOVIMIENTOS} />
+    {/if}
   </section>
 {/if}
 
 <style>
   .top-item, .fuente-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--linea); }
   .grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
-  .emote { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--linea); border-radius: 6px; overflow: hidden; }
+  .emote { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--linea); box-shadow: none; overflow: hidden; }
   .emote img { width: 24px; height: 24px; object-fit: contain; flex: none; }
   .emote span { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

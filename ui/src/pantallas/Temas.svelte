@@ -18,6 +18,11 @@
   const presetGeneral = $derived(d?.temas?.find((t) => t.clave === ajustes.preset) ?? d?.temas?.[0]);
   const cssGuardado = $derived(destino ? ajustes.per_tool?.[destino]?.css ?? "" : ajustes.css ?? "");
 
+  const cssPendiente = $derived(cssTexto !== cssGuardado);
+  const nombreOverlay = (id, nombre) => {
+    const propio = ajustes.per_tool?.[id];
+    return propio?.preset || propio?.css ? `${nombre} (distinto)` : nombre;
+  };
   $effect(() => {
     acentoTexto = ajustes.accent ?? "";
   });
@@ -58,7 +63,7 @@
         <select bind:value={destino}>
           <option value="">Todos los overlays</option>
           {#each d.herramientas as [id, nombre] (id)}
-            <option value={id}>{nombre}</option>
+            <option value={id}>{nombreOverlay(id, nombre)}</option>
           {/each}
         </select>
       </Campo>
@@ -99,7 +104,8 @@
     <section class="ficha">
       <h2>Color y letra</h2>
       {#if destino}
-        <p class="nota">El color, la letra y el fondo se eligen en «Todos los overlays».</p>
+        <p class="nota">El color, la letra y el fondo son iguales para todos.</p>
+        <button onclick={() => (destino = "")}>Cambiarlos en todos los overlays</button>
       {:else}
         <Campo nombre="Color principal">
           <div class="fila">
@@ -108,20 +114,30 @@
                 type="button"
                 class="chip"
                 title={t.nombre}
+                aria-label={t.nombre}
+                aria-pressed={(ajustes.accent ?? "").toLowerCase() === t.acento.toLowerCase()}
                 style="background:{t.acento}"
                 onclick={() => aplicarAcento(t.acento)}
               ></button>
             {/each}
-            <button type="button" class="chico" onclick={() => aplicarAcento("")}>Del tema</button>
+            <button type="button" class="chico" aria-pressed={!ajustes.accent} onclick={() => aplicarAcento("")}>Del tema</button>
           </div>
         </Campo>
 
         <Campo nombre="Color a mano">
+          <div class="fila">
+          <input
+            type="color"
+            aria-label="Elegir color"
+            value={acentoTexto || presetGeneral?.acento || "#c8402b"}
+            onchange={(e) => aplicarAcento(e.target.value)}
+          />
           <input
             bind:value={acentoTexto}
             placeholder="#C8402B"
             onchange={() => aplicarAcento(acentoTexto)}
           />
+          </div>
         </Campo>
 
         <Ajuste tipo="opciones" clave="font" nombre="Letra" opciones={d.letras} />
@@ -142,11 +158,11 @@
 {:else}
   <section class="angosta">
     <h2>CSS propio</h2>
-    <Campo nombre="Overlay">
-      <select bind:value={destino}>
+    <Campo nombre="Overlay" ayuda={cssPendiente ? "Aplicá o descartá los cambios para pasar a otro." : ""}>
+      <select bind:value={destino} disabled={cssPendiente}>
         <option value="">Todos los overlays</option>
         {#each d.herramientas as [id, nombre] (id)}
-          <option value={id}>{nombre}</option>
+          <option value={id}>{nombreOverlay(id, nombre)}</option>
         {/each}
       </select>
     </Campo>
@@ -154,14 +170,14 @@
       <textarea rows="6" bind:value={cssTexto} placeholder=".msg-user &#123; text-transform: uppercase; &#125;"></textarea>
     </Campo>
     <div class="fila">
-      <button class="principal" onclick={aplicarCss}>Aplicar CSS</button>
-      <button onclick={() => (cssTexto = cssGuardado)}>Descartar</button>
+      <button class="principal" disabled={!cssPendiente} onclick={aplicarCss}>Aplicar CSS</button>
+      <button disabled={!cssPendiente} onclick={() => (cssTexto = cssGuardado)}>Descartar</button>
     </div>
 
     <h2>Compartir</h2>
     <div class="fila">
       <button onclick={() => pedir("exportar")}>Exportar tema</button>
-      <button onclick={() => pedir("importar")}>Importar tema</button>
+      <Borrar nombre="Importar tema" seguro="Sí, elegir archivo y reemplazar" borrar={() => pedir("importar")} />
       <Borrar
         nombre="Volver al original"
         seguro="Sí, volver al original"
@@ -173,7 +189,9 @@
 {/if}
 
 <style>
+  .chip[aria-pressed="true"] { outline: 2px solid var(--tinta); outline-offset: 2px; }
+  .fila > input[type="color"] { flex: none; width: 44px; min-width: 0; padding: 2px; }
   .muestra-colores { display: inline-flex; gap: 2px; margin-right: 8px; vertical-align: middle; }
   .muestra-colores i { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--linea); }
-  .chip { width: 26px; height: 26px; min-height: 0; padding: 0; border: 1px solid var(--linea); border-radius: 4px; }
+  .chip { width: 26px; height: 26px; min-height: 0; padding: 0; border: 1px solid var(--linea); }
 </style>

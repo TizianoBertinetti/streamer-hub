@@ -1,5 +1,5 @@
 <script>
-  import { app, pantalla, pedir } from "../estado.svelte.js";
+  import { app, avisar, pantalla, pedir } from "../estado.svelte.js";
   import Ajuste from "../kit/Ajuste.svelte";
   import Borrar from "../kit/Borrar.svelte";
   import Campo from "../kit/Campo.svelte";
@@ -50,12 +50,15 @@
     }
   });
 
+  // Solo cambian con lo guardado: las novedades del chat no pisan lo que se está escribiendo
+  const personalidadGuardada = $derived(elegido?.personality ?? "");
+  const reglasGuardadas = $derived(d.ajustes.rules ?? "");
   $effect(() => {
-    personalidad = elegido?.personality ?? "";
+    void elegidoId;
+    personalidad = personalidadGuardada;
   });
-
   $effect(() => {
-    reglasTexto = d.ajustes.rules ?? "";
+    reglasTexto = reglasGuardadas;
   });
 
   const estadoMic = $derived.by(() => {
@@ -166,17 +169,17 @@
         {/if}
       </Campo>
       <Campo nombre="Mensaje">
-        <input bind:value={mensaje} placeholder="Escribí lo que le dirías" onkeydown={(e) => e.key === "Enter" && hablar(false)} />
+        <input bind:value={mensaje} placeholder="Escribí lo que le dirías" onkeydown={(e) => e.key === "Enter" && mensaje.trim() && hablar(e.ctrlKey)} />
       </Campo>
       <div class="fila">
-        <button class="principal" onclick={() => hablar(false)} disabled={!d.activos.length}>Preguntarle</button>
-        <button onclick={() => hablar(true)} disabled={!d.activos.length}>Que lo diga tal cual</button>
+        <button class="principal" onclick={() => hablar(false)} disabled={!d.activos.length || !mensaje.trim()}>Preguntarle</button>
+        <button title="Ctrl+Enter" onclick={() => hablar(true)} disabled={!d.activos.length || !mensaje.trim()}>Que lo diga tal cual</button>
       </div>
       <p class="nota">«Que lo diga tal cual» no pasa por la IA: sirve para probar la voz y el overlay.</p>
 
       <h2>Conversación</h2>
       <div class="fila">
-        <button class="chico" onclick={() => pedir("olvidar", {}, "Memoria borrada")}>Olvidar todo</button>
+        <Borrar chico nombre="Olvidar todo" seguro="Sí, que olviden la charla" borrar={() => pedir("olvidar", {}, "Memoria borrada")} />
       </div>
       <Registro lineas={d.conversacion} vacio="Acá aparece lo que dicen los personajes." limpiar={() => pedir("limpiar_conversacion")} />
     </section>
@@ -244,7 +247,7 @@
           <textarea rows="4" bind:value={personalidad} placeholder="Quién es, cómo habla, qué le gusta, qué odia, sus muletillas…"></textarea>
         </Campo>
         <div class="fila">
-          <button onclick={() => editar("personality", personalidad, "Personalidad guardada")}>Guardar personalidad</button>
+          <button disabled={personalidad === personalidadGuardada} onclick={() => editar("personality", personalidad, "Personalidad guardada")}>Guardar personalidad</button>
         </div>
         <p class="nota">Cuanto más concreta, mejor: «habla como un pirata viejo, odia a las gaviotas y exagera todo» funciona mejor que «gracioso».</p>
 
@@ -358,7 +361,7 @@
         </Campo>
         <Llave nombre="Espejar (mirar para el otro lado)" puesta={elegido.mirror === true} cambiar={(v) => editar("mirror", v)} />
         {#if app.servidor}
-          <p class="nota">Solo este personaje en OBS: {app.servidor}/aichar/?char={elegido.id}</p>
+          <div class="fila"><span class="nota">Para poner solo este personaje en OBS:</span><button class="chico" onclick={async () => { await navigator.clipboard.writeText(`${app.servidor}/aichar/?char=${elegido.id}`); avisar("Link copiado: pegalo en OBS como fuente de navegador"); }}>Copiar su link</button></div>
         {/if}
       </section>
     {/if}
@@ -373,20 +376,20 @@
         <div class="fila">
           <input type="password" bind:value={claveInput} placeholder={d.claves.openai ? "Clave guardada (escribí otra para cambiarla)" : "Pegá tu clave"} />
           <button onclick={guardarClave} disabled={!claveInput.trim()}>Guardar clave</button>
-          {#if d.claves.openai}<button class="chico" onclick={quitarClave}>Quitar</button>{/if}
+          {#if d.claves.openai}<Borrar chico nombre="Quitar" seguro="Sí, quitar la clave" borrar={quitarClave} />{/if}
         </div>
       </Campo>
-      <Ajuste clave="openai_model" nombre="Modelo" ejemplo={d.modelos_ia.openai[0]} ayuda={`Por ejemplo: ${d.modelos_ia.openai.join(", ")}.`} />
+      <Ajuste clave="openai_model" nombre="Modelo" ejemplo={d.modelos_ia.openai[0]} sugerencias={d.modelos_ia.openai} ayuda="Elegí uno de la lista o escribí otro." />
       <Ajuste clave="openai_base" nombre="Dirección" ejemplo="vacío = api.openai.com" />
     {:else}
       <Campo nombre="Clave (API key)" ayuda="La sacás de aistudio.google.com/apikey">
         <div class="fila">
           <input type="password" bind:value={claveInput} placeholder={d.claves.gemini ? "Clave guardada (escribí otra para cambiarla)" : "Pegá tu clave"} />
           <button onclick={guardarClave} disabled={!claveInput.trim()}>Guardar clave</button>
-          {#if d.claves.gemini}<button class="chico" onclick={quitarClave}>Quitar</button>{/if}
+          {#if d.claves.gemini}<Borrar chico nombre="Quitar" seguro="Sí, quitar la clave" borrar={quitarClave} />{/if}
         </div>
       </Campo>
-      <Ajuste clave="gemini_model" nombre="Modelo" ejemplo={d.modelos_ia.gemini[0]} ayuda={`Por ejemplo: ${d.modelos_ia.gemini.join(", ")}.`} />
+      <Ajuste clave="gemini_model" nombre="Modelo" ejemplo={d.modelos_ia.gemini[0]} sugerencias={d.modelos_ia.gemini} ayuda="Elegí uno de la lista o escribí otro." />
     {/if}
 
     <Campo nombre="Creatividad" ayuda="De 0 (más serio) a 2 (más creativo).">
@@ -415,7 +418,7 @@
       <textarea rows="4" bind:value={reglasTexto}></textarea>
     </Campo>
     <div class="fila">
-      <button onclick={() => pedir("ajuste", { clave: "rules", valor: reglasTexto }, "Reglas guardadas")}>Guardar reglas</button>
+      <button disabled={reglasTexto === reglasGuardadas} onclick={() => pedir("ajuste", { clave: "rules", valor: reglasTexto }, "Reglas guardadas")}>Guardar reglas</button>
     </div>
     <Ajuste tipo="si" clave="subtitles" nombre="Mostrar lo que dicen en un globo" />
     <Ajuste tipo="si" clave="only_talking" nombre="Mostrar a los personajes solo mientras hablan" />
@@ -470,7 +473,7 @@
           <div class="fila">
             {#if m.bajado}
               <span>Bajado</span>
-              <button class="chico" onclick={() => pedir("borrar_whisper", { modelo: m.clave })}>Borrar</button>
+              <Borrar chico borrar={() => pedir("borrar_whisper", { modelo: m.clave })} />
             {:else}
               <button onclick={() => pedir("instalar_whisper", { modelo: m.clave })}>Bajar</button>
             {/if}
@@ -525,7 +528,7 @@
 {/if}
 
 <style>
-  .barra { height: 8px; border-radius: 4px; background: var(--linea); overflow: hidden; margin: 8px 0; }
+  .barra { height: 8px; background: var(--linea); overflow: hidden; margin: 8px 0; }
   .barra span { display: block; height: 100%; background: var(--vivo); transition: width .08s; }
   .cola { list-style: none; padding: 0; margin: 8px 0; color: var(--suave); font-size: 13.5px; }
   .cola li { padding: 3px 0; }

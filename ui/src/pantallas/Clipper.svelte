@@ -67,6 +67,8 @@
     return lista;
   });
 
+  const visiblesTildados = $derived(clipsFiltrados.filter((c) => seleccionados.includes(c.id)).map((c) => c.id));
+  const hayVivo = $derived((d?.fuentes ?? []).some((f) => f.en_vivo));
   const clipActivo = $derived((d?.clips ?? []).find((c) => c.id === clipElegidoId) ?? null);
 
   function fmtSegundos(s) {
@@ -148,21 +150,38 @@
     }
   }
 
+  const fichaCambiada = $derived(
+    Boolean(clipActivo) &&
+      (fichaTitulo !== (clipActivo.titulo ?? "") ||
+        fichaDesde !== String(clipActivo.edit?.in ?? 0) ||
+        fichaHasta !== String(clipActivo.edit?.out ?? clipActivo.duracion ?? 0) ||
+        (clipActivo.edit?.layout ? fichaFormato !== clipActivo.edit.layout : false)),
+  );
+
   async function guardarFicha(e) {
     e?.preventDefault();
-    if (!clipActivo) return;
+    if (!clipActivo) return true;
     const desde = Number.parseFloat(String(fichaDesde).replace(",", ".")) || 0;
     const hasta = Number.parseFloat(String(fichaHasta).replace(",", ".")) || clipActivo.duracion;
-    await pedir("guardar_clip", { id: clipActivo.id, titulo: fichaTitulo, desde, hasta, formato: fichaFormato }, "Clip guardado");
+    return (await pedir("guardar_clip", { id: clipActivo.id, titulo: fichaTitulo, desde, hasta, formato: fichaFormato }, e ? "Clip guardado" : undefined)) !== undefined;
+  }
+
+  // Lo escrito en la ficha se guarda antes de usarlo: si no, saldría con los datos viejos.
+  async function exportarFicha() {
+    if (fichaCambiada && !(await guardarFicha())) return;
+    await pedir("exportar", { ids: [clipActivo.id] });
   }
 
   async function abrirEditor(id) {
+    if (fichaCambiada && !(await guardarFicha())) return;
     await pedir("abrir_clip", { id });
   }
 
   async function cerrarEditor() {
     await pedir("cerrar_editor");
     pestana = "clips";
+    const clip = d.clips.find((c) => c.id === clipElegidoId);
+    if (clip) seleccionarClip(clip);
   }
 
   async function borrarClip(id) {
@@ -250,7 +269,7 @@
         <div class="fila cabecera">
           <h2>Vigilando</h2>
           {#if d.fuentes.length}
-            <button class="principal" onclick={() => pedir("clip_ahora", {}, "Momento marcado")}>Clip de todos</button>
+            <button class="principal" disabled={!hayVivo} title={hayVivo ? "" : "Ningún canal está en vivo"} onclick={() => pedir("clip_ahora", {}, "Momento marcado")}>Clip de todos</button>
           {/if}
         </div>
 
@@ -269,7 +288,7 @@
                     <button class="principal chico" onclick={() => pedir("clip_ahora", { fuente: f.id }, "Momento marcado")}>Clip ahora</button>
                   {/if}
                   {#if !f.propio}
-                    <button class="chico" onclick={() => pedir("dejar_de_vigilar", { fuente: f.id })}>Quitar</button>
+                    <Borrar chico nombre="Quitar" seguro="Sí, dejar de vigilar" borrar={() => pedir("dejar_de_vigilar", { fuente: f.id })} />
                   {/if}
                 </div>
                 <p class="nota">
@@ -278,7 +297,7 @@
                     f.en_vivo ? `retraso ${Math.round(f.retraso)} s` : "",
                     !f.propio ? (f.chat_ok ? "chat conectado" : "chat sin conectar") : "",
                     !f.propio && f.en_vivo && f.espectadores > 0 ? `${f.espectadores} espectadores` : "",
-                    f.pendientes > 0 ? `${f.pendientes} momento(s) por cortar` : "",
+                    f.pendientes > 0 ? `${f.pendientes} ${f.pendientes === 1 ? "momento" : "momentos"} por cortar` : "",
                     `ritmo normal ${Math.round(f.ritmo_normal)}`,
                   ].filter(Boolean).join(", ")}
                 </p>
@@ -418,41 +437,53 @@
       <section>
         <div class="fila cabecera">
           <h2>Clips ({clipsFiltrados.length})</h2>
-          <button class="chico" onclick={() => pedir("abrir_carpeta")}>Abrir carpeta</button>
+          <div class="fila">
+            <button class="chico" onclick={() => pedir("abrir_carpeta")}>Abrir carpeta</button>
+            <button class="chico" onclick={() => pedir("abrir_exportados")}>Ver exportados</button>
+          </div>
         </div>
 
         <div class="fila filtros">
           <Llave nombre="Favoritos" puesta={soloFavoritos} cambiar={(v) => (soloFavoritos = v)} />
           <Llave nombre="Mejores primero" puesta={mejoresPrimero} cambiar={(v) => (mejoresPrimero = v)} />
           <select bind:value={motivoFiltro}>
-            <option value="">Todos los motivos</option>
+            <option value="">Cualquier motivo</option>
             {#each d.opciones.motivos as [k, n] (k)}<option value={k}>{n}</option>{/each}
           </select>
+          {#if clipsFiltrados.length > 1}
+            {#if visiblesTildados.length === clipsFiltrados.length}
+              <button class="chico" onclick={() => (seleccionados = [])}>Destildar todos</button>
+            {:else}
+              <button class="chico" onclick={() => (seleccionados = clipsFiltrados.map((c) => c.id))}>Tildar todos</button>
+            {/if}
+          {/if}
         </div>
 
         <ul class="lista">
           {#each clipsFiltrados as c (c.id)}
-            <li class="fila-clip">
+            <li class="con-llave fila-clip">
               <input type="checkbox" checked={seleccionados.includes(c.id)} onchange={() => alternarSeleccion(c.id)} aria-label={`Seleccionar ${c.nombre}`} />
               <button aria-pressed={clipElegidoId === c.id} onclick={() => seleccionarClip(c)}>
                 {#if c.miniatura}
                   <img class="mini-lista" src={convertFileSrc(c.miniatura)} alt="" />
+                {:else}
+                  <small class="mini-lista sin-imagen">Sin imagen</small>
                 {/if}
                 <b>{c.nombre}</b>
                 <span>{c.favorito ? "Favorito" : ""}</span>
-                <small>{fmtFecha(c.t)}, {Math.round(c.duracion)} s</small>
+                <small>{fmtFecha(c.t)}, {Math.round(c.duracion)} s{mejoresPrimero && c.puntaje ? `, puntaje ${Math.round(c.puntaje)}` : ""}</small>
               </button>
             </li>
           {:else}
-            <li class="vacio">Todavía no hay clips. Aparecen acá cuando se corta un momento.</li>
+            <li class="vacio">{d.clips?.length ? "Ningún clip coincide con el filtro." : "Todavía no hay clips. Aparecen acá cuando se corta un momento."}</li>
           {/each}
         </ul>
 
-        {#if seleccionados.length > 0 || d.exportacion.progreso !== null}
+        {#if visiblesTildados.length > 0 || d.exportacion.progreso !== null}
           <div class="fila">
-            {#if seleccionados.length > 0}
-              <button class="principal" onclick={() => pedir("exportar", { ids: seleccionados })}>
-                {seleccionados.length > 1 ? `Exportar seleccionados (${seleccionados.length})` : "Exportar seleccionado"}
+            {#if visiblesTildados.length > 0}
+              <button class="principal" onclick={() => pedir("exportar", { ids: visiblesTildados })}>
+                {visiblesTildados.length > 1 ? `Exportar seleccionados (${visiblesTildados.length})` : "Exportar seleccionado"}
               </button>
             {/if}
             {#if d.exportacion.progreso !== null}
@@ -497,9 +528,9 @@
           <Llave nombre="Favorito" puesta={clipActivo.favorito} cambiar={() => pedir("alternar_favorito", { id: clipActivo.id })} />
 
           <div class="fila">
-            <button type="button" class="principal" onclick={() => pedir("exportar", { ids: [clipActivo.id] })}>Exportar</button>
+            <button type="button" class="principal" onclick={exportarFicha}>Exportar</button>
             <button type="button" onclick={() => abrirEditor(clipActivo.id)}>Editar</button>
-            <button type="submit">Guardar</button>
+            <button type="submit" disabled={!fichaCambiada}>Guardar</button>
             <button type="button" onclick={() => pedir("ver_clip", { id: clipActivo.id })}>Ver</button>
             <Borrar nombre="Borrar" seguro="Sí, borrar del disco" borrar={() => borrarClip(clipActivo.id)} />
           </div>
@@ -518,7 +549,7 @@
           {/if}
 
           <p class="nota">
-            {(clipActivo.exportaciones ?? []).length > 0 ? `Exportado ${clipActivo.exportaciones.length} vez/veces.` : "Todavía no se exportó."}
+            {(clipActivo.exportaciones ?? []).length > 0 ? `Exportado ${clipActivo.exportaciones.length} ${clipActivo.exportaciones.length === 1 ? "vez" : "veces"}.` : "Todavía no se exportó."}
           </p>
         </form>
       {:else}
@@ -626,13 +657,14 @@
   .mini-vod { width: 64px; height: 36px; object-fit: cover; flex: none; }
   .info-vod { display: flex; flex-direction: column; min-width: 0; }
   .filtros { flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
-  .fila-clip { display: flex; align-items: center; gap: 8px; }
-  .fila-clip button { flex: 1; min-width: 0; display: grid; grid-template-columns: 72px 1fr auto; column-gap: 14px; align-items: center; padding: 8px; background: none; border-radius: 0; text-align: left; }
+  .fila-clip button { flex: 1; min-width: 0; display: grid; grid-template-columns: 72px 1fr auto; column-gap: 14px; align-items: center; padding: 8px; background: none; text-align: left; }
   .fila-clip button:hover { background: var(--bloque); }
   .fila-clip b { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fila-clip small { grid-column: 2; }
   .fila-clip span { grid-area: 1 / 3 / 3; }
-  .mini-lista { grid-area: 1 / 1 / 3; width: 72px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; }
+  .fila-clip .sin-imagen { grid-column: 1; display: grid; place-content: center; background: var(--alto); font-size: 11px; }
+  .filtros > select { flex-basis: 170px; }
+  .mini-lista { grid-area: 1 / 1 / 3; width: 72px; aspect-ratio: 16 / 9; object-fit: cover; }
   .mini-detalle { width: 100%; max-width: 320px; aspect-ratio: 16 / 9; object-fit: cover; display: block; margin-bottom: 8px; }
   .corto { width: 72px; }
   .recorte > .corto { flex: 0 1 72px; min-width: 0; }

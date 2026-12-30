@@ -43,20 +43,20 @@
 
 <style>
   .chat { position: relative; min-height: 0; height: 100%; }
-  ol { list-style: none; height: 100%; padding: 10px 14px; overflow-y: auto; background: var(--costado); border-radius: 10px; font-size: 17px; line-height: 1.5; }
+  ol { list-style: none; height: 100%; padding: 10px 14px; overflow-y: auto; background: var(--campo); border: 1px solid var(--linea-fuerte); font-size: 17px; line-height: 1.5; }
   li { padding: 3px 8px; overflow-wrap: anywhere; }
   li > button { all: unset; cursor: pointer; display: block; width: 100%; }
-  li:has(> button:hover), .elegida { background: var(--bloque); border-radius: 4px; }
+  li:has(> button:hover), .elegida { background: var(--alto);  }
   li > button:focus-visible { outline: 2px solid var(--vivo); }
   /* El color que eligió cada uno, aclarado u oscurecido hasta que se lea */
   b { margin-right: 6px; }
-  b[style] { color: oklch(from var(--c) max(l, .74) min(c, .17) h); }
-  :global([data-tema="claro"]) b[style] { color: oklch(from var(--c) min(l, .5) c h); }
+  b[style] { color: oklch(from var(--c) min(l, .5) c h); }
+  :global([data-tema="oscuro"]) b[style] { color: oklch(from var(--c) max(l, .74) min(c, .17) h); }
   .emote { height: 28px; vertical-align: middle; margin: 0 2px; }
   .logo, .insignia { height: 18px; vertical-align: -3px; margin-right: 5px; }
-  .rol { padding: 0 5px; margin-right: 5px; border-radius: 3px; background: var(--alto); }
+  .rol { padding: 0 5px; margin-right: 5px; background: var(--alto); }
   .respuesta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mencion { background: color-mix(in srgb, var(--vivo) 20%, transparent); border-radius: 4px; }
-  .evento { color: var(--vivo); font-weight: 600; }
+  .mencion { background: color-mix(in srgb, var(--vivo) 20%, transparent);  }
+  .evento { color: var(--vivo-texto); font-weight: 600; }
   .volver { position: absolute; bottom: 14px; left: 50%; translate: -50%; }
 </style>

@@ -110,7 +110,7 @@ impl Emotes {
 
     pub fn state(&self) -> (&'static str, &'static str) {
         if self.tracker.borrow().enabled() {
-            ("bien", "Activo")
+            ("bien", "Prendido")
         } else {
             ("apagado", "Apagado")
         }
@@ -187,6 +187,7 @@ impl Emotes {
             }
             "agregar_fuente" => self.add_link(args["link"].as_str().unwrap_or("")).map(|()| Value::Null),
             "alternar_fuente" => self.toggle_source(args).map(|()| Value::Null),
+            "subir_fuente" => self.raise_source(args).map(|()| Value::Null),
             "quitar_fuente" => self.remove_source(args).map(|()| Value::Null),
             "actualizar" => {
                 self.refresh();
@@ -235,6 +236,18 @@ impl Emotes {
         let item = sources.get_mut(index).ok_or("Esa fuente ya no está.")?;
         let current = item["enabled"].as_bool().unwrap_or(true);
         item["enabled"] = json!(!current);
+        self.form.set("sources", json!(sources))?;
+        self.refresh();
+        Ok(())
+    }
+
+    fn raise_source(&self, args: &Value) -> Result<(), String> {
+        let index = args["indice"].as_u64().ok_or("Falta elegir la fuente.")? as usize;
+        let mut sources = self.form.values()["sources"].as_array().cloned().unwrap_or_default();
+        if index == 0 || index >= sources.len() {
+            return Err("Esa fuente no se puede subir.".to_string());
+        }
+        sources.swap(index, index - 1);
         self.form.set("sources", json!(sources))?;
         self.refresh();
         Ok(())

@@ -3,6 +3,8 @@
   import Ajuste from "../kit/Ajuste.svelte";
   import Campo from "../kit/Campo.svelte";
   import Llave from "../kit/Llave.svelte";
+  import Borrar from "../kit/Borrar.svelte";
+  import Deslizador from "../kit/Deslizador.svelte";
   import Pestanas from "../kit/Pestanas.svelte";
   import Registro from "../kit/Registro.svelte";
 
@@ -21,7 +23,7 @@
 
   const d = $derived(pantalla.datos);
   let pestana = $state("vivo");
-  let mensajeElegido = $state(null);
+  let filtro = $state("");
   let vozElegidaNombre = $state("");
   let textoPrueba = $state("Hola, esto es una prueba de voz.");
   let diccionario = $state("");
@@ -48,17 +50,6 @@
       neuronalElegida = d.neuronales.lista[0].clave;
     }
   });
-
-  $effect(() => {
-    if (mensajeElegido !== null && !d.cola?.some((m) => m.id === mensajeElegido)) {
-      mensajeElegido = null;
-    }
-  });
-
-  async function quitarDeCola() {
-    if (mensajeElegido === null) return;
-    if ((await pedir("quitar", { id: mensajeElegido })) !== undefined) mensajeElegido = null;
-  }
 
   async function guardarDiccionario() {
     const res = await pedir("guardar_diccionario", { texto: diccionario });
@@ -91,23 +82,17 @@
       <div class="fila">
         <Llave nombre="TTS activado" puesta={d.activo} cambiar={(v) => pedir("ajuste", { clave: "enabled", valor: v })} />
       </div>
-      <p class="muestra">{d.leyendo ? `Leyendo: ${d.leyendo}` : "En silencio"}</p>
+      <p class="muestra">{d.leyendo ? `Leyendo: ${d.leyendo}` : d.activo && !d.listo ? "Preparando las voces…" : d.en_pausa ? "En pausa" : "En silencio"}</p>
 
       <div class="fila">
         <button class="principal" onclick={() => pedir("omitir")} disabled={!d.leyendo}>Omitir actual</button>
         <button onclick={() => pedir("pausar")}>{d.en_pausa ? "Reanudar" : "Pausar"}</button>
-        <button onclick={quitarDeCola} disabled={mensajeElegido === null}>Quitar</button>
-        <button class="peligro" onclick={() => pedir("vaciar")} disabled={!d.cola.length}>Vaciar</button>
+        <Borrar nombre="Vaciar" seguro="Sí, vaciar la cola" borrar={() => pedir("vaciar")} disabled={!d.cola.length} />
       </div>
 
       <ul class="lista">
         {#each d.cola as item, i (item.id)}
-          <li>
-            <button aria-pressed={mensajeElegido === item.id} onclick={() => (mensajeElegido = item.id)}>
-              <b>{i + 1}.</b>
-              <span>{item.texto}</span>
-            </button>
-          </li>
+          <li class="en-cola"><b>{i + 1}.</b><span>{item.texto}</span><button class="chico" onclick={() => pedir("quitar", { id: item.id })}>Quitar</button></li>
         {:else}
           <li class="vacio">No hay mensajes en cola.</li>
         {/each}
@@ -123,17 +108,18 @@
   <div class="dos">
     <section>
       <h2>Voces disponibles</h2>
+      {#if d.voces.length > 8}<input bind:value={filtro} placeholder="Buscar una voz" aria-label="Buscar una voz" />{/if}
       <ul class="lista">
-        {#each d.voces as v (v.nombre)}
+        {#each d.voces.filter((v) => `${v.corto} ${v.comando}`.toLowerCase().includes(filtro.trim().toLowerCase())) as v (v.nombre)}
           <li>
             <button aria-pressed={vozElegida?.nombre === v.nombre} class:apagado={!v.activa} onclick={() => (vozElegidaNombre = v.nombre)}>
               <b>{v.corto}</b>
               <span>{v.comando}</span>
-              <small>{!v.activa ? "Apagada" : v.tipo}</small>
+              <small>{v.nombre === d.ajustes.default_voice ? "Por defecto" : !v.activa ? "Apagada" : v.tipo}</small>
             </button>
           </li>
         {:else}
-          <li class="vacio">Buscando voces instaladas…</li>
+          <li class="vacio">{filtro ? "Ninguna voz coincide." : "Buscando voces instaladas…"}</li>
         {/each}
       </ul>
       <p class="nota">Elegí una voz para cambiarle el comando, el volumen, la velocidad o prenderla y apagarla para el chat.</p>
@@ -177,7 +163,7 @@
       {:else if neuronalActual}
         <div class="fila">
           {#if neuronalActual.bajada}
-            <button class="chico" onclick={borrarNeuronal}>Borrar</button>
+            <Borrar chico borrar={borrarNeuronal} />
           {:else}
             <button class="principal" onclick={() => pedir("bajar_neuronal", { clave: neuronalActual.clave })}>Bajar voz</button>
           {/if}
@@ -192,7 +178,8 @@
         <textarea rows="4" bind:value={diccionario} oninput={() => (diccionarioEditado = true)} placeholder={"xd=jajá\ngg=gé gé"}></textarea>
       </Campo>
       <div class="fila">
-        <button onclick={guardarDiccionario}>Guardar diccionario</button>
+        <button class={diccionarioEditado ? "principal" : ""} disabled={!diccionarioEditado} onclick={guardarDiccionario}>Guardar diccionario</button>
+        {#if diccionarioEditado}<button onclick={() => (diccionarioEditado = false)}>Descartar cambios</button>{/if}
       </div>
     </section>
 
@@ -205,22 +192,17 @@
           <input value={vozElegida.comando} onchange={(e) => pedir("voz", { nombre: vozElegida.nombre, command: e.target.value })} />
         </Campo>
         <Campo nombre="Volumen">
-          <div class="fila">
-            <input type="range" min="0" max="100" value={vozElegida.volumen} oninput={(e) => pedir("voz", { nombre: vozElegida.nombre, volume: Number.parseInt(e.target.value, 10) })} />
-            <span>{vozElegida.volumen}%</span>
-          </div>
+          <Deslizador valor={vozElegida.volumen} guardar={(volume) => pedir("voz", { nombre: vozElegida.nombre, volume })} />
         </Campo>
         <Campo nombre="Velocidad">
-          <div class="fila">
-            <input type="range" min="-10" max="10" value={vozElegida.velocidad} oninput={(e) => pedir("voz", { nombre: vozElegida.nombre, rate: Number.parseInt(e.target.value, 10) })} />
-            <span>{vozElegida.velocidad}</span>
-          </div>
+          <Deslizador valor={vozElegida.velocidad} min={-10} max={10} unidad="" guardar={(rate) => pedir("voz", { nombre: vozElegida.nombre, rate })} />
         </Campo>
         <Campo nombre="Texto de prueba">
           <input bind:value={textoPrueba} />
         </Campo>
         <div class="fila">
           <button class="principal" onclick={() => pedir("probar_voz", { nombre: vozElegida.nombre, texto: textoPrueba })}>Probar voz</button>
+          {#if vozElegida.nombre !== d.ajustes.default_voice}<button onclick={() => pedir("ajuste", { clave: "default_voice", valor: vozElegida.nombre }, "Ahora es la voz por defecto")}>Usar por defecto</button>{/if}
         </div>
       </section>
     {/if}
@@ -269,6 +251,8 @@
 {/if}
 
 <style>
-  .barra { height: 8px; border-radius: 4px; background: var(--linea); overflow: hidden; margin: 8px 0; }
+  .en-cola { display: flex; align-items: center; gap: 10px; padding: 5px 10px; }
+  .en-cola span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .barra { height: 8px; background: var(--linea); overflow: hidden; margin: 8px 0; }
   .barra span { display: block; height: 100%; background: var(--vivo); transition: width .12s; }
 </style>

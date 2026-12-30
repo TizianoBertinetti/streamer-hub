@@ -299,7 +299,6 @@ impl App {
             "comandos" => self.comandos.state(self.chat.account().connected()),
             "comunidad" => self.comunidad.state(),
             "sonando" => self.sonando.state(),
-            "temas" => self.temas.state(),
             "alertas" => self.alertas.state(),
             _ => return None,
         })
@@ -317,6 +316,7 @@ impl App {
             "links": self.config.tools.iter().map(|t| (t.id.clone(), json!(self.ajustes.overlay_url(&t.id)))).collect::<serde_json::Map<_, _>>(),
             "nombres": self.config.tools.iter().map(|t| (t.id.clone(), json!(t.tool.name))).collect::<serde_json::Map<_, _>>(),
             "problemas": self.port_problems.get(),
+            "obs": self.deck.is_connected(),
             "version": env!("CARGO_PKG_VERSION"),
             "version_nueva": self.new_version.get(),
             "perfil": { "nombre": self.config.kick_profile(), "foto": self.avatar.get() },
@@ -383,6 +383,7 @@ impl App {
             "copiar_link" => ajustes::copy(&self.overlay(args)?)?,
             "abrir_link" => ajustes::open(self.overlay(args)?),
             "ayuda" => return Ok(crate::ayuda::view(args["clave"].as_str().unwrap_or(""))),
+            "primeros_pasos" => self.config.store.set_value("first_steps", args["valor"].as_bool().unwrap_or(false).into())?,
             "limpiar_registro" => self.log.set(Vec::new()),
             "limpiar_chat" => self.lines.borrow_mut().clear(),
             _ => return Err(format!("Acción desconocida: {name}")),
@@ -400,6 +401,28 @@ impl App {
         Ok(args["ruta"].as_str().map_or(url, |path| format!("{base}{path}")))
     }
 
+    /// Cómo se ve la ventana.
+    pub fn look(&self) -> Value {
+        let settings = self.config.store.settings();
+        json!({ "oscuro": settings["dark_mode"].as_bool().unwrap_or(false), "tamano": settings["text_scale"].as_f64().unwrap_or(1.0) })
+    }
+
+    /// Lo que está en juego ahora y conviene tener a mano durante el directo.
+    fn running(&self) -> Value {
+        let (community, extensible, points) = (self.comunidad.view(self), self.extensible.view(self), self.puntos.view(self));
+        let open = |vote: &Value| if matches!(vote["estado"].as_str(), Some("open" | "locked")) { vote.clone() } else { Value::Null };
+        let on = |key: &str| self.state(key).filter(|(kind, _)| *kind == "bien").map(|(_, text)| text);
+        json!({
+            "encuesta": open(&community["encuesta"]),
+            "prediccion": open(&community["prediccion"]),
+            "extensible": if extensible["activo"] == true { json!({ "estado": extensible["estado"], "restante": extensible["restante"] }) } else { Value::Null },
+            "sorteo": if points["sorteo"]["abierto"] == true { json!({ "palabra": points["sorteo"]["palabra"], "anotados": points["sorteo"]["anotados"] }) } else { Value::Null },
+            "chaos": on("chaos"),
+            "kickplays": on("kickplays"),
+            "clipper": on("clipper"),
+        })
+    }
+
     fn home(&self) -> Value {
         let tts = self.tts.get();
         let mut found = self.found.get();
@@ -414,10 +437,12 @@ impl App {
             "faltan": missing,
             "registro": self.log.get(),
             "bienvenida": self.config.accounts().kick.is_empty() && self.config.accounts().twitch.is_empty() && self.config.accounts().youtube.is_empty() && self.config.accounts().tiktok.is_empty(),
+            "primeros_pasos": self.config.store.settings()["first_steps"].as_bool().unwrap_or(false),
             "botones": self.deck.quick(self),
             "obs": self.deck.is_connected(),
+            "en_juego": self.running(),
+            "charla": self.chat.talk(self),
             "eventos": self.resumen.view(self)["destacados"],
-            "puede_escribir": self.chat.account().connected() && !self.watching_foreign_kick(),
         })
     }
 }

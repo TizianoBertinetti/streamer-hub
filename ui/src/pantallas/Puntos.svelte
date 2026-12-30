@@ -34,6 +34,7 @@
     const n = Number.parseInt(cantidad, 10);
     const res = await pedir("dar_puntos", { usuario, cantidad: Number.isNaN(n) ? 0 : n });
     if (res) {
+      usuario = "";
       avisar(`${res.usuario} ahora tiene ${miles(res.total)} ${res.unidad}.`);
     }
   }
@@ -59,15 +60,16 @@
     <section>
       <h2>Saldos</h2>
       <form class="fila" onsubmit={darPuntos}>
-        <input bind:value={usuario} placeholder="usuario" />
-        <input class="corto" type="number" bind:value={cantidad} />
-        <button class="principal">Sumar</button>
+        <input bind:value={usuario} aria-label="Usuario" placeholder="usuario" />
+        <input class="corto" type="number" aria-label="Cantidad" bind:value={cantidad} />
+        <button class="principal" disabled={!usuario.trim() || !Number(cantidad)}>{Number(cantidad) < 0 ? "Restar" : "Sumar"}</button>
       </form>
+      <p class="nota">Con una cantidad negativa se restan. Un clic en alguien de la lista lo elige.</p>
 
       {#if d.saldos?.length}
         <ol class="tabla">
           {#each d.saldos as fila, i (fila.nombre)}
-            <li><b>{i + 1}.</b> {fila.nombre} <span>{miles(fila.puntos)}</span></li>
+            <li><b>{i + 1}.</b> <button type="button" class="enlace" onclick={() => (usuario = fila.nombre)}>{fila.nombre}</button> <span>{miles(fila.puntos)}</span></li>
           {/each}
         </ol>
       {:else}
@@ -101,8 +103,8 @@
       {/if}
 
       <div class="fila">
-        <button onclick={() => pedir("terminar_partida")}>Terminar partida</button>
-        <button class="peligro" onclick={() => pedir("vaciar_mesa")}>Vaciar mesa</button>
+        <button disabled={!d.casino.actual} onclick={() => pedir("terminar_partida")}>Terminar partida</button>
+        <Borrar nombre="Vaciar mesa" seguro="Sí, sacar a todos" disabled={!d.casino.actual && !d.casino.cola?.length} borrar={() => pedir("vaciar_mesa")} />
       </div>
 
       <h3>Probar desde acá</h3>
@@ -117,7 +119,7 @@
     <section>
       <div class="cabecera">
         <h2>Ganadores de hoy</h2>
-        <button class="chico" onclick={() => pedir("reiniciar_ganadores")}>Reiniciar</button>
+        <Borrar chico nombre="Borrar" disabled={!d.casino.ganadores?.length} borrar={() => pedir("reiniciar_ganadores")} />
       </div>
       {#if d.casino.ganadores?.length}
         <ol class="tabla">
@@ -144,21 +146,24 @@
       {:else if d.sorteo.anotados > 0}
         <p class="nota">Inscripción cerrada.</p>
       {/if}
+      {#if d.sorteo.premio && (d.sorteo.abierto || d.sorteo.anotados > 0)}<p class="nota">Se sortea: <b>{d.sorteo.premio}</b></p>{/if}
 
       <Campo nombre="Premio"><input bind:value={premio} placeholder="Qué se sortea (opcional)" /></Campo>
       <div class="fila">
         {#if d.sorteo.abierto}
           <button onclick={() => pedir("cerrar_sorteo")}>Cerrar inscripción</button>
+        {:else if d.sorteo.anotados > 0}
+          <Borrar nombre="Abrir otro sorteo" seguro={`Sí, borrar los ${d.sorteo.anotados} anotados`} borrar={() => pedir("abrir_sorteo", { premio }, "Sorteo abierto")} />
         {:else}
           <button class="principal" onclick={() => pedir("abrir_sorteo", { premio }, "Sorteo abierto")}>
-            {d.sorteo.anotados > 0 || d.sorteo.ganadores?.length ? "Abrir otro sorteo" : "Abrir sorteo"}
+            {d.sorteo.ganadores?.length ? "Abrir otro sorteo" : "Abrir sorteo"}
           </button>
         {/if}
         {#if d.sorteo.anotados > 0}
           <button class="principal" onclick={sacarGanador}>Sacar ganador</button>
         {/if}
         {#if !d.sorteo.abierto && (d.sorteo.anotados > 0 || d.sorteo.ganadores?.length)}
-          <button onclick={() => pedir("borrar_sorteo", {}, "Sorteo borrado")}>Borrar</button>
+          <Borrar borrar={() => pedir("borrar_sorteo", {}, "Sorteo borrado")} />
         {/if}
       </div>
       <p class="nota">Quien gana sale de la lista: si no contesta, «Sacar ganador» elige a otro.</p>
@@ -173,7 +178,7 @@
 
     <section>
       <h2>Anotados</h2>
-      <p class="nota">{d.sorteo.anotados} anotados, {d.sorteo.chances} chances</p>
+      <p class="nota">{d.sorteo.anotados} {d.sorteo.anotados === 1 ? "anotado" : "anotados"}, {d.sorteo.chances} {d.sorteo.chances === 1 ? "chance" : "chances"}</p>
 
       {#each d.sorteo.ganadores ?? [] as ganador, i (i)}
         <p class="ganador">Ganó {ganador}</p>
@@ -253,7 +258,8 @@
 {/if}
 
 <style>
-  .corto { width: 96px; }
+  .tabla .enlace, .tabla .enlace:active { min-height: 0; padding: 0; border: 0; box-shadow: none; background: none; font: inherit; text-decoration: underline; text-decoration-color: var(--linea); }
+  .fila > .corto { flex: none; width: 96px; min-width: 0; }
   .cabecera { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .tabla { list-style: none; padding: 0; margin: 12px 0; }
   .tabla li { display: flex; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--linea); }

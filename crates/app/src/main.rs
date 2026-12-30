@@ -84,11 +84,78 @@ async fn flotante(app: tauri::AppHandle) -> Result<(), String> {
     tauri::WebviewWindowBuilder::new(&app, "flotante", page).title("Chat flotante").inner_size(350.0, 600.0).always_on_top(true).build().map(drop).map_err(|e| e.to_string())
 }
 
-/// Claro u oscuro, también en la barra de título.
+/// Claro u oscuro, también en la barra de título, y el tamaño del texto. Queda guardado.
 #[tauri::command]
-fn tema(oscuro: bool) {
+fn tema(oscuro: bool, tamano: f64, config: tauri::State<'_, Arc<Config>>) -> Result<(), String> {
     theme::set_dark(oscuro);
     win::sync_title_bar();
+    config.store.set_value("dark_mode", oscuro.into())?;
+    config.store.set_value("text_scale", tamano.into())
+}
+
+fn saved_place(config: &Config) -> Option<win::Place> {
+    serde_json::from_value(config.store.settings()["window_place"].clone()).ok()
+}
+
+fn save_place(app: &tauri::AppHandle) {
+    let Some(place) = win::place() else { return };
+    let config = app.state::<Arc<Config>>();
+    if let Err(e) = config.store.set_value("window_place", json!(place)) {
+        tracing::warn!("No se guardó el lugar de la ventana: {e}");
+    }
+}
+
+/// Abre la ventana principal donde estaba la última vez.
+fn open_window(app: &tauri::AppHandle, minimized: bool) {
+    let config = app.state::<Arc<Config>>();
+    let paper = if theme::is_dark() { tauri::window::Color(0x1b, 0x1a, 0x18, 255) } else { tauri::window::Color(0xf2, 0xee, 0xe6, 255) };
+    let built = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0]).and_then(|w| w.visible(false).background_color(paper).build());
+    match built.and_then(|window| window.hwnd()) {
+        Ok(handle) => win::adopt(windows::Win32::Foundation::HWND(handle.0.cast()), saved_place(&config), minimized),
+        Err(e) => {
+            tracing::error!("No se pudo abrir la ventana: {e}");
+            app.exit(1);
+        }
+    }
+}
+
+/// Minimizada, el navegador suelta la memoria que no necesita.
+fn spare_memory(app: &tauri::AppHandle, in_sight: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
+    use windows::core::Interface;
+    let Some(window) = app.get_webview_window("main") else { return };
+    let level = if in_sight { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW };
+    let _ = window.with_webview(move |view| {
+        // SAFETY: Tauri llama a esto en el hilo de la ventana, con el navegador abierto.
+        let done = unsafe { view.controller().CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_19>()).and_then(|core| core.SetMemoryUsageTargetLevel(level)) };
+        if let Err(e) = done {
+            tracing::debug!("Este WebView2 no permite bajar la memoria: {e}");
+        }
+    });
+}
+
+/// Lo que pasa con la ventana cuando se minimiza, va a la bandeja o vuelve.
+fn on_notice(app: &tauri::AppHandle, notice: win::Notice) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || match notice {
+        win::Notice::Sight(in_sight) => {
+            spare_memory(&handle, in_sight);
+            handle.state::<Tools>().send(Order::Sight(in_sight));
+        }
+        win::Notice::Sleep => {
+            save_place(&handle);
+            handle.state::<Tools>().send(Order::Sight(false));
+            win::forget_window();
+            if let Some(window) = handle.get_webview_window("main") {
+                let _ = window.destroy();
+            }
+        }
+        win::Notice::Wake => open_window(&handle, false),
+        win::Notice::Quit => {
+            save_place(&handle);
+            handle.exit(0);
+        }
+    });
 }
 
 fn load_config() -> Result<Arc<Config>, String> {
@@ -142,6 +209,11 @@ fn main() {
     let log = hub::app_log::AppLog::open(&hub::store::data_dir().join("logs"), env!("CARGO_PKG_VERSION"));
     log.catch_panics();
     tracing_subscriber::fmt().with_env_filter("info,hub=info").with_ansi(false).with_writer(move || log.clone()).init();
+    if tauri::webview_version().is_err() {
+        let how = "Falta WebView2, el componente de Windows que dibuja la ventana. Bajalo gratis de la página de Microsoft («WebView2 Runtime») y abrí la app de nuevo.";
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("Streamer Hub").set_description(how).show();
+        return;
+    }
     let config = match load_config() {
         Ok(config) => config,
         Err(e) => {
@@ -156,6 +228,7 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![empezar, abrir, pedir, imagen_lienzo, flotante, tema])
         .setup(move |app| {
+            theme::set_dark(config.store.settings()["dark_mode"].as_bool().unwrap_or(false));
             start(app.handle(), config);
             Ok(())
         })
@@ -163,10 +236,24 @@ fn main() {
         .expect("no se pudo abrir la ventana")
         .run_return(move |app, event| {
             match event {
-                // Recién ahora hay ventana: mirarla mientras Tauri la arma traba el arranque
-                tauri::RunEvent::Ready => win::start(tray, minimized),
-                // Con la ventana principal se cierra también el chat flotante
-                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "main" => app.exit(0),
+                tauri::RunEvent::Ready => {
+                    let handle = app.clone();
+                    win::start(tray, move |notice| on_notice(&handle, notice));
+                    // Minimizada en la bandeja arranca sin ventana: se crea al abrirla
+                    if tray && minimized {
+                        win::start_asleep();
+                        app.state::<Tools>().send(Order::Sight(false));
+                    } else {
+                        open_window(app, minimized);
+                    }
+                }
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } if label == "main" => save_place(app),
+                // Con la ventana principal se cierra también el chat flotante, salvo que esté cerrada para ahorrar
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "main" && !win::is_asleep() => {
+                    win::forget_window();
+                    app.exit(0);
+                }
+                tauri::RunEvent::ExitRequested { code: None, api, .. } if win::is_asleep() => api.prevent_exit(),
                 tauri::RunEvent::Exit => close(app),
                 _ => {}
             }

@@ -88,6 +88,12 @@
     }
   }
 
+  async function vaciarBoton() {
+    const nada = { scene_name: "", source_name: "", input_name: "" };
+    const vacio = { id: editandoBoton.id, label: "", action_id: "", hotkey: "", params: nada, then: [] };
+    if ((await pedir("guardar_boton", vacio, "Botón vaciado")) !== undefined) editandoBoton = null;
+  }
+
   function abrirRegla(indice = null) {
     const r = indice != null ? d.reglas[indice] : null;
     editandoRegla = {
@@ -241,8 +247,9 @@
       <p class="nota">Por ejemplo: cambiar de escena y, a los 2 s, silenciar el micrófono. La espera de cada paso cuenta desde el anterior.</p>
 
       <div class="fila">
-        <button class="principal">Guardar</button>
+        <button class="principal" disabled={!estadoHotkey.ok}>Guardar</button>
         <button type="button" onclick={() => (editandoBoton = null)}>Cancelar</button>
+        <Borrar nombre="Vaciar botón" seguro="Sí, vaciar" borrar={vaciarBoton} />
       </div>
     </form>
   {:else}
@@ -255,7 +262,7 @@
         </div>
         <div class="fila">
           <small class:estado-bien={d.obs.conectado}>{d.obs.conectado ? "OBS conectado" : "OBS desconectado"}</small>
-          <button class="chico" onclick={() => pedir("obs_conectar")}>Reconectar</button>
+          {#if !d.obs.conectado}<button class="chico" onclick={() => pedir("obs_conectar")}>Reconectar</button>{/if}
           <Ajuste tipo="si" clave="sound_feedback" nombre="Aviso sonoro al alternar" />
         </div>
       </div>
@@ -266,7 +273,7 @@
           {@const vacio = !accion}
           {@const panico = accion === "panic"}
           {@const panicoActivo = panico && b.estado === true}
-          {@const nombre = (b.label ?? "").trim() || (vacio ? `Botón ${b.id + 1}` : accion)}
+          {@const nombre = (b.label ?? "").trim() || (vacio ? `Botón ${b.id + 1}` : (accionDe(accion)?.nombre ?? accion))}
           <div class="celda">
             <button
               class="tecla"
@@ -274,12 +281,12 @@
               class:panico
               class:panico-activa={panicoActivo}
               class:prendida={b.estado === true && !panicoActivo}
-              onclick={() => pedir("pulsar", { id: b.id })}
+              onclick={() => (vacio ? abrirBoton(b) : pedir("pulsar", { id: b.id }))}
             >
               <span class="hotkey">{b.hotkey || ""}</span>
               <b class="etiqueta">{nombre}</b>
               <small class="estado">
-                {#if b.estado === true}Activo{:else if b.estado === false}Apagado{:else if vacio}Sin acción{/if}
+                {#if b.estado === true}Prendido{:else if b.estado === false}Apagado{:else if vacio}Asignar{/if}
               </small>
             </button>
             <button class="chico" onclick={() => abrirBoton(b)}>Configurar</button>
@@ -299,7 +306,8 @@
     <section>
       <ul class="lista">
         {#each d.reglas as r, i (r.id || i)}
-          <li>
+          <li class="con-llave">
+            <input type="checkbox" checked={r.enabled} title={r.enabled ? "Apagar" : "Prender"} aria-label="{r.name} activa" onchange={() => pedir("alternar_regla", { indice: i })} />
             <button aria-pressed={editandoRegla?.indice === i} class:apagado={!r.enabled} onclick={() => abrirRegla(i)}>
               <b>{r.name}</b>
               <span>{nombreEvento(r.event_type)}, {nombrePlataforma(r.platform)}, mín. {r.min_amount}, {r.descripcion}</span>
@@ -329,7 +337,7 @@
             {#each d.plataformas as [k, n] (k)}<option value={k}>{n}</option>{/each}
           </select>
         </Campo>
-        <Campo nombre="Cantidad mínima">
+        <Campo nombre="Cantidad mínima" ayuda="Bits, subs regaladas, personas de la raid… En un follow no cuenta.">
           <input type="number" min="0" max="1000000" class="num-chico" bind:value={editandoRegla.min_amount} />
         </Campo>
         <Campo nombre="Acción">
@@ -373,7 +381,7 @@
         <div class="fila">
           <button class="principal">Guardar</button>
           {#if editandoRegla.indice != null}
-            <button type="button" onclick={() => pedir("probar_regla", { indice: editandoRegla.indice })}>Probar</button>
+            <button type="button" onclick={() => pedir("probar_regla", { indice: editandoRegla.indice }, "Regla ejecutada como está guardada")}>Probar</button>
             <Borrar borrar={() => borrarRegla(editandoRegla.indice)} />
           {/if}
           <button type="button" onclick={() => (editandoRegla = null)}>Cancelar</button>
@@ -391,6 +399,7 @@
       <Llave nombre="Reconexión automática" puesta={d.obs.auto} cambiar={(v) => pedir("obs_auto", { valor: v })} />
       <Campo nombre="Estado">
         <span class:estado-bien={d.obs.conectado}>{d.obs.conectado ? "OBS conectado" : "OBS desconectado"}</span>
+        {#if !d.obs.conectado && d.obs.mensaje}<small>{d.obs.mensaje}</small>{/if}
       </Campo>
       <div class="fila">
         <button class="principal">Guardar y conectar</button>
@@ -438,7 +447,7 @@
     border: 1px solid var(--linea);
     color: var(--tinta);
   }
-  .tecla.vacia { background: var(--fondo); color: var(--suave); }
+  .tecla.vacia { background: none; border-style: dashed; box-shadow: none; color: var(--tenue); }
   .tecla.panico-activa { background: var(--mal); color: var(--sobre-vivo); border-color: var(--mal); }
   .tecla.prendida { background: color-mix(in srgb, var(--bien) 26%, var(--bloque)); border-color: var(--bien); }
   .tecla.prendida .estado { color: var(--bien); }

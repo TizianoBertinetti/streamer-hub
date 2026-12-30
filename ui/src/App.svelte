@@ -1,8 +1,8 @@
 <script>
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
-  import { abrir, app, aviso, avisar, conectar, pantalla, tema } from "./estado.svelte.js";
-  import { GRUPOS, herramienta, PLATAFORMAS } from "./herramientas.js";
+  import { abrir, app, aviso, avisar, conectar, pantalla, pedirA, tema } from "./estado.svelte.js";
+  import { buscar, GRUPOS, herramienta, PLATAFORMAS } from "./herramientas.js";
   import Ayuda from "./kit/Ayuda.svelte";
   import Lineas from "./kit/Lineas.svelte";
   import VistaPrevia from "./kit/VistaPrevia.svelte";
@@ -22,31 +22,58 @@
   onMount(() => conectar().catch((e) => (fallo = String(e))));
 
   $effect(() => {
-    document.documentElement.dataset.tema = tema.claro ? "claro" : "oscuro";
+    if (!app.listo) return;
+    document.documentElement.dataset.tema = tema.oscuro ? "oscuro" : "claro";
     document.documentElement.style.zoom = tema.tamano;
-    localStorage.tema = JSON.stringify(tema);
-    invoke("tema", { oscuro: !tema.claro });
+    if (!flotante) invoke("tema", { oscuro: tema.oscuro, tamano: tema.tamano }).catch((e) => avisar(String(e), true));
   });
+
+  /** El índice acompaña a la herramienta abierta aunque no entre entero. */
+  const alaVista = (clave) => (boton) => { if (pantalla.clave === clave) boton.scrollIntoView({ block: "nearest" }); };
+
+  let busqueda = $state("");
+  let campo = $state();
+  const encontradas = $derived(busqueda.trim() ? buscar(busqueda) : null);
+  const estado = $derived(app.herramientas[pantalla.clave]);
+  const conAyuda = $derived(!["inicio", "ajustes", "lienzo", "deck", "resumen"].includes(pantalla.clave));
 
   function ir(clave) {
     ayuda = previa = false;
+    busqueda = "";
     abrir(clave).catch((e) => avisar(String(e), true));
   }
-  async function general(accion, datos, hecho) {
-    try {
-      await invoke("pedir", { clave: "general", accion, datos });
-      if (hecho) avisar(hecho);
-    } catch (e) {
-      avisar(String(e), true);
+  function tecla(e) {
+    if ((e.ctrlKey && e.key.toLowerCase() === "k") || (e.ctrlKey && e.key.toLowerCase() === "f" && pantalla.clave !== "lienzo")) {
+      e.preventDefault();
+      campo?.focus();
+      campo?.select();
+    } else if (e.key === "F1" && conAyuda) {
+      e.preventDefault();
+      ayuda = !ayuda;
+    }
+  }
+  function enBusqueda(e) {
+    if (e.key === "Enter" && encontradas?.length) {
+      ir(encontradas[0].clave);
+      campo.blur();
+    } else if (e.key === "Escape") {
+      busqueda = "";
+      campo.blur();
     }
   }
 </script>
 
-{#snippet entrada(clave, nombre, envivo)}
-  {@const estado = app.herramientas[clave]}
-  <button class="ir" aria-current={pantalla.clave === clave ? "page" : undefined} onclick={() => ir(clave)}>
-    {nombre}{#if estado && (estado[0] === "aviso" || estado[0] === "error" || (estado[0] === "bien" && envivo))}<i class={estado[0]} title={estado[1]}></i>{/if}
+<svelte:window onkeydown={tecla} />
+
+{#snippet entrada(h)}
+  {@const luz = app.herramientas[h.clave]?.[0]}
+  <button class="ir" {@attach alaVista(h.clave)} aria-current={pantalla.clave === h.clave ? "page" : undefined} onclick={() => ir(h.clave)}>
+    <span class="num">{h.numero}</span><span>{h.nombre}</span>{#if luz === "aviso" || luz === "error"}<i class={luz} title={app.herramientas[h.clave][1]}></i>{/if}
   </button>
+{/snippet}
+
+{#snippet luz(tipo, nombre, detalle)}
+  <span class="luz" title={detalle}><i class={tipo}></i>{nombre}</span>
 {/snippet}
 
 {#if fallo}
@@ -57,43 +84,40 @@
   <div class="ventana">
     <nav>
       <div class="marca"><img src={logo} alt="" /><b>Streamer Hub</b></div>
+      <input class="buscar" bind:this={campo} bind:value={busqueda} onkeydown={enBusqueda} placeholder="Buscar (Ctrl+K)" aria-label="Buscar una herramienta" />
       <div class="menu">
-        {@render entrada("inicio", "Directo")}
-        {#each GRUPOS as [grupo, lista] (grupo)}
-          <h3>{grupo}</h3>
-          {#each lista as x (x.clave)}{@render entrada(x.clave, x.nombre, grupo === "En vivo")}{/each}
-        {/each}
+        {#if encontradas}
+          {#each encontradas as x (x.clave)}{@render entrada(x)}{:else}<p class="nota sin">No hay ninguna herramienta con «{busqueda}».</p>{/each}
+        {:else}
+          {@render entrada(herramienta("inicio"))}
+          {#each GRUPOS as [grupo, lista] (grupo)}
+            <h3>{grupo}</h3>
+            {#each lista as x (x.clave)}{@render entrada(x)}{/each}
+          {/each}
+        {/if}
       </div>
-      <button class="perfil" aria-current={pantalla.clave === "ajustes" ? "page" : undefined} onclick={() => ir("ajustes")}>
-        {#if app.perfil?.foto}<img src={app.perfil.foto} alt="" />{/if}
-        <span>{app.perfil?.nombre || "Tu canal"}<small>Ajustes</small></span>
+      <div class="fijo">{@render entrada(herramienta("ajustes"))}</div>
+      <button class="perfil" onclick={() => ir("ajustes")}>
+        {#if app.perfil?.foto}<img src={app.perfil.foto} alt="" />{:else}<span class="inicial">{app.perfil?.nombre?.[0]?.toUpperCase() ?? "?"}</span>{/if}
+        <span><b>{app.perfil?.nombre || "Sin perfil"}</b><small>{app.perfil?.nombre ? `@${app.perfil.nombre.toLowerCase()}` : "Vinculalo en Ajustes"}</small></span>
       </button>
     </nav>
 
     <main>
       <header>
         <div>
-          <h1>{h.nombre}{#if !h.probada}<small class="prueba" title="Todavía no se usó en un directo real">En prueba</small>{/if}</h1>
-          {#if pantalla.clave === "inicio"}
-            <ul class="plataformas">
-              {#each PLATAFORMAS as [clave, nombre] (clave)}
-                {@const p = app.plataformas[clave]}
-                <li class:conectada={p?.bien} title={p?.error || (p?.bien ? "Conectado" : "Sin conectar")}><i class={p?.bien ? "bien" : p?.error ? "aviso" : "apagado"}></i>{nombre}</li>
-              {/each}
-              <li class:conectada={pantalla.datos.obs}><i class={pantalla.datos.obs ? "bien" : "apagado"}></i>OBS{pantalla.datos.obs ? "" : " sin conectar"}</li>
-              {#if app.servidor === false}<li><i class="error"></i>El servidor local no arrancó</li>{/if}
-            </ul>
-          {:else}
-            <p>{h.texto}</p>
-          {/if}
+          <span class="recuadro">{h.numero}</span>
+          <div class="titulo">
+            <h1>{h.nombre}</h1>
+            {#if estado}<span class={["sello", estado[0]]}><i class={estado[0]}></i>{estado[1]}</span>{/if}
+            {#if !h.probada}<span class="prueba" title="Todavía no se probó en un directo real">Experimental</span>{/if}
+          </div>
+          <p>{h.texto}</p>
         </div>
         <div class="acciones">
-          {#if app.version_nueva}<button class="chico" onclick={() => ir("ajustes")}>Hay una versión nueva: {app.version_nueva}</button>{/if}
-          {#if h.obs}<button onclick={() => general("copiar_link", { id: h.obs }, "Link copiado: pegalo en OBS como fuente de navegador")}>Copiar link para OBS</button>{/if}
-          {#if h.muestra}<button aria-pressed={previa} onclick={() => (previa = !previa)}>{previa ? "Cerrar vista previa" : "Vista previa"}</button>{/if}
-          {#if h.clave !== "inicio" && h.clave !== "ajustes" && h.clave !== "lienzo" && h.clave !== "deck" && h.clave !== "resumen"}
-            <button aria-pressed={ayuda} onclick={() => (ayuda = !ayuda)}>{ayuda ? "Volver" : "Ayuda"}</button>
-          {/if}
+          {#if h.obs}<button class="chico" onclick={() => pedirA("general", "copiar_link", { id: h.obs }, "Link copiado: pegalo en OBS como fuente de navegador")}>Copiar link para OBS</button>{/if}
+          {#if h.muestra}<button class="chico" aria-pressed={previa} onclick={() => (previa = !previa)}>{previa ? "Ocultar vista previa" : "Vista previa"}</button>{/if}
+          {#if conAyuda}<button class="chico" title="F1" onclick={() => (ayuda = !ayuda)}>{ayuda ? "Volver" : "Ayuda"}</button>{/if}
         </div>
       </header>
       <div class="cuerpo">
@@ -103,42 +127,73 @@
         {#if previa && h.muestra && app.servidor}<VistaPrevia clave={pantalla.clave} />{/if}
       </div>
     </main>
+
+    <footer class="pie">
+      {@render luz(app.servidor === false ? "error" : app.servidor ? "bien" : "aviso", app.servidor === false ? "El servidor local no arrancó" : "Servidor")}
+      {#each PLATAFORMAS as [clave, nombre] (clave)}
+        {@const p = app.plataformas[clave]}
+        {@render luz(p?.bien ? "bien" : p?.error ? "aviso" : "apagado", nombre, p?.error || (p?.bien ? "Conectado" : "Sin conectar"))}
+      {/each}
+      {@render luz(app.obs ? "bien" : "apagado", "OBS", app.obs ? "Conectado" : "Sin conectar")}
+      <span class="hueco"></span>
+      {#if app.version_nueva}<button class="chico" onclick={() => ir("ajustes")}>Hay una versión nueva: {app.version_nueva}</button>{/if}
+      <div class="par" role="group" aria-label="Tema">
+        <button aria-pressed={!tema.oscuro} onclick={() => (tema.oscuro = false)}>Claro</button><button aria-pressed={tema.oscuro} onclick={() => (tema.oscuro = true)}>Oscuro</button>
+      </div>
+      <span>v{app.version}</span>
+    </footer>
   </div>
 {/if}
 {#if aviso.texto}<div class="cartel" class:mal={aviso.mal} role="status">{aviso.texto}</div>{/if}
 
 <style>
-  .ventana { display: grid; grid-template-columns: 216px minmax(0, 1fr); height: 100%; }
+  .ventana { display: grid; grid-template: minmax(0, 1fr) auto / 240px minmax(0, 1fr); height: 100%; }
   :global(#app) { height: 100%; }
-  nav { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--costado); min-height: 0; }
-  .marca { display: flex; align-items: center; gap: 10px; padding: 14px 18px 8px; font-size: 17px; }
-  .marca img { width: 30px; image-rendering: pixelated; border-radius: 6px; }
-  .menu { overflow-y: auto; padding: 0 8px 12px; }
-  .menu h3 { margin: 9px 10px 2px; font-size: 13px; font-weight: 500; color: var(--suave); }
-  .ir { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px; padding: 2px 10px; background: none; text-align: left; }
-  .ir:hover { background: var(--bloque); }
-  [aria-current="page"] { background: var(--alto) !important; font-weight: 700; box-shadow: inset 3px 0 var(--vivo); }
-  :global(i.bien, i.aviso, i.error, i.apagado) { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
-  :global(i.bien) { background: var(--bien); }
-  :global(i.aviso) { background: var(--aviso); }
-  :global(i.error) { background: var(--mal); }
-  :global(i.apagado) { box-shadow: inset 0 0 0 2px var(--suave); }
-  .perfil { display: flex; align-items: center; gap: 10px; border-radius: 0; padding: 12px 18px; background: none; text-align: left; border-top: 1px solid var(--linea); }
-  .perfil img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
-  .perfil small { display: block; font-weight: 400; }
+  nav { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; background: var(--costado); border-right: 1px solid var(--linea); min-height: 0; }
+  .marca { display: flex; align-items: center; gap: 11px; padding: 12px 18px 9px; }
+  .marca img { width: 38px; border-radius: 2px; }
+  .marca b { font: 400 17px var(--titulos); }
+  .buscar { width: auto !important; margin: 0 14px 8px 18px; min-height: 28px !important; }
+  .menu { overflow-y: auto; padding-bottom: 8px; }
+  .menu h3 { margin: 6px 18px 1px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: var(--tenue); }
+  .fijo { padding: 4px 0; border-top: 1px solid var(--linea); }
+  .sin { padding: 6px 18px; }
+  .ir, .ir:active:not(:disabled) { display: flex; align-items: center; width: 100%; min-height: 24px; padding: 0 12px 0 18px; border: solid transparent; border-width: 1px 0; border-radius: 0; background: none; box-shadow: none; color: var(--suave); text-align: left; }
+  .ir i { margin-left: auto; }
+  .num { width: 28px; font: 12.5px var(--titulos); font-variant-numeric: lining-nums tabular-nums; color: var(--tenue); }
+  .ir[aria-current] { background: var(--bloque); border-color: var(--linea); box-shadow: inset 3px 0 var(--vivo); color: var(--tinta); font-weight: 700; }
+  .ir[aria-current] .num { color: var(--vivo-texto); }
+  :global(i.bien, i.aviso, i.error, i.apagado) { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; }
+  :global(i.bien) { background: #3e8c58; }
+  :global(i.aviso) { background: #d29a20; }
+  :global(i.error) { background: #cc3b2c; }
+  :global(i.apagado) { background: #a9a091; }
+  .perfil, .perfil:active:not(:disabled) { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border: 0; border-top: 1px solid var(--linea); border-radius: 0; background: none; box-shadow: none; text-align: left; }
+  .perfil img, .inicial { width: 34px; height: 34px; object-fit: cover; }
+  .inicial { display: grid; place-content: center; border: 1px solid var(--linea-fuerte); background: var(--alto); font: 17px var(--titulos); }
+  .perfil small { display: block; }
+  .par { display: flex; border: 1px solid var(--linea-fuerte); }
+  .par button, .par button:active:not(:disabled) { min-height: 20px; padding: 0 10px; border: 0; border-radius: 0; box-shadow: none; font-size: 12.5px; }
   main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
-  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding: 22px 28px 16px; }
-  header p { color: var(--suave); margin-top: 4px; }
-  .acciones { display: flex; gap: 8px; flex: none; }
-  .plataformas { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 18px; margin-top: 6px; }
-  .plataformas li { display: flex; align-items: center; gap: 7px; color: var(--suave); }
-  .plataformas .conectada { color: var(--tinta); font-weight: 650; }
-  .plataformas i { width: 11px; height: 11px; }
-  .prueba { margin-left: 12px; padding: 2px 8px; border-radius: 4px; background: var(--alto); font-weight: 500; vertical-align: 5px; }
-  .cuerpo { display: flex; min-height: 0; }
-  .contenido { container-type: inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: 4px 28px 28px; display: grid; gap: 20px; align-content: start; }
-  .entero { align-content: stretch; grid-template-rows: minmax(0, 1fr); padding-bottom: 20px; }
-  .flotante { height: 100vh; padding: 6px; background: var(--fondo); }
-  .cartel { position: fixed; bottom: 20px; left: 50%; translate: -50%; max-width: 70vw; padding: 10px 18px; border-radius: 8px; background: var(--tinta); color: var(--fondo); font-weight: 600; z-index: 9; }
-  .cartel.mal { background: var(--mal); color: #2a0505; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; padding: 18px 28px 12px; }
+  header p { color: var(--suave); margin-top: 2px; }
+  .recuadro { display: inline-block; padding: 0 8px 1px; background: var(--tinta); color: var(--fondo); font: 12.5px/18px var(--titulos); font-variant-numeric: lining-nums; }
+  .titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+  .prueba { font-size: 12.5px; color: var(--tenue); border-bottom: 1px dotted; cursor: help; }
+  .acciones { display: flex; align-items: center; gap: 8px; flex: none; align-self: flex-start; margin-top: 18px; }
+  .sello { display: flex; align-items: center; gap: 6px; color: var(--suave); font-size: 12.5px; font-weight: 700; }
+  .sello.bien { color: var(--bien); }
+  .sello.aviso { color: var(--aviso); }
+  .sello.error { color: var(--mal); }
+  .cuerpo { display: flex; min-height: 0; border-top: 1px solid var(--linea); }
+  .cuerpo:has(:global([role="tablist"])) { border-top: 0; }
+  .contenido { container-type: inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: 0 28px 24px; display: grid; gap: 16px; align-content: start; }
+  .contenido:not(:has(> :global([role="tablist"]))) { padding-top: 16px; }
+  .entero { align-content: stretch; grid-template-rows: minmax(0, 1fr); padding-bottom: 16px; }
+  .pie { grid-column: 1 / 3; display: flex; align-items: center; gap: 18px; min-height: 28px; padding: 0 16px; background: var(--costado); border-top: 3px double var(--linea-fuerte); color: var(--suave); font-size: 12.5px; }
+  .luz { display: flex; align-items: center; gap: 6px; }
+  .hueco { flex: 1; }
+  .flotante { height: 100vh; padding: 6px; }
+  .cartel { position: fixed; bottom: 42px; left: 50%; translate: -50%; max-width: 70vw; padding: 9px 16px; border-left: 3px solid var(--vivo); background: var(--tinta); color: var(--fondo); font-weight: 600; z-index: 9; }
+  .cartel.mal { background: var(--mal-fondo); border: 1px solid var(--mal); color: var(--mal); }
 </style>

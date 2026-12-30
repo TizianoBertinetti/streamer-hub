@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::orders::Net;
-use crate::signal::take_changed;
+use crate::signal::{mark, take_changed};
 use hub::config::Config;
 use hub::tts_service::TtsControl;
 use hub::HubEvent;
@@ -20,6 +20,8 @@ pub enum Order {
     /// La ventana recién cargó.
     Start(Reply),
     Open(String, Reply),
+    /// La ventana dejó de verse o volvió: mientras no se ve, no se le manda nada.
+    Sight(bool),
     Act { key: String, name: String, args: Value, reply: Reply },
     /// Guardar todo antes de cerrar.
     Close(Sender<()>),
@@ -39,14 +41,18 @@ struct Sent {
     general: Value,
     /// La carpeta de clips que la ventana ya puede leer.
     clips: PathBuf,
+    in_sight: bool,
 }
 
 impl Sent {
     fn refresh(&mut self, app: &App, window: &tauri::AppHandle) {
+        if !self.in_sight && window.get_webview_window("flotante").is_none() {
+            return;
+        }
         if let Some(fresh) = app.lines.borrow_mut().take_fresh() {
             let _ = window.emit("chat", fresh);
         }
-        if !take_changed() {
+        if !self.in_sight || !take_changed() {
             return;
         }
         let clips = app.clipper.folder();
@@ -71,15 +77,22 @@ impl Sent {
 
 pub fn run(config: Arc<Config>, net: Net, tts: TtsControl, media: Arc<AtomicBool>, orders: Receiver<Order>, window: tauri::AppHandle) {
     let app = App::new(config, net, tts, media);
-    let mut sent = Sent { key: "inicio".into(), view: Value::Null, general: Value::Null, clips: PathBuf::new() };
+    let mut sent = Sent { key: "inicio".into(), view: Value::Null, general: Value::Null, clips: PathBuf::new(), in_sight: true };
     for order in orders {
         match order {
             Order::Events(batch) => app.apply(batch),
             Order::Start(reply) => {
                 sent.general = app.general();
-                let _ = reply.send(Ok(json!({ "general": sent.general, "chat": app.lines.borrow().view() })));
+                sent.in_sight = true;
+                let _ = reply.send(Ok(json!({ "clave": sent.key, "general": sent.general, "chat": app.lines.borrow().view(), "tema": app.look() })));
                 app.lines.borrow_mut().take_fresh();
                 continue;
+            }
+            Order::Sight(in_sight) => {
+                sent.in_sight = in_sight;
+                if in_sight {
+                    mark();
+                }
             }
             Order::Open(key, reply) => {
                 sent.view = app.view(&key);
@@ -89,8 +102,11 @@ pub fn run(config: Arc<Config>, net: Net, tts: TtsControl, media: Arc<AtomicBool
             }
             Order::Act { key, name, args, reply } => {
                 let done = app.act(&key, &name, &args);
-                // Primero lo nuevo y después la respuesta: así la ventana ya lo tiene al seguir
+                // Primero lo nuevo y después la respuesta: así la ventana ya lo tiene al seguir.
+                // Vale aunque Windows la dé por minimizada: si alguien tocó algo, la está usando
+                let in_sight = std::mem::replace(&mut sent.in_sight, true);
                 sent.refresh(&app, &window);
+                sent.in_sight = in_sight;
                 let _ = reply.send(done);
                 continue;
             }

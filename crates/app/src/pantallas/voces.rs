@@ -97,7 +97,7 @@ impl Voces {
         } else if tts.voice_names.is_empty() {
             ("aviso", "Sin voces")
         } else {
-            ("bien", "Activo")
+            ("bien", "Prendido")
         }
     }
 

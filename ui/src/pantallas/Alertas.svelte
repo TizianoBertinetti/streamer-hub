@@ -3,14 +3,18 @@
   import Ajuste from "../kit/Ajuste.svelte";
   import Campo from "../kit/Campo.svelte";
   import Llave from "../kit/Llave.svelte";
+  import Borrar from "../kit/Borrar.svelte";
+  import Deslizador from "../kit/Deslizador.svelte";
+  import Variables from "../kit/Variables.svelte";
   import Pestanas from "../kit/Pestanas.svelte";
   import Registro from "../kit/Registro.svelte";
 
-  const VARIABLES_AYUDA = "Variables: {user}, {amount}, {platform} y {message}.";
+  const VARIABLES = [["{user}", "Usuario"], ["{amount}", "Cantidad"], ["{platform}", "Plataforma"], ["{message}", "Lo que escribió"]];
   const d = $derived(pantalla.datos);
   const ajustes = $derived(d?.ajustes ?? {});
   let pestana = $state("vivo");
   let tipoElegido = $state("sub");
+  let campoMensaje = $state();
 
   // Formulario de prueba
   let pruebaTipo = $state("sub");
@@ -87,16 +91,7 @@
       <Ajuste tipo="si" clave="enabled" nombre="Alertas activadas" />
       <Ajuste tipo="si" clave="sound_enabled" nombre="Sonido activado" />
       <Campo nombre="Volumen del sonido">
-        <div class="fila">
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={ajustes.volume ?? 80}
-            onchange={(e) => pedir("ajuste", { clave: "volume", valor: Number(e.target.value) })}
-          />
-          <span>{ajustes.volume ?? 80}%</span>
-        </div>
+        <Deslizador valor={ajustes.volume ?? 80} guardar={(valor) => pedir("ajuste", { clave: "volume", valor })} />
       </Campo>
       <Ajuste tipo="numero" clave="duration" nombre="Duración en pantalla" min={2} max={30} unidad="segundos" />
 
@@ -180,7 +175,7 @@
           puesta={ajustes.types?.[infoTipo.clave] ?? true}
           cambiar={(v) => guardarTipo("types", v)}
         />
-        <Campo nombre="Sello">
+        <Campo nombre="Sello" ayuda="Una o dos letras. Vacío: vuelve a «{infoTipo.sello}».">
           <input
             maxlength="2"
             value={ajustes.seals?.[infoTipo.clave] || infoTipo.sello}
@@ -195,12 +190,14 @@
             {#each d.colores as [clave, nombre] (clave)}<option value={clave}>{nombre}</option>{/each}
           </select>
         </Campo>
-        <Campo nombre="Mensaje" ayuda={VARIABLES_AYUDA}>
+        <Campo nombre="Mensaje">
           <input
+            bind:this={campoMensaje}
             value={ajustes.texts?.[infoTipo.clave] ?? ""}
             placeholder="Vacío: el texto del evento"
             onchange={(e) => guardarTipo("texts", e.target.value.trim())}
           />
+          <Variables lista={VARIABLES} campo={campoMensaje} />
         </Campo>
         <Campo nombre="Sonido">
           <div class="fila">
@@ -210,14 +207,15 @@
             <button class="chico" onclick={() => guardarTipo("sounds", "none")}>Sin sonido</button>
           </div>
         </Campo>
-        <Campo nombre="Imagen o GIF">
+        <Campo nombre="Imagen o GIF" ayuda="PNG, JPG, GIF o WebP de hasta 15 MB, o un link https://.">
           <div class="fila">
             <input
               value={ajustes.images?.[infoTipo.clave] ?? ""}
-              placeholder="Archivo o link https:// (vacío: el sello)"
+              placeholder="Vacío: se ve el sello"
               onchange={(e) => guardarTipo("images", e.target.value.trim())}
             />
             <button class="chico" onclick={() => pedir("elegir_archivo", { cual: "imagen", tipo: infoTipo.clave })}>Elegir archivo</button>
+            {#if ajustes.images?.[infoTipo.clave]}<button class="chico" onclick={() => guardarTipo("images", "")}>Quitar</button>{/if}
           </div>
         </Campo>
         <Campo nombre="Duración">
@@ -268,7 +266,7 @@
         <div class="fila">
           <button class="principal" onclick={() => conectarFuente(fuente.clave)}>Guardar y conectar</button>
           {#if fuente.guardada}
-            <button onclick={() => pedir("fuente_desconectar", { fuente: fuente.clave }, "Desconectado")}>Desconectar</button>
+            <Borrar nombre="Desconectar" seguro="Sí, desconectar" borrar={() => pedir("fuente_desconectar", { fuente: fuente.clave }, "Desconectado")} />
           {/if}
           <button onclick={() => pedir("fuente_probar", { fuente: fuente.clave }, "Prueba enviada")}>Probar</button>
         </div>

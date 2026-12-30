@@ -89,12 +89,19 @@ impl Chat {
         self.report("insignias", saved.map(|()| "Insignia guardada: se ve desde el próximo mensaje.".to_string()));
     }
 
+    /// Lo que hace falta para escribir y moderar.
+    pub fn talk(&self, app: &App) -> Value {
+        let account = self.account.get();
+        json!({ "lista": account.connected() && self.channel.get(), "conectada": account.connected(), "ajeno": app.watching_foreign_kick(), "enviando": self.sending.get(), "maximo": MAX_MESSAGE, "resultado": self.result.get() })
+    }
+
     pub fn view(&self, app: &App) -> Value {
         let account = self.account.get();
         let accounts = self.config.accounts();
         let filters = self.filters.get();
         let style = self.style.get();
         json!({
+            "charla": self.talk(app),
             "cuentas": { "kick": accounts.kick, "tiktok": accounts.tiktok, "twitch": accounts.twitch, "youtube": accounts.youtube },
             "ajeno": app.watching_foreign_kick(),
             "cuenta": {

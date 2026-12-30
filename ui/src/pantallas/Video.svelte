@@ -4,6 +4,7 @@
   import Borrar from "../kit/Borrar.svelte";
   import Campo from "../kit/Campo.svelte";
   import Llave from "../kit/Llave.svelte";
+  import Deslizador from "../kit/Deslizador.svelte";
   import Pestanas from "../kit/Pestanas.svelte";
   import Registro from "../kit/Registro.svelte";
 
@@ -26,6 +27,9 @@
     const pad = (n) => String(n).padStart(2, "0");
     return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
   }
+
+  /** Lo que dura la cola, contando los recortes. */
+  const total = (cola) => cola.reduce((suma, i) => suma + (i.limite > 0 && i.duracion ? Math.min(i.limite, i.duracion) : i.limite || i.duracion || 0), 0);
 
   function etiquetaTipo(tipo) {
     if (tipo === "short") return "Corto";
@@ -69,6 +73,8 @@
     <section>
       {#if esCanciones}
         <Ajuste tipo="si" clave="enabled" accion="ajuste_canciones" ajustes={ch.ajustes} nombre="Aceptar pedidos de canciones por chat" />
+      {:else}
+        <Ajuste tipo="si" clave="enabled" nombre="Aceptar pedidos de videos por chat" />
       {/if}
 
       <h2>{esCanciones ? "Suena ahora" : "Reproduciendo"}</h2>
@@ -83,24 +89,15 @@
       {/if}
 
       <div class="fila">
-        <button class="principal" onclick={() => pedir("siguiente", { canal })}>Siguiente</button>
+        <button class="principal" disabled={!ch.actual && !ch.cola.length} onclick={() => pedir("siguiente", { canal })}>Siguiente</button>
         {#if ch.actual}
           <button onclick={() => pedir("pausar", { canal })}>{ch.pausado ? "Reanudar" : "Pausar"}</button>
         {/if}
-        <button onclick={() => pedir("detener", { canal })}>Detener</button>
+        <button disabled={!ch.actual} onclick={() => pedir("detener", { canal })}>Detener</button>
       </div>
 
       <Campo nombre="Volumen">
-        <div class="fila">
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={ch.ajustes.volume ?? 100}
-            onchange={(e) => pedir("volumen", { canal, valor: Number(e.target.value) })}
-          />
-          <span>{ch.ajustes.volume ?? 100}%</span>
-        </div>
+        <Deslizador valor={ch.ajustes.volume ?? 100} guardar={(valor) => pedir("volumen", { canal, valor })} />
       </Campo>
       {#if !esCanciones}
         <p class="nota">Solo YouTube; el volumen de TikTok se maneja desde OBS.</p>
@@ -108,7 +105,7 @@
         <p class="nota">Suenan en la misma fuente de navegador de VideoShare, sin mostrar el video. Si el chat pide un video, la canción se pausa y después sigue.</p>
       {/if}
 
-      <h2>Cola ({ch.cola.length})</h2>
+      <h2>Cola ({ch.cola.length}{ch.cola.length ? `, ${duracion(total(ch.cola))}` : ""})</h2>
       <ul class="lista">
         {#each ch.cola as item, i (item.queue_id)}
           <li class="cola-item">
@@ -117,6 +114,7 @@
               <span>{detalleItem(item)}</span>
             </div>
             <div class="fila">
+              {#if i > 1}<button class="chico" onclick={() => pedir("primero", { canal, id: item.queue_id })}>Primero</button>{/if}
               {#if i > 0}
                 <button class="chico" onclick={() => pedir("subir", { canal, id: item.queue_id })}>Subir</button>
               {/if}
@@ -197,6 +195,7 @@
             min="5"
             max="3600"
             class="corto"
+            disabled={!permitido || (regla.mode ?? "full") !== "limit"}
             value={regla.seconds ?? 60}
             onchange={(e) => cambiarSegundosLimite(clave, regla.seconds ?? 60, e)}
           />

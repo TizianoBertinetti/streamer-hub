@@ -21,5 +21,5 @@
 <style>
   article { max-width: 70ch; display: grid; gap: 10px; }
   ol, ul { padding-left: 22px; display: grid; gap: 6px; }
-  code { background: var(--alto); padding: 1px 5px; border-radius: 4px; font-size: .93em; }
+  code { background: var(--alto); padding: 1px 5px; font-size: .93em; }
 </style>

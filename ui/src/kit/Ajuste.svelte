@@ -8,7 +8,7 @@
   import Campo from "./Campo.svelte";
   import Llave from "./Llave.svelte";
 
-  let { clave, nombre, tipo = "texto", grupo, accion = "ajuste", ajustes, min, max, unidad = "", opciones = [], ejemplo = "", ayuda = "" } = $props();
+  let { clave, nombre, tipo = "texto", grupo, accion = "ajuste", ajustes, min, max, unidad = "", opciones = [], ejemplo = "", ayuda = "", sugerencias } = $props();
 
   const origen = $derived(ajustes ?? pantalla.datos?.ajustes ?? {});
   const valor = $derived(grupo ? origen[grupo]?.[clave] : origen[clave]);
@@ -44,7 +44,8 @@
     {:else if tipo === "largo"}
       <textarea rows="3" value={valor ?? ""} placeholder={ejemplo} onchange={texto}></textarea>
     {:else}
-      <input value={valor ?? ""} placeholder={ejemplo} onchange={texto} />
+      <input value={valor ?? ""} placeholder={ejemplo} onchange={texto} list={sugerencias && `lista-${clave}`} />
+      {#if sugerencias}<datalist id="lista-{clave}">{#each sugerencias as x (x)}<option value={x}></option>{/each}</datalist>{/if}
     {/if}
   </Campo>
 {/if}

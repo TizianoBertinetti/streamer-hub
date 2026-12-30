@@ -1,25 +1,24 @@
 //! Lo que depende de Windows: abrir la app al iniciar sesión, el ícono de la bandeja y la barra de título.
 //!
-//! Un hilo propio mira la ventana principal cada 200 ms: si se
-//! minimizó y la bandeja está activada, la saca de la barra de tareas.
+//! Un hilo propio mira la ventana principal cada 200 ms: si se minimizó y la bandeja está activada, la saca de la
+//! barra de tareas. Un minuto después la cierra del todo: el motor sigue y se libera la memoria del navegador.
 
 use crate::theme::is_dark;
 use hub::sync::LockExt;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::path::{Path, PathBuf};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+use windows::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
-
-pub const WINDOW_TITLE: &str = "Streamer Hub de Uplifto";
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Distinto del de la app en Python: las dos pueden convivir sin pisarse.
@@ -83,14 +82,41 @@ const ICON_RESOURCE: usize = 32512;
 
 static TRAY_ON: AtomicBool = AtomicBool::new(false);
 static ICON_SHOWN: AtomicBool = AtomicBool::new(false);
-static START_MINIMIZED: AtomicBool = AtomicBool::new(false);
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static TRAY_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static ICON: AtomicIsize = AtomicIsize::new(0);
 static BIG_ICON: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicIsize = AtomicIsize::new(0);
+/// La ventana está cerrada para ahorrar memoria; la bandeja la vuelve a abrir.
+static ASLEEP: AtomicBool = AtomicBool::new(false);
+/// Si la ventana se estaba viendo la última vez que se miró.
+static IN_SIGHT: AtomicBool = AtomicBool::new(true);
+static HIDDEN_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+const SLEEP_AFTER: Duration = Duration::from_secs(60);
+static NOTICE: OnceLock<Box<dyn Fn(Notice) + Send + Sync>> = OnceLock::new();
 /// El nombre de esta copia (ver `claim_instance`): también es el título de la ventana invisible de la bandeja.
 static INSTANCE: OnceLock<HSTRING> = OnceLock::new();
+
+/// Lo que la bandeja le avisa a la app.
+pub enum Notice {
+    /// Se minimizó o se volvió a ver.
+    Sight(bool),
+    /// Cerrar la ventana y dejar solo el motor.
+    Sleep,
+    /// Volver a abrirla.
+    Wake,
+    Quit,
+}
+
+fn notify(notice: Notice) {
+    if let Some(send) = NOTICE.get() {
+        send(notice);
+    }
+}
+
+pub fn is_asleep() -> bool {
+    ASLEEP.load(Ordering::Relaxed)
+}
 
 pub fn main_window() -> Option<HWND> {
     match MAIN_WINDOW.load(Ordering::Relaxed) {
@@ -245,6 +271,10 @@ pub fn run_last_step() {
 }
 
 fn restore() {
+    if ASLEEP.swap(false, Ordering::Relaxed) {
+        notify(Notice::Wake);
+        return;
+    }
     if let Some(window) = main_window() {
         // SAFETY: son llamadas sobre una ventana de este proceso.
         unsafe {
@@ -257,46 +287,55 @@ fn restore() {
     }
 }
 
-unsafe extern "system" fn find_main(window: HWND, _: LPARAM) -> BOOL {
-    let mut process = 0;
-    let mut title = [0u16; 64];
-    // SAFETY: `window` viene de EnumWindows y los búferes viven durante las llamadas.
-    let length = unsafe {
-        GetWindowThreadProcessId(window, Some(&raw mut process));
-        GetWindowTextW(window, &mut title)
-    };
-    // SAFETY: no recibe nada.
-    let ours = process == unsafe { GetCurrentProcessId() };
-    if ours && String::from_utf16_lossy(&title[..length.max(0) as usize]) == WINDOW_TITLE {
-        MAIN_WINDOW.store(window.0 as isize, Ordering::Relaxed);
-        return false.into();
-    }
-    true.into()
+/// Dónde está la ventana: izquierda, arriba, derecha, abajo y si ocupa toda la pantalla.
+pub type Place = (i32, i32, i32, i32, bool);
+
+pub fn place() -> Option<Place> {
+    let mut found = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    // SAFETY: la estructura declara su tamaño y vive durante la llamada.
+    unsafe { GetWindowPlacement(main_window()?, &raw mut found) }.ok()?;
+    let area = found.rcNormalPosition;
+    let full = found.showCmd == SW_SHOWMAXIMIZED.0 as u32 || (found.showCmd == SW_SHOWMINIMIZED.0 as u32 && found.flags.contains(WPF_RESTORETOMAXIMIZED));
+    Some((area.left, area.top, area.right, area.bottom, full))
 }
 
-/// La ventana apareció: le pone el ícono y, si corresponde, arranca minimizada.
-fn main_window_found(window: HWND) {
+/// La ventana recién creada, todavía sin mostrar: le pone el ícono, la lleva a su lugar y la muestra.
+pub fn adopt(window: HWND, place: Option<Place>, minimized: bool) {
+    MAIN_WINDOW.store(window.0 as isize, Ordering::Relaxed);
+    ASLEEP.store(false, Ordering::Relaxed);
     sync_title_bar();
     // SAFETY: `window` es de este proceso; los íconos duran toda la vida de la app.
     unsafe {
         let _ = SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(BIG_ICON.load(Ordering::Relaxed))));
         let _ = SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(ICON.load(Ordering::Relaxed))));
-        if START_MINIMIZED.load(Ordering::Relaxed) {
-            let _ = ShowWindow(window, if TRAY_ON.load(Ordering::Relaxed) { SW_HIDE } else { SW_SHOWMINNOACTIVE });
+        let full = place.is_some_and(|p| p.4);
+        if let Some((left, top, right, bottom, _)) = place {
+            let area = RECT { left, top, right, bottom };
+            // Si la pantalla donde estaba ya no existe, se queda donde la abrió Windows
+            if !MonitorFromRect(&raw const area, MONITOR_DEFAULTTONULL).is_invalid() {
+                let wanted = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, showCmd: SW_HIDE.0 as u32, rcNormalPosition: area, ..Default::default() };
+                let _ = SetWindowPlacement(window, &raw const wanted);
+            }
+        }
+        let show = if minimized { SW_SHOWMINNOACTIVE } else if full { SW_SHOWMAXIMIZED } else { SW_SHOW };
+        let _ = ShowWindow(window, show);
+        if !minimized {
+            let _ = SetForegroundWindow(window);
         }
     }
 }
 
+/// La ventana se cerró, para ahorrar o porque la app termina.
+pub fn forget_window() {
+    MAIN_WINDOW.store(0, Ordering::Relaxed);
+}
+
+/// Arranca sin ventana, solo con el ícono de la bandeja.
+pub fn start_asleep() {
+    ASLEEP.store(true, Ordering::Relaxed);
+}
+
 fn tick() {
-    if main_window().is_none() {
-        // SAFETY: el callback solo usa datos estáticos.
-        let _ = unsafe { EnumWindows(Some(find_main), LPARAM(0)) };
-        match main_window() {
-            Some(window) => main_window_found(window),
-            None => return,
-        }
-    }
-    sync_title_bar();
     let on = TRAY_ON.load(Ordering::Relaxed);
     if on && !ICON_SHOWN.load(Ordering::Relaxed) {
         // SAFETY: la estructura está completa y vive durante la llamada.
@@ -307,13 +346,28 @@ fn tick() {
         remove_icon();
     }
     let Some(window) = main_window() else { return };
+    sync_title_bar();
     // SAFETY: son consultas sobre una ventana de este proceso.
     let (minimized, visible) = unsafe { (IsIconic(window).as_bool(), IsWindowVisible(window).as_bool()) };
+    let in_sight = visible && !minimized;
+    if IN_SIGHT.swap(in_sight, Ordering::Relaxed) != in_sight {
+        notify(Notice::Sight(in_sight));
+    }
+    let mut hidden = HIDDEN_SINCE.locked();
     if on && minimized && visible {
         // SAFETY: ídem.
         let _ = unsafe { ShowWindow(window, SW_HIDE) };
+        *hidden = Some(Instant::now());
     } else if !on && !visible {
+        *hidden = None;
+        drop(hidden);
         restore();
+    } else if visible {
+        *hidden = None;
+    } else if hidden.is_some_and(|since| since.elapsed() >= SLEEP_AFTER) {
+        *hidden = None;
+        ASLEEP.store(true, Ordering::Relaxed);
+        notify(Notice::Sleep);
     }
 }
 
@@ -334,9 +388,7 @@ fn show_menu() {
         match chosen {
             CMD_OPEN => restore(),
             CMD_QUIT => {
-                if let Some(main) = main_window() {
-                    let _ = PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0));
-                }
+                notify(Notice::Quit);
             }
             _ => {}
         }
@@ -369,8 +421,6 @@ fn run_tray() -> windows::core::Result<()> {
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")) as isize, Ordering::Relaxed);
         let window = CreateWindowExW(WINDOW_EX_STYLE(0), class, INSTANCE.get().unwrap_or(&HSTRING::new()), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
         TRAY_WINDOW.store(window.0 as isize, Ordering::Relaxed);
-        ICON.store(load_icon(instance.into(), SM_CXSMICON, SM_CYSMICON), Ordering::Relaxed);
-        BIG_ICON.store(load_icon(instance.into(), SM_CXICON, SM_CYICON), Ordering::Relaxed);
         SetTimer(Some(window), TIMER_ID, 200, None);
         let mut message = MSG::default();
         while GetMessageW(&raw mut message, None, 0, 0).as_bool() {
@@ -382,9 +432,14 @@ fn run_tray() -> windows::core::Result<()> {
 }
 
 /// Arranca el hilo que cuida la ventana y la bandeja.
-pub fn start(tray: bool, start_minimized: bool) {
+pub fn start(tray: bool, on_notice: impl Fn(Notice) + Send + Sync + 'static) {
     TRAY_ON.store(tray, Ordering::Relaxed);
-    START_MINIMIZED.store(start_minimized, Ordering::Relaxed);
+    let _ = NOTICE.set(Box::new(on_notice));
+    // SAFETY: pide el módulo de este mismo programa.
+    if let Ok(instance) = unsafe { GetModuleHandleW(None) } {
+        ICON.store(load_icon(instance.into(), SM_CXSMICON, SM_CYSMICON), Ordering::Relaxed);
+        BIG_ICON.store(load_icon(instance.into(), SM_CXICON, SM_CYICON), Ordering::Relaxed);
+    }
     std::thread::spawn(|| {
         if let Err(e) = run_tray() {
             tracing::warn!("No se pudo crear el ícono de la bandeja: {e}");

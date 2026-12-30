@@ -1237,7 +1237,7 @@
 
 <style>
   .barra-editor { margin-bottom: 12px; flex-wrap: wrap; gap: 10px; align-items: center; }
-  .visor { background: #111; display: flex; justify-content: center; align-items: center; border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
+  .visor { background: #111; display: flex; justify-content: center; align-items: center; overflow: hidden; margin-bottom: 8px; }
   .visor video, .visor canvas { max-width: 100%; max-height: 360px; display: block; }
   .visor.vertical canvas { max-height: 420px; }
   .oculto { display: none; }

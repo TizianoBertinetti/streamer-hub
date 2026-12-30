@@ -42,17 +42,18 @@
   let dibujoSa = $state({});
   let barraRdr2 = $state(true);
 
+  // Como texto: con el Chaos andando llegan novedades cada segundo y pisarían lo que estás cambiando.
+  const archivoSa = $derived(JSON.stringify(d.mod_sa?.encontrado ? { chatroom: d.mod_sa.chatroom, dibujo: d.mod_sa.dibujo } : null));
   $effect(() => {
-    if (d.mod_sa?.encontrado) {
-      chatroom = String(d.mod_sa.chatroom ?? 0);
-      const mapa = {};
-      for (const item of d.mod_sa.dibujo) mapa[item.clave] = item.activo;
-      dibujoSa = mapa;
-    }
+    const guardado = JSON.parse(archivoSa);
+    if (!guardado) return;
+    chatroom = String(guardado.chatroom ?? 0);
+    dibujoSa = Object.fromEntries(guardado.dibujo.map((item) => [item.clave, item.activo]));
   });
 
+  const archivoRdr2 = $derived(d.mod_rdr2?.tiene_config ? d.mod_rdr2.barra_tiempo : undefined);
   $effect(() => {
-    if (d.mod_rdr2?.tiene_config) barraRdr2 = d.mod_rdr2.barra_tiempo;
+    if (archivoRdr2 !== undefined) barraRdr2 = archivoRdr2;
   });
 
   const reloj = $derived(
@@ -81,6 +82,11 @@
 
   function alternarElegido(id) {
     elegidos = elegidos.includes(id) ? elegidos.filter((x) => x !== id) : [...elegidos, id];
+    const uno = elegidos.length === 1 ? d.efectos.find((e) => e.id === elegidos[0]) : null;
+    if (uno) {
+      gravedadCambio = uno.gravedad;
+      frecuenciaCambio = uno.frecuencia;
+    }
   }
 
   async function cambiarJuego(clave) {
@@ -203,8 +209,8 @@
     <div class="fila cabecera-efectos">
       <small>{d.juego_nombre}, {d.efectos_activos} de {d.efectos_total} habilitados</small>
       <div class="fila">
-        <button class="chico" onclick={() => pedir("efecto_activo", { ids: visibles.map((e) => e.id), activo: true })}>Habilitar visibles</button>
-        <button class="chico" onclick={() => pedir("efecto_activo", { ids: visibles.map((e) => e.id), activo: false })}>Deshabilitar visibles</button>
+        <button class="chico" disabled={!visibles.length} onclick={() => pedir("efecto_activo", { ids: visibles.map((e) => e.id), activo: true })}>Habilitar estos {visibles.length}</button>
+        <Borrar chico nombre={`Deshabilitar estos ${visibles.length}`} seguro={`Sí, deshabilitar ${visibles.length}`} disabled={!visibles.length} borrar={() => pedir("efecto_activo", { ids: visibles.map((e) => e.id), activo: false })} />
       </div>
     </div>
 
@@ -224,12 +230,12 @@
       <div>
         <ul class="lista">
           {#each enPagina as e (e.id)}
-            <li class="efecto-item">
+            <li class="con-llave efecto-item">
               <input type="checkbox" checked={e.activo} onchange={() => pedir("efecto_activo", { id: e.id, activo: !e.activo })} />
               <button aria-pressed={elegidos.includes(e.id)} class:apagado={!e.activo} onclick={() => alternarElegido(e.id)}>
                 <b>{e.nombre}</b>
-                <span>{e.categoria}, {e.gravedad_nombre}{e.gravedad_cambiada ? " *" : ""}, {e.instantaneo ? "al instante" : `${e.segundos} s`}</span>
-                <small>{e.frecuencia_nombre}{e.frecuencia_cambiada ? " *" : ""}</small>
+                <span>{e.categoria}, gravedad {e.gravedad_nombre.toLowerCase()}{e.gravedad_cambiada ? " *" : ""}, {e.instantaneo ? "al instante" : `${e.segundos} s`}</span>
+                <small>Frecuencia: {e.frecuencia_nombre.toLowerCase()}{e.frecuencia_cambiada ? " *" : ""}</small>
               </button>
             </li>
           {:else}
@@ -268,7 +274,7 @@
           <div class="fila">
             <button onclick={() => pedir("efecto_defecto", { ids: elegidos })}>Valores por defecto</button>
             {#if unElegido}
-              <button class="principal" onclick={() => pedir("lanzar_efecto", { id: unElegido.id })}>Lanzar ahora</button>
+              <button class="principal" disabled={!r.conectado} title={r.conectado ? "" : "El juego no está conectado"} onclick={() => pedir("lanzar_efecto", { id: unElegido.id }, `Lanzado: ${unElegido.nombre}`)}>Lanzar ahora</button>
             {/if}
           </div>
           {#if elegidos.length > 1}
@@ -331,7 +337,7 @@
     </Campo>
     <Ajuste tipo="numero" clave="interval" nombre="Votación" min={10} max={600} unidad="segundos" />
     <Ajuste tipo="si" clave="two_phase" nombre="Dos fases: votación corta y espera entre efectos" />
-    <Ajuste tipo="numero" clave="vote_window" nombre="Ventana de votación" min={5} max={300} unidad="segundos" />
+    {#if d.ajustes.two_phase}<Ajuste tipo="numero" clave="vote_window" nombre="La votación dura" min={5} max={300} unidad="segundos" />{/if}
     {#if d.juego === "sa"}
       <Ajuste tipo="opciones" clave="vote_source" nombre="Cuenta los votos" opciones={FUENTES_VOTO} />
     {:else}
@@ -417,8 +423,8 @@
           <button onclick={guardarRdr2}>Guardar en el archivo</button>
         {/if}
         {#if d.mod_rdr2.juego_encontrado && d.mod_rdr2.paquete_disponible}
-          <button class="principal" onclick={instalarRdr2}>
-            {d.mod_rdr2.instalado ? "Actualizar el mod" : "Instalar el mod"}
+          <button class={{ principal: !d.mod_rdr2.actualizado }} onclick={instalarRdr2}>
+            {!d.mod_rdr2.instalado ? "Instalar el mod" : d.mod_rdr2.actualizado ? "Reinstalar el mod" : "Actualizar el mod"}
           </button>
         {/if}
       </div>
@@ -434,7 +440,7 @@
   .fase { color: var(--suave); }
   .reloj { font-size: 40px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
   .grande { padding: 12px 20px; font-size: 16px; font-weight: 650; }
-  .barra { height: 8px; background: var(--alto); border-radius: 4px; overflow: hidden; }
+  .barra { height: 8px; background: var(--alto); overflow: hidden; }
   .barra > div { height: 100%; background: var(--vivo); transition: width .2s; }
   .chica-barra { width: 140px; flex: none; }
   .opciones { display: flex; flex-direction: column; gap: 8px; }
@@ -445,8 +451,8 @@
   .estado-bien { color: var(--bien); margin: 0; }
   .filtros { flex-wrap: wrap; }
   .filtros input { flex: 1; min-width: 180px; }
-  .efecto-item { display: flex; align-items: center; gap: 8px; }
-  .efecto-item > button { flex: 1; }
+  .efecto-item > button { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 6px 10px; }
+  .efecto-item span { grid-area: 2 / 1 / 3 / 3; color: var(--suave); font-size: 13px; }
   .paginador { justify-content: center; margin-top: 8px; }
   .num-chico { width: 88px; }
   .ruta { color: var(--suave); font-size: 13px; overflow-wrap: anywhere; flex: 1; }

@@ -165,7 +165,7 @@ impl Video {
 
     pub fn state(&self) -> (&'static str, &'static str) {
         if self.video.engine.borrow().enabled() {
-            ("bien", "Activo")
+            ("bien", "Prendido")
         } else {
             ("apagado", "Apagado")
         }
@@ -204,6 +204,11 @@ impl Video {
                 Ok(Value::Null)
             }
             "subir" => self.shift(args, -1).map(|()| Value::Null),
+            "primero" => {
+                let id = args["id"].as_u64().ok_or("Falta elegir el pedido.")?;
+                self.channel(args).act(|e| e.move_first(id));
+                Ok(Value::Null)
+            }
             "bajar" => self.shift(args, 1).map(|()| Value::Null),
             "quitar" => {
                 let id = args["id"].as_u64().ok_or("Falta elegir el pedido.")?;
@@ -262,7 +267,7 @@ impl Video {
         if ok {
             Ok(())
         } else {
-            Err("No se reconoció ese link.".to_string())
+            Err("No se reconoció ese link. Sirven los de videos y Shorts de YouTube, y los de videos de TikTok.".to_string())
         }
     }
 

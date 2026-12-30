@@ -158,7 +158,7 @@ impl Puntos {
 
     pub fn state(&self) -> (&'static str, &'static str) {
         if self.points.borrow().enabled() {
-            ("bien", "Activo")
+            ("bien", "Prendido")
         } else {
             ("apagado", "Apagado")
         }

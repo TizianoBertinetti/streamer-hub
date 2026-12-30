@@ -1,4 +1,3 @@
-import "@fontsource-variable/atkinson-hyperlegible-next";
 import { mount } from "svelte";
 import App from "./App.svelte";
 import "./estilo.css";

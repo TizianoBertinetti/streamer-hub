@@ -4,6 +4,7 @@
   import { app, avisar, pedir } from "../estado.svelte.js";
 
   let marco = $state();
+  let guardado = $state("");
   const base = $derived(app.links?.canvas);
 
   // El editor es la página del lienzo: manda los cambios por mensajes y acá se guardan
@@ -13,7 +14,9 @@
       const contestar = (datos) => marco.contentWindow.postMessage(datos, e.origin);
       const pedido = JSON.parse(e.data);
       if (pedido.type === "save") {
-        if ((await pedir("guardar", { escena: pedido.scene })) === undefined) contestar({ type: "failed", reason: "No se pudo guardar" });
+        const bien = (await pedir("guardar", { escena: pedido.scene })) !== undefined;
+        guardado = bien ? "Guardado" : "Sin guardar";
+        if (!bien) contestar({ type: "failed", reason: "No se pudo guardar" });
       } else if (pedido.type === "pick_image") {
         try {
           const archivo = await invoke("imagen_lienzo");
@@ -29,7 +32,7 @@
   });
 </script>
 
-<p class="nota">Arrastrá los elementos para ubicarlos: los cambios llegan a OBS al instante. Supr borra, Ctrl+D duplica y Ctrl+Z deshace. En OBS, la fuente va en 1920×1080.</p>
+<p class="nota">Arrastrá los elementos para ubicarlos: los cambios llegan a OBS al instante. Supr borra, Ctrl+D duplica y Ctrl+Z deshace. En OBS, la fuente va en 1920×1080. {#if guardado}<b>{guardado}.</b>{/if}</p>
 {#if app.servidor && base}<iframe bind:this={marco} src="{base}?edit=1" title="Editor del lienzo"></iframe>{:else}<p class="vacio">Esperando al servidor local.</p>{/if}
 
-<style>iframe { width: 100%; height: calc(100vh - 210px); min-height: 380px; border: 0; border-radius: 10px; background: var(--costado); }</style>
+<style>iframe { width: 100%; height: calc(100vh - 210px); min-height: 380px; border: 0; background: var(--costado); }</style>

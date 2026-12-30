@@ -44,6 +44,8 @@ pub struct DeckPantalla {
     net: Net,
     log: Signal<Vec<String>>,
     connected: Signal<bool>,
+    /// Lo último que contestó OBS al conectar.
+    obs_message: Signal<String>,
     scenes: Signal<Vec<String>>,
     sources: Signal<BTreeMap<String, Vec<String>>>,
     inputs: Signal<Vec<String>>,
@@ -66,6 +68,7 @@ impl DeckPantalla {
             net,
             log: Signal::new(Vec::new()),
             connected: Signal::new(false),
+            obs_message: Signal::new(String::new()),
             scenes: Signal::new(Vec::new()),
             sources: Signal::new(BTreeMap::new()),
             inputs: Signal::new(Vec::new()),
@@ -136,6 +139,7 @@ impl DeckPantalla {
         match event {
             ObsEvent::Connection(ok, message) => {
                 self.connected.set(ok);
+                self.obs_message.set(message.clone());
                 self.add_log(&format!("[OBS] {message}"));
             }
             ObsEvent::Data { scenes, sources, inputs } => {
@@ -244,6 +248,7 @@ impl DeckPantalla {
             "plataformas": PLATFORM_NAMES,
             "obs": {
                 "conectado": self.connected.get(),
+                "mensaje": self.obs_message.get(),
                 "auto": self.auto.get(),
                 "host": saved["obs_host"].as_str().unwrap_or("localhost"),
                 "puerto": saved["obs_port"].as_u64().unwrap_or(4455),

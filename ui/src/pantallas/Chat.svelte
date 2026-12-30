@@ -1,25 +1,20 @@
 <script>
-  import { invoke } from "@tauri-apps/api/core";
   import { app, pantalla, pedir } from "../estado.svelte.js";
   import { PLATAFORMAS } from "../herramientas.js";
-  import Borrar from "../kit/Borrar.svelte";
+  import ChatVivo from "../kit/ChatVivo.svelte";
   import Campo from "../kit/Campo.svelte";
-  import Escribir from "../kit/Escribir.svelte";
-  import Lineas from "../kit/Lineas.svelte";
   import Llave from "../kit/Llave.svelte";
+  import Borrar from "../kit/Borrar.svelte";
   import Pestanas from "../kit/Pestanas.svelte";
   import Aspecto from "./Aspecto.svelte";
 
   const d = $derived(pantalla.datos);
   const c = $derived(d.cuenta);
   let pestana = $state("vivo");
-  let elegida = $state(null);
   let cuentas = $state({ ...pantalla.datos.cuentas });
   let filtros = $state({ ...pantalla.datos.filtros });
   let menciones = $state(pantalla.datos.menciones);
   let propia = $state({ client_id: pantalla.datos.cuenta.client_id, client_secret: "" });
-
-  const moderar = (accion) => pedir(accion, { usuario: elegida.usuario, nombre: elegida.nombre });
 </script>
 
 {#snippet resultado(parte)}
@@ -30,27 +25,7 @@
 <Pestanas opciones={[["vivo", "Chat en vivo"], ["canales", "Canales y filtros"], ["kick", "Cuenta de Kick"], ["aspecto", "Cómo se ve en OBS"]]} bind:elegida={pestana} />
 
 {#if pestana === "vivo"}
-  <div class="vivo">
-    <div class="barra">
-      <small>{d.ajeno ? "Es el chat de otro canal: comandos, puntos y moderación quedan en pausa." : c.lista ? "Tocá un mensaje para suspender o banear a quien lo escribió." : c.conectada ? "Esperando a que el chat conecte con tu canal de Kick." : "Conectá tu cuenta de Kick para escribir y moderar desde acá."}</small>
-      <button class="chico" onclick={() => invoke("flotante")}>Ventana flotante</button>
-    </div>
-    <Lineas elegir={c.lista ? (l) => (elegida = elegida?.id === l.id ? null : l) : undefined} {elegida} />
-    <div>
-      {#if elegida && c.lista}
-        <div class="fila">
-          <b>{elegida.nombre}</b>
-          <button onclick={() => moderar("suspender")}>Suspender 10 minutos</button>
-          {#key elegida.id}<Borrar nombre="Banear" seguro="Sí, banear a {elegida.nombre}" borrar={() => moderar("banear")} />{/key}
-          <button onclick={() => moderar("perdonar")}>Quitar el ban</button>
-        </div>
-        {@render resultado("moderar")}
-      {:else if c.lista}
-        <Escribir maximo={d.maximo} />
-        {#if d.resultado.enviar?.bien === false}{@render resultado("enviar")}{/if}
-      {/if}
-    </div>
-  </div>
+  <div class="vivo"><ChatVivo /></div>
 {:else if pestana === "canales"}
   <div class="dos">
     <form onsubmit={(e) => { e.preventDefault(); pedir("cuentas", { ...cuentas }, "Guardado: se reconecta lo que cambió"); }}>
@@ -62,7 +37,7 @@
       <div><button class="principal">Guardar y conectar</button></div>
       <h2>Resaltar cuando te nombran</h2>
       <Campo nombre="Palabras" ayuda="Separadas por coma. Vacío: los nombres de tus cuentas. Se resaltan acá, no en OBS.">
-        <input bind:value={menciones} onchange={() => pedir("menciones", { palabras: menciones }, "Guardado")} />
+        <input bind:value={menciones} onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), e.target.blur())} onchange={() => pedir("menciones", { palabras: menciones }, "Guardado")} />
       </Campo>
     </form>
     <form onsubmit={(e) => { e.preventDefault(); pedir("filtros", { ...filtros, minutos: Number(filtros.minutos) }, "Filtros guardados"); }}>
@@ -96,7 +71,7 @@
         {#if c.relay_conectado}<p>Conectado como <b>{c.relay_nombre || "tu cuenta"}</b>.</p>{/if}
         <div class="fila">
           <button class:principal={!c.relay_conectado} onclick={() => pedir("conectar_oficial")}>{c.relay_conectado ? "Volver a conectar" : "Conectar con Kick"}</button>
-          {#if c.relay_conectado}<button onclick={() => pedir("salir_oficial")}>Desconectar</button>{/if}
+          {#if c.relay_conectado}<Borrar nombre="Desconectar" seguro="Sí, desconectar" borrar={() => pedir("salir_oficial")} />{/if}
         </div>
       {:else}
         <p class="alerta">La conexión oficial todavía no está publicada: el chat llega igual, y para escribir hace falta tu propia app de Kick.</p>
@@ -113,7 +88,7 @@
       {#if c.propia_conectada}<p>Conectado como <b>{c.propia_nombre || "tu cuenta"}</b>.</p>{/if}
       <footer>
         <button>{c.propia_conectada ? "Volver a conectar" : "Conectar"}</button>
-        {#if c.propia_conectada}<button type="button" onclick={() => pedir("salir_propia")}>Desconectar</button>{/if}
+        {#if c.propia_conectada}<Borrar nombre="Desconectar" seguro="Sí, desconectar" borrar={() => pedir("salir_propia")} />{/if}
       </footer>
       {@render resultado("propia")}
       <p class="nota">Quedan guardadas solo en esta compu, fuera de las copias de seguridad.</p>
@@ -124,7 +99,6 @@
 {/if}
 
 <style>
-  .vivo { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; height: calc(100vh - 190px); min-height: 320px; }
-  .barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .vivo { height: calc(100vh / var(--escala, 1) - 215px); min-height: 320px; }
   code { flex: 1; overflow-wrap: anywhere; }
 </style>

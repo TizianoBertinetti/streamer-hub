@@ -44,6 +44,7 @@
         <div class="datos">
           {#if !d.activo}
             <p class="titulo">Detección apagada</p>
+            <button onclick={() => pedir("ajuste", { clave: "enabled", valor: true })}>Prender</button>
           {:else if d.tema}
             {#if d.tema.app}<small>{d.tema.app}</small>{/if}
             <p class="titulo">{d.tema.titulo}</p>
@@ -57,8 +58,8 @@
       </div>
 
       <div class="fila">
-        <button class="principal" onclick={mostrarAhora}>Mostrar ahora</button>
-        <button onclick={() => pedir("ocultar")}>Ocultar</button>
+        <button class="principal" disabled={!d.activo || !d.tema} onclick={mostrarAhora}>Mostrar ahora</button>
+        <button disabled={!d.visible} onclick={() => pedir("ocultar", {}, "Oculto en OBS")}>Ocultar</button>
       </div>
 
       <h2>Detectado en Windows</h2>
@@ -69,7 +70,7 @@
           {#each d.sesiones as s (s.clave)}
             <li class:elegida={s.elegida}>
               <b>{s.app}:</b> {s.titulo || "sin título"}{s.artista ? `, de ${s.artista}` : ""}
-              <span>{s.estado}</span>
+              <span>{s.elegida ? "En uso, " : ""}{s.estado}</span>
             </li>
           {/each}
         </ul>
@@ -90,7 +91,7 @@
       <h2>Cuándo aparece</h2>
       <Ajuste tipo="si" clave="enabled" nombre="Detectar lo que suena y mostrarlo en OBS" />
       <Ajuste tipo="opciones" clave="mode" nombre="Modo" opciones={MODOS} />
-      <Ajuste tipo="numero" clave="seconds" nombre="Se ve durante" min={3} max={120} unidad="s" />
+      <Ajuste tipo="numero" clave="seconds" nombre="Se ve durante" min={3} max={120} unidad="s" ayuda={d.ajustes?.mode === "always" ? "Fijo queda siempre a la vista: esto vale para los comandos del chat." : ""} />
       <Ajuste clave="commands" nombre="Comandos del chat" ejemplo="!cancion, !song" />
       <Ajuste tipo="numero" clave="cooldown" nombre="Cooldown" min={0} max={600} unidad="s (0 = sin cooldown)" ayuda="Los comandos muestran el overlay en cualquier modo; los mods no tienen cooldown." />
 
@@ -118,7 +119,7 @@
 
 <style>
   .tema { display: flex; gap: 14px; align-items: center; margin: 0 0 14px; }
-  .portada { width: 88px; height: 88px; border-radius: 6px; object-fit: cover; flex: none; }
+  .portada { width: 88px; height: 88px; object-fit: cover; flex: none; }
   .portada.vacia { display: grid; place-items: center; background: var(--bloque); border: 1px solid var(--linea); color: var(--suave); font-size: 1.8rem; font-weight: 700; }
   .datos { min-width: 0; }
   .titulo { font-size: 1.15rem; font-weight: 600; margin: 2px 0; }
