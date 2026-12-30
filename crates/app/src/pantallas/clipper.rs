@@ -10,7 +10,7 @@ use crate::signal::{mark, Signal};
 use hub::clip_sources::{clean_slug, has_ffmpeg, LAYOUTS, QUALITIES};
 use hub::clip_subs::{COLORS, FONTS, LANGUAGES, MODELS, NOTE_PLACES, STYLES, WORDS_PER_LINE};
 use hub::clip_vod::MODES;
-use hub::clipper::{default_settings, thresholds, ChatDetector, ClipEvent, Clipper as Engine, Order, SourceState, OWN, REASONS, SENSITIVITIES};
+use hub::clipper::{default_settings, thresholds, ChatDetector, ClipEvent, Clipper as Engine, Order, SourceState, OWN, REASONS, SENSITIVITIES, review_of};
 use hub::config::Config;
 use hub::obs::{ObsCommand, ObsEvent};
 use hub::summary::{local_time, now_secs};
@@ -54,6 +54,31 @@ pub(super) fn clip_title(clip: &Value) -> String {
         .find(|t| !t.is_empty())
         .unwrap_or("clip")
         .to_string()
+}
+
+/// Lo aprendido, para mostrarlo: de cada canal, cuántos clips de cada motivo se guardaron.
+fn taste_view(engine: &Engine) -> Vec<Value> {
+    let name = |source: &str| {
+        let seen = engine.library.clips.iter().find(|c| c["source"] == source).and_then(|c| c["source_name"].as_str());
+        seen.unwrap_or_else(|| source.trim_start_matches("kick:")).to_string()
+    };
+    engine
+        .library
+        .taste
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(source, reasons)| {
+            let list: Vec<Value> = REASONS
+                .iter()
+                .filter_map(|(key, title)| {
+                    let (yes, no) = (reasons[*key][0].as_f64().unwrap_or(0.0), reasons[*key][1].as_f64().unwrap_or(0.0));
+                    (yes + no > 0.0).then(|| json!({ "motivo": title, "guardados": yes, "total": yes + no, "peso": hub::clip_learn::bias(&engine.library.taste, source, key) }))
+                })
+                .collect();
+            json!({ "canal": name(source), "motivos": list })
+        })
+        .collect()
 }
 
 fn pairs(list: &[(&str, &str)]) -> Vec<Value> {
@@ -148,7 +173,7 @@ impl Clipper {
             ClipEvent::ExportsIdle { done, errors } => {
                 self.export_progress.set(None);
                 if *errors == 0 {
-                    self.export_status.set(Some((true, format!("Listo: {done} clip(s) en la carpeta exportados."))));
+                    self.export_status.set(Some((true, if *done == 1 { "Listo: exportaste 1 clip.".into() } else { format!("Listo: exportaste {done} clips.") })));
                 } else {
                     self.export_status.set(Some((false, format!("Listo: {} de {done}.", done - errors))));
                 }
@@ -207,6 +232,7 @@ impl Clipper {
         let engine = self.engine.borrow();
         let sources: Vec<Value> = engine.sources.iter().map(|s| self.source_view(&engine, s)).collect();
         let folder = engine.library.folder.clone();
+        let tastes = taste_view(&engine);
         let clips: Vec<Value> = engine.library.clips.iter().map(|c| self.clip_view(&engine, c)).collect();
         drop(engine);
 
@@ -220,6 +246,7 @@ impl Clipper {
             "fuentes": sources,
             "registro": self.log.get(),
             "clips": clips,
+            "gustos": tastes,
             "exportacion": {
                 "progreso": self.export_progress.get(),
                 "estado": export_status,
@@ -240,6 +267,7 @@ impl Clipper {
                 "modelos": pairs(&MODELS),
                 "palabras_linea": pairs(&WORDS_PER_LINE),
                 "lugares_nota": pairs(&NOTE_PLACES),
+                "sonidos": pairs(&hub::clip_sounds::SOUNDS),
                 "privacidad": pairs(&PRIVACY),
             },
         })
@@ -284,7 +312,8 @@ impl Clipper {
             "duracion": clip["duration"].as_f64().unwrap_or(0.0),
             "motivos": clip["reasons"],
             "etiqueta": clip["label"].as_str().unwrap_or(""),
-            "puntaje": clip["score"].as_f64().unwrap_or(0.0),
+            "puntaje": engine.score_of(clip),
+            "revision": review_of(clip),
             "favorito": clip["favorite"] == true,
             "archivo": file.display().to_string(),
             "miniatura": thumb,
@@ -330,6 +359,32 @@ impl Clipper {
                 self.engine.borrow_mut().library.update(id, "favorite", json!(!fav));
                 mark();
                 Ok(json!(!fav))
+            }
+            "revisar" => {
+                let id = args["id"].as_str().ok_or("Falta el clip.")?;
+                self.engine.borrow_mut().review(id, args["estado"].as_str().unwrap_or(""))?;
+                mark();
+                Ok(Value::Null)
+            }
+            "vaciar_descartados" => {
+                let mut engine = self.engine.borrow_mut();
+                let gone: Vec<String> = engine.library.clips.iter().filter(|c| review_of(c) == "discarded").filter_map(|c| c["id"].as_str().map(str::to_string)).collect();
+                gone.iter().for_each(|id| engine.library.remove(id));
+                drop(engine);
+                if self.current.get().is_some_and(|id| gone.contains(&id)) {
+                    self.current.set(None);
+                }
+                mark();
+                Ok(json!(gone.len()))
+            }
+            "olvidar_gustos" => {
+                let mut engine = self.engine.borrow_mut();
+                engine.library.taste = json!({});
+                engine.library.save()?;
+                engine.refresh_taste();
+                drop(engine);
+                mark();
+                Ok(Value::Null)
             }
             "ver_clip" => {
                 let id = args["id"].as_str().ok_or("Falta el clip.")?;

@@ -17,6 +17,7 @@
   let previa = $state(false);
   let fallo = $state("");
   const h = $derived(herramienta(pantalla.clave));
+  const lleno = $derived(pantalla.lleno && !ayuda);
   const Pantalla = $derived(pantallaDe(pantalla.clave));
 
   onMount(() => conectar().catch((e) => (fallo = String(e))));
@@ -67,7 +68,7 @@
 
 {#snippet entrada(h)}
   {@const luz = app.herramientas[h.clave]?.[0]}
-  <button class="ir" {@attach alaVista(h.clave)} aria-current={pantalla.clave === h.clave ? "page" : undefined} onclick={() => ir(h.clave)}>
+  <button class="ir" title={lleno ? h.nombre : undefined} {@attach alaVista(h.clave)} aria-current={pantalla.clave === h.clave ? "page" : undefined} onclick={() => ir(h.clave)}>
     <span class="num">{h.numero}</span><span>{h.nombre}</span>{#if luz === "aviso" || luz === "error"}<i class={luz} title={app.herramientas[h.clave][1]}></i>{/if}
   </button>
 {/snippet}
@@ -81,7 +82,7 @@
 {:else if flotante}
   <div class="flotante"><Lineas /></div>
 {:else if app.listo && pantalla.datos}
-  <div class="ventana">
+  <div class="ventana" class:lleno>
     <nav>
       <div class="marca"><img src={logo} alt="" /><b>Streamer Hub</b></div>
       <input class="buscar" bind:this={campo} bind:value={busqueda} onkeydown={enBusqueda} placeholder="Buscar (Ctrl+K)" aria-label="Buscar una herramienta" />
@@ -103,8 +104,8 @@
       </button>
     </nav>
 
-    <main>
-      <header>
+    <main class:lleno>
+      {#if !lleno}<header>
         <div>
           <span class="recuadro">{h.numero}</span>
           <div class="titulo">
@@ -119,9 +120,9 @@
           {#if h.muestra}<button class="chico" aria-pressed={previa} onclick={() => (previa = !previa)}>{previa ? "Ocultar vista previa" : "Vista previa"}</button>{/if}
           {#if conAyuda}<button class="chico" title="F1" onclick={() => (ayuda = !ayuda)}>{ayuda ? "Volver" : "Ayuda"}</button>{/if}
         </div>
-      </header>
+      </header>{/if}
       <div class="cuerpo">
-        <div class="contenido" class:entero={["inicio", "lienzo"].includes(pantalla.clave)}>
+        <div class="contenido" class:entero={["inicio", "lienzo"].includes(pantalla.clave)} class:lleno>
           {#key pantalla.clave}{#if ayuda}<Ayuda clave={pantalla.clave} />{:else}<Pantalla />{/if}{/key}
         </div>
         {#if previa && h.muestra && app.servidor}<VistaPrevia clave={pantalla.clave} />{/if}
@@ -149,6 +150,15 @@
 <style>
   .ventana { display: grid; grid-template: minmax(0, 1fr) auto / 240px minmax(0, 1fr); height: 100%; }
   :global(#app) { height: 100%; }
+  /* El editor pide lugar: el índice queda con los números */
+  .ventana.lleno { grid-template-columns: 58px minmax(0, 1fr); }
+  .lleno > nav :is(.marca b, .buscar, h3, .ir span:last-of-type, .perfil span:last-child) { position: absolute; width: 1px; min-height: 0 !important; height: 1px; padding: 0; margin: 0 !important; overflow: hidden; clip-path: inset(50%); }
+  .lleno > nav { position: relative; }
+  .lleno > nav .marca { padding: 9px 10px; }
+  .lleno > nav .ir { padding: 0 6px 0 18px; }
+  .lleno > nav .ir i { margin-left: -6px; }
+  .lleno > nav .perfil { padding: 8px 11px; }
+  .lleno > nav .menu { scrollbar-width: none; }
   nav { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; background: var(--costado); border-right: 1px solid var(--linea); min-height: 0; }
   .marca { display: flex; align-items: center; gap: 11px; padding: 12px 18px 9px; }
   .marca img { width: 38px; border-radius: 2px; }
@@ -174,6 +184,8 @@
   .perfil small { display: block; }
   .par { display: flex; border: 1px solid var(--linea-fuerte); }
   .par button, .par button:active:not(:disabled) { min-height: 20px; padding: 0 10px; border: 0; border-radius: 0; box-shadow: none; font-size: 12.5px; }
+  main.lleno { grid-template-rows: minmax(0, 1fr); }
+  .lleno .cuerpo { border-top: 0; }
   main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
   header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; padding: 18px 28px 12px; }
   header p { color: var(--suave); margin-top: 2px; }
@@ -190,6 +202,7 @@
   .contenido { container-type: inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: 0 28px 24px; display: grid; gap: 16px; align-content: start; }
   .contenido:not(:has(> :global([role="tablist"]))) { padding-top: 16px; }
   .entero { align-content: stretch; grid-template-rows: minmax(0, 1fr); padding-bottom: 16px; }
+  .contenido.lleno { padding: 0 !important; gap: 0; align-content: stretch; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
   .pie { grid-column: 1 / 3; display: flex; align-items: center; gap: 18px; min-height: 28px; padding: 0 16px; background: var(--costado); border-top: 3px double var(--linea-fuerte); color: var(--suave); font-size: 12.5px; }
   .luz { display: flex; align-items: center; gap: 6px; }
   .hueco { flex: 1; }

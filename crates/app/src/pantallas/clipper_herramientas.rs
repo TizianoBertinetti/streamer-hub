@@ -252,6 +252,7 @@ fn scan_vod(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     let vod = extra.vods.get().get(index).cloned().ok_or("Ese VOD ya no está en la lista.")?;
     let values = clipper.form.values();
     let mode = valid_mode(args);
+    let taste = clipper.engine.borrow().taste_of(&format!("kick:{}", vod.slug));
     clipper.form.set("vod_count", json!(mode))?;
     reset_scan(extra, vod.duration, "Abriendo el VOD…");
     order(
@@ -265,6 +266,7 @@ fn scan_vod(clipper: &Clipper, args: &Value) -> Result<Value, String> {
             after: values["after"].as_f64().unwrap_or(10.0),
             voice: values["voice"].as_bool().unwrap_or(true),
             people: values["people_clips"].as_bool().unwrap_or(true),
+            taste,
             folder: clipper.engine.borrow().library.folder.clone(),
         })),
     );

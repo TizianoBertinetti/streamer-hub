@@ -7,11 +7,10 @@ use crate::orders::NetCommand;
 use crate::signal::{mark, Signal};
 use hub::clip_edit::{zone_is_valid, Zone};
 use hub::clip_sources::LAYOUTS;
-use hub::clip_subs::{self, NOTE_PLACES, WORDS_PER_LINE};
+use hub::clip_subs::{self, NOTE_PLACES};
 use hub::clip_timeline::clean_ranges;
 use hub::clipper::{clean_cuts, ClipEvent, Order};
 use hub::sync::LockExt;
-use hub::whisper::Word;
 use hub::youtube_upload::video_text;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -25,15 +24,12 @@ const PREVIEW_DELAY: Duration = Duration::from_millis(400);
 /// Cuánto se espera sin cambios para escribir la biblioteca a disco.
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 const MUSIC_EXTENSIONS: [&str; 6] = ["mp3", "wav", "ogg", "m4a", "flac", "opus"];
-/// Silencios: lo más corto que se quita y el aire que se deja a cada lado (segundos).
-const SILENCE_MIN: f64 = 0.45;
-const SILENCE_PAD: f64 = 0.12;
 const MAX_HISTORY: usize = 60;
 /// Lo que guarda una plantilla del clip y del editor.
-const TEMPLATE_EDIT: [&str; 4] = ["sub_size", "sub_pos", "title_size", "title_pos"];
+const TEMPLATE_EDIT: [&str; 6] = ["sub_size", "sub_pos", "sub_x", "title_size", "title_pos", "title_x"];
 const TEMPLATE_EDITOR: [&str; 6] = ["style", "upper", "words", "color", "font", "pop"];
 /// Lo que se cambia de a muchos toques: si son seguidos, Ctrl+Z los deshace juntos.
-const RUNS: [&str; 7] = ["music", "title", "subs_text", "sub_size", "sub_pos", "title_size", "title_pos"];
+const RUNS: [&str; 6] = ["music", "title", "sub_size", "sub_pos", "title_size", "title_pos"];
 const RUN_GAP: Duration = Duration::from_millis(1500);
 
 type Status = Signal<Option<(bool, String)>>;
@@ -64,7 +60,11 @@ pub(super) struct Editor {
     wave: Signal<Vec<(f64, f64)>>,
     wave_mail: WaveMail,
     music_mail: Mailbox<(String, PathBuf)>,
+    sound_mail: Mailbox<(String, PathBuf, f64, f64)>,
+    logo_mail: Mailbox<PathBuf>,
     history: Rc<RefCell<Vec<Step>>>,
+    /// Lo deshecho, para rehacerlo. Un cambio nuevo lo vacía.
+    undone: Rc<RefCell<Vec<Step>>>,
     save_due: Rc<Cell<Option<Instant>>>,
     uploading: Signal<Vec<String>>,
     clip_note: Status,
@@ -86,7 +86,10 @@ impl Editor {
             wave: Signal::new(Vec::new()),
             wave_mail: Mailbox::default(),
             music_mail: Mailbox::default(),
+            sound_mail: Mailbox::default(),
+            logo_mail: Mailbox::default(),
             history: Rc::new(RefCell::new(Vec::new())),
+            undone: Rc::new(RefCell::new(Vec::new())),
             save_due: Rc::new(Cell::new(None)),
             uploading: Signal::new(Vec::new()),
             clip_note: Signal::new(None),
@@ -109,20 +112,30 @@ fn span(clip: &Value) -> (f64, f64, f64) {
     (duration, start, end)
 }
 
-fn words_of(edit: &Value) -> Vec<Word> {
-    serde_json::from_value(edit["words"].clone()).unwrap_or_default()
-}
-
 fn per_line(clipper: &Clipper) -> usize {
     clip_subs::words_per_line(&clipper.form.values()["editor"])
 }
 
-fn subtitle_text(edit: &Value, per_line: usize) -> String {
-    let typed = edit["subs_text"].as_str();
-    match typed {
-        Some(text) if clip_subs::typed_lines(edit) == per_line => text.to_string(),
-        _ => clip_subs::groups_text(&clip_subs::lines_for(&words_of(edit), per_line, typed, clip_subs::typed_lines(edit))),
-    }
+/// Las líneas de subtítulos con sus palabras, numeradas como las espera `editar_palabras`.
+fn subtitle_lines(clipper: &Clipper, edit: &Value) -> Vec<Value> {
+    let words = hub::clip_blocks::words_of(edit);
+    let bad = hub::clip_censor::censored(&words, &hub::clip_censor::list_of(&clipper.form.values()["editor"]));
+    let mut index = 0;
+    clip_subs::group_words_max(&words, per_line(clipper))
+        .iter()
+        .map(|group| {
+            let list: Vec<Value> = group
+                .words
+                .iter()
+                .map(|w| {
+                    let item = json!({ "i": index, "s": w.s, "e": w.e, "w": w.w, "pitido": bad[index] });
+                    index += 1;
+                    item
+                })
+                .collect();
+            json!({ "s": group.s, "e": group.e, "palabras": list })
+        })
+        .collect()
 }
 
 fn layout_of(clipper: &Clipper, clip: &Value) -> String {
@@ -163,6 +176,7 @@ fn try_edit(clipper: &Clipper, action: impl FnOnce(&mut Value)) -> bool {
     let extra = history.len().saturating_sub(MAX_HISTORY);
     history.drain(..extra);
     drop(history);
+    clipper.editor.undone.borrow_mut().clear();
     engine.library.update_later(&id, "edit", edit);
     drop(engine);
     clipper.editor.save_due.set(Some(now + SAVE_DELAY));
@@ -192,6 +206,7 @@ pub(super) fn open(clipper: &Clipper, clip: &Value) {
     editor.preview_at.set(start);
     clipper.engine.borrow_mut().library.save_pending();
     editor.history.borrow_mut().clear();
+    editor.undone.borrow_mut().clear();
     let file = clipper.engine.borrow().library.file(clip);
     editor.wave.set(Vec::new());
     let (mail, id, path) = (editor.wave_mail.clone(), clip["id"].as_str().unwrap_or("").to_string(), file);
@@ -211,6 +226,7 @@ pub(super) fn tick(clipper: &Clipper) {
     }
     if let Some((_, points)) = editor.wave_mail.take().filter(|(id, _)| clipper.current.get().as_deref() == Some(id.as_str())) {
         editor.wave.set(points);
+        first_assembly(clipper);
     }
     let (progress, found) = {
         let mut mail = editor.track_mail.locked();
@@ -254,8 +270,19 @@ pub(super) fn tick(clipper: &Clipper) {
     if let Some((_, file)) = editor.music_mail.take().filter(|(id, _)| clipper.current.get().as_deref() == Some(id.as_str())) {
         change_edit(clipper, |edit| {
             let volume = edit["music"]["volume"].as_f64().unwrap_or(0.25);
-            edit["music"] = json!({ "file": file.display().to_string(), "volume": volume });
+            edit["music"] = json!({ "file": keep_copy(clipper, &file).display().to_string(), "volume": volume });
         });
+    }
+    if let Some((_, file, at, length)) = editor.sound_mail.take().filter(|(id, ..)| clipper.current.get().as_deref() == Some(id.as_str())) {
+        let name = file.file_stem().map_or_else(String::new, |n| n.to_string_lossy().to_string());
+        put_sound(clipper, &keep_copy(clipper, &file), &name, at, length);
+    }
+    if let Some(file) = editor.logo_mail.take() {
+        let copy = keep_copy(clipper, &file);
+        let _ = clipper.form.set_in("brand", "logo", json!(copy.display().to_string()));
+        let _ = clipper.form.set_in("brand", "logo_on", json!(true));
+        schedule_preview(clipper);
+        mark();
     }
     if editor.preview_due.get().is_some_and(|due| Instant::now() >= due) {
         editor.preview_due.set(None);
@@ -302,7 +329,7 @@ pub(super) fn on_event(clipper: &Clipper, event: &ClipEvent) {
 pub(super) fn view(clipper: &Clipper) -> Value {
     let editor = &clipper.editor;
     let clip = current(clipper);
-    let sub_text = clip.as_ref().map_or_else(String::new, |c| subtitle_text(&c["edit"], per_line(clipper)));
+    let lines = clip.as_ref().map_or_else(Vec::new, |c| subtitle_lines(clipper, &c["edit"]));
     let music_exists = clip
         .as_ref()
         .and_then(|c| c["edit"]["music"]["file"].as_str())
@@ -312,6 +339,8 @@ pub(super) fn view(clipper: &Clipper) -> Value {
         .current
         .get()
         .is_some_and(|id| editor.history.borrow().iter().any(|s| s.clip == id));
+    let can_redo = clipper.current.get().is_some_and(|id| editor.undone.borrow().iter().any(|s| s.clip == id));
+    let bleeps: Vec<(f64, f64)> = clip.as_ref().map_or_else(Vec::new, |c| hub::clip_censor::ranges(&hub::clip_blocks::words_of(&c["edit"]), &hub::clip_censor::list_of(&clipper.form.values()["editor"])));
     let tracking = editor.tracking.get().map(|(clip_id, progreso)| json!({ "clip": clip_id, "progreso": progreso }));
     let status = |s: &Status| s.get().map(|(bien, texto)| json!({ "bien": bien, "texto": texto }));
 
@@ -320,7 +349,9 @@ pub(super) fn view(clipper: &Clipper) -> Value {
         "onda": editor.wave.get(),
         "vista_previa": editor.preview_path.get(),
         "vista_version": editor.preview_version.get(),
-        "subtitulos_texto": sub_text,
+        "lineas": lines,
+        "pitidos": bleeps,
+        "reconocimiento": hub::whisper::engine_dir().is_some(),
         "transcribiendo": editor.transcribing.get(),
         "estado": status(&editor.status),
         "nota_clip": status(&editor.clip_note),
@@ -329,6 +360,7 @@ pub(super) fn view(clipper: &Clipper) -> Value {
         "subiendo": editor.uploading.get(),
         "musica_existe": music_exists,
         "puede_deshacer": can_undo,
+        "puede_rehacer": can_redo,
     })
 }
 
@@ -336,34 +368,24 @@ pub(super) fn act(clipper: &Clipper, name: &str, args: &Value) -> Option<Result<
     match name {
         "guardar_rango" => Some(save_range(clipper, args)),
         "agregar_corte" => Some(add_cut(clipper, args)),
-        "limpiar_cortes" => {
-            change_edit(clipper, |edit| edit["cuts"] = json!([]));
-            Some(Ok(Value::Null))
-        }
+        "mover_bloque" => Some(move_one(clipper, args)),
+        "quitar_bloque" => Some(remove_one(clipper, args)),
         "quitar_silencios" => Some(remove_silences(clipper)),
         "agregar_efecto" => Some(add_effect(clipper, args)),
-        "limpiar_efectos" => {
-            change_edit(clipper, |edit| {
-                edit["zooms"] = json!([]);
-                edit["speeds"] = json!([]);
-            });
-            Some(Ok(Value::Null))
-        }
+        "armar_clip" => Some(assemble(clipper)),
+        "agregar_sonido" => Some(add_sound(clipper, args)),
+        "elegir_sonido" => Some(pick_sound(clipper, args)),
+        "elegir_logo" => Some(pick_logo(clipper)),
         "cambiar_formato" => Some(change_layout(clipper, args)),
         "guardar_zona" => Some(save_zone(clipper, args)),
         "buscar_cara" => Some(find_face(clipper)),
         "alternar_seguir_cara" => Some(toggle_follow(clipper)),
         "agregar_nota" => Some(add_note(clipper, args)),
-        "quitar_nota" => Some(remove_note(clipper, args)),
+        "editar_nota" => Some(edit_note(clipper, args)),
         "editar_clip" => Some(edit_fields(clipper, args)),
-        "guardar_subtitulos" => Some(save_subtitles(clipper, args)),
-        "cambiar_palabras_linea" => Some(change_words_per_line(clipper, args)),
+        "editar_palabras" => Some(edit_words(clipper, args)),
         "transcribir" => Some(transcribe(clipper)),
         "elegir_musica" => Some(pick_music(clipper)),
-        "quitar_musica" => {
-            change_edit(clipper, |edit| edit["music"] = Value::Null);
-            Some(Ok(Value::Null))
-        }
         "volumen_musica" => {
             let vol = args["volumen"].as_f64().unwrap_or(0.25).clamp(0.0, 1.0);
             let rounded = (vol * 100.0).round() / 100.0;
@@ -378,7 +400,8 @@ pub(super) fn act(clipper: &Clipper, name: &str, args: &Value) -> Option<Result<
         "aplicar_plantilla" => Some(apply_template(clipper, args)),
         "borrar_plantilla" => Some(delete_template(clipper, args)),
         "subir_exportado" => Some(upload_exported(clipper, args)),
-        "deshacer" => Some(undo(clipper)),
+        "deshacer" => Some(travel(clipper, &clipper.editor.history, &clipper.editor.undone, "No hay nada para deshacer.")),
+        "rehacer" => Some(travel(clipper, &clipper.editor.undone, &clipper.editor.history, "No hay nada para rehacer.")),
         "pedir_vista_previa" => {
             if let Some(at) = args["en"].as_f64() {
                 clipper.editor.preview_at.set(at);
@@ -426,7 +449,7 @@ fn remove_silences(clipper: &Clipper) -> Result<Value, String> {
         return Err(msg);
     }
     let (_, start, end) = span(&clip);
-    let found = hub::clip_track::silences(&wave, start, end, SILENCE_MIN, SILENCE_PAD);
+    let found = hub::clip_track::silences(&wave, start, end, hub::clip_auto::SILENCE_MIN, hub::clip_auto::SILENCE_PAD);
     if found.is_empty() {
         let msg = "No se encontraron silencios para quitar.".to_string();
         editor.clip_note.set(Some((false, msg.clone())));
@@ -573,21 +596,9 @@ fn add_note(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
-fn remove_note(clipper: &Clipper, args: &Value) -> Result<Value, String> {
-    let index = args["indice"].as_u64().ok_or("Falta el índice del texto.")? as usize;
-    change_edit(clipper, |edit| {
-        if let Some(notes) = edit["notes"].as_array_mut() {
-            if index < notes.len() {
-                notes.remove(index);
-            }
-        }
-    });
-    Ok(Value::Null)
-}
-
 /// Actualiza uno o más campos simples de `clip.edit` (título, subtítulos, chat_overlay, tamaños y alturas).
 fn edit_fields(clipper: &Clipper, args: &Value) -> Result<Value, String> {
-    const ALLOWED: [&str; 7] = ["title", "subs", "chat_overlay", "sub_size", "sub_pos", "title_size", "title_pos"];
+    const ALLOWED: [&str; 9] = ["title", "subs", "chat_overlay", "sub_size", "sub_pos", "sub_x", "title_size", "title_pos", "title_x"];
     let map = args.as_object().ok_or("Faltan los cambios.")?;
     change_edit(clipper, |edit| {
         for key in ALLOWED {
@@ -597,25 +608,6 @@ fn edit_fields(clipper: &Clipper, args: &Value) -> Result<Value, String> {
         }
     });
     Ok(Value::Null)
-}
-
-fn save_subtitles(clipper: &Clipper, args: &Value) -> Result<Value, String> {
-    let typed = args["texto"].as_str().unwrap_or("");
-    let lines = per_line(clipper);
-    change_edit(clipper, |edit| {
-        edit["subs_text"] = json!(typed);
-        edit["subs_lines"] = json!(lines);
-    });
-    Ok(Value::Null)
-}
-
-fn change_words_per_line(clipper: &Clipper, args: &Value) -> Result<Value, String> {
-    let raw = args["palabras"].as_str().unwrap_or("4");
-    let chosen = WORDS_PER_LINE.iter().find(|(k, _)| *k == raw).map_or("4", |(k, _)| *k);
-    clipper.form.set_in("editor", "words", json!(chosen))?;
-    schedule_preview(clipper);
-    let text = current(clipper).map_or_else(String::new, |c| subtitle_text(&c["edit"], per_line(clipper)));
-    Ok(json!(text))
 }
 
 fn transcribe(clipper: &Clipper) -> Result<Value, String> {
@@ -732,34 +724,198 @@ fn upload_exported(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
-fn undo(clipper: &Clipper) -> Result<Value, String> {
-    let editor = &clipper.editor;
+/// Va un paso para atrás (`from` es el historial) o para adelante (`from` es lo deshecho).
+fn travel(clipper: &Clipper, from: &RefCell<Vec<Step>>, to: &RefCell<Vec<Step>>, empty: &str) -> Result<Value, String> {
     let id = clipper.current.get().ok_or("No hay ningún clip abierto.")?;
-    let previous = {
-        let mut history = editor.history.borrow_mut();
-        let at = history.iter().rposition(|step| step.clip == id);
-        at.map(|i| history.remove(i))
+    let step = {
+        let mut list = from.borrow_mut();
+        let at = list.iter().rposition(|step| step.clip == id);
+        at.map(|i| list.remove(i))
     };
-    let Some(Step { edit: mut previous, region, .. }) = previous else {
-        return Err("No hay nada para deshacer.".into());
+    let Some(Step { edit: mut target, region, .. }) = step else {
+        return Err(empty.into());
     };
-    // Transcribir no es un paso: deshacer algo anterior no puede llevarse las palabras
-    let words = current(clipper).map(|clip| clip["edit"]["words"].clone()).unwrap_or_default();
-    if !words.is_null() && previous["words"] != words {
-        previous["words"] = words;
-        previous.as_object_mut().map(|e| e.remove("subs_text"));
+    let now = current(clipper).map(|clip| clip["edit"].clone()).unwrap_or_default();
+    // Transcribir no es un paso: ir a un punto anterior no puede llevarse las palabras
+    if target["words"].is_null() && !now["words"].is_null() {
+        target["words"] = now["words"].clone();
     }
+    let mut back = None;
     if let Some((source, key, zone)) = region {
         let mut regions = clipper.form.values()["regions"].clone();
+        let was = regions[source.as_str()][key].clone();
         if zone.is_null() {
             regions[source.as_str()].as_object_mut().map(|r| r.remove(key));
         } else {
             regions[source.as_str()][key] = zone;
         }
         clipper.form.set("regions", regions)?;
+        back = Some((source, key, was));
     }
-    clipper.engine.borrow_mut().library.update(&id, "edit", previous);
+    to.borrow_mut().push(Step { clip: id.clone(), edit: now, key: None, at: Instant::now(), region: back });
+    clipper.engine.borrow_mut().library.update(&id, "edit", target);
     mark();
     schedule_preview(clipper);
+    Ok(Value::Null)
+}
+
+/// Aplica un cambio que puede fallar: si falla, el clip queda como estaba.
+fn attempt(clipper: &Clipper, action: impl FnOnce(&mut Value, f64) -> Result<(), String>) -> Result<Value, String> {
+    let clip = current(clipper).ok_or("No hay ningún clip abierto.")?;
+    let mut edit = if clip["edit"].is_object() { clip["edit"].clone() } else { json!({}) };
+    action(&mut edit, span(&clip).0)?;
+    change_edit(clipper, |old| *old = edit);
+    Ok(Value::Null)
+}
+
+fn block_of(args: &Value) -> Result<(String, usize), String> {
+    Ok((args["lista"].as_str().ok_or("Falta el tipo de bloque.")?.to_string(), args["indice"].as_u64().unwrap_or(0) as usize))
+}
+
+fn move_one(clipper: &Clipper, args: &Value) -> Result<Value, String> {
+    let (list, index) = block_of(args)?;
+    let s = args["desde"].as_f64().ok_or("Falta el inicio.")?;
+    let e = args["hasta"].as_f64().ok_or("Falta el final.")?;
+    attempt(clipper, |edit, duration| hub::clip_blocks::move_block(edit, &list, index, s, e, args["valor"].as_f64(), duration))
+}
+
+fn remove_one(clipper: &Clipper, args: &Value) -> Result<Value, String> {
+    let (list, index) = block_of(args)?;
+    attempt(clipper, |edit, _| hub::clip_blocks::remove_block(edit, &list, index))
+}
+
+fn edit_words(clipper: &Clipper, args: &Value) -> Result<Value, String> {
+    use hub::clip_blocks::WordEdit;
+    let at = |key: &str| args[key].as_u64().map(|i| i as usize).ok_or("Falta la palabra.");
+    let change = match args["que"].as_str().unwrap_or("") {
+        "corregir" => WordEdit::Text(at("i")?, args["texto"].as_str().unwrap_or("").to_string()),
+        "partir" => WordEdit::Split(at("i")?),
+        "unir" => WordEdit::Join(at("i")?),
+        "correr" => WordEdit::Shift(at("i")?, at("hasta")?, args["segundos"].as_f64().unwrap_or(0.0)),
+        "quitar" => WordEdit::Remove(at("i")?, at("hasta")?),
+        "pitido" => WordEdit::Bleep(at("i")?, args["puesto"].as_bool().unwrap_or(true)),
+        _ => return Err("No conozco ese cambio.".into()),
+    };
+    attempt(clipper, |edit, duration| hub::clip_blocks::edit_words(edit, &change, duration))
+}
+
+fn edit_note(clipper: &Clipper, args: &Value) -> Result<Value, String> {
+    let index = args["indice"].as_u64().ok_or("Falta el texto.")? as usize;
+    attempt(clipper, |edit, _| {
+        let note = edit["notes"].get_mut(index).ok_or("Ese texto ya no está.")?;
+        if let Some(text) = args["texto"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+            note["text"] = json!(text);
+        }
+        for key in ["x", "y", "size"] {
+            if let Some(value) = args.get(key) {
+                note[key] = value.clone();
+            }
+        }
+        Ok(())
+    })
+}
+
+/// La primera vez que se abre un clip: lo deja armado para retocar. Se deshace como cualquier cambio.
+fn first_assembly(clipper: &Clipper) {
+    let Some(clip) = current(clipper) else { return };
+    let values = clipper.form.values();
+    if values["editor"]["auto"] == false || clip["armed"] == true {
+        return;
+    }
+    let Some(id) = clip["id"].as_str() else { return };
+    clipper.engine.borrow_mut().library.update(id, "armed", json!(true));
+    if hub::clip_auto::touched(&clip["edit"]) {
+        return;
+    }
+    let _ = assemble(clipper);
+    let model = values["editor"]["model"].as_str().unwrap_or("small");
+    let ready = hub::whisper::engine_dir().is_some_and(|dir| hub::whisper::has_model(&dir, model));
+    // Solo si ya está instalado: nadie pidió bajar un modelo
+    if ready && clip["edit"]["words"].is_null() && values["editor"]["subs"] != false {
+        let _ = transcribe(clipper);
+    }
+}
+
+fn assemble(clipper: &Clipper) -> Result<Value, String> {
+    let clip = current(clipper).ok_or("No hay ningún clip abierto.")?;
+    let wave = clipper.editor.wave.get();
+    if wave.is_empty() {
+        return Err("Todavía se está midiendo el audio. Probá en un ratito.".into());
+    }
+    let note = &clipper.editor.clip_note;
+    let Some((edit, done)) = hub::clip_auto::assemble(&clip["edit"], &wave, span(&clip).0) else {
+        note.set(Some((true, "No había silencios ni un grito que marcar: el clip quedó entero.".to_string())));
+        return Ok(Value::Null);
+    };
+    change_edit(clipper, |old| *old = edit);
+    note.set(Some((true, format!("Edición automática: {done}. Se puede deshacer."))));
+    Ok(Value::Null)
+}
+
+/// Copia lo elegido junto a los clips: se puede previsualizar y no se pierde si el original se mueve.
+fn keep_copy(clipper: &Clipper, file: &std::path::Path) -> PathBuf {
+    let folder = clipper.folder().join("recursos");
+    let (Some(name), Ok(size)) = (file.file_name(), std::fs::metadata(file).map(|m| m.len())) else { return file.to_path_buf() };
+    if file.starts_with(&folder) {
+        return file.to_path_buf();
+    }
+    let mut dest = folder.join(name);
+    let same = |path: &std::path::Path| std::fs::metadata(path).is_ok_and(|m| m.len() == size);
+    let mut number = 2;
+    while dest.exists() && !same(&dest) {
+        let (stem, kind) = (file.file_stem().unwrap_or(name).to_string_lossy(), file.extension().unwrap_or_default().to_string_lossy());
+        dest = folder.join(format!("{stem} ({number}).{kind}"));
+        number += 1;
+    }
+    if dest.exists() {
+        return dest;
+    }
+    match std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(file, &dest)) {
+        Ok(_) => dest,
+        Err(e) => {
+            tracing::warn!("No se pudo copiar {}: {e}", file.display());
+            file.to_path_buf()
+        }
+    }
+}
+
+fn put_sound(clipper: &Clipper, file: &std::path::Path, name: &str, at: f64, length: f64) {
+    let at = (at * 100.0).round() / 100.0;
+    change_edit(clipper, |edit| {
+        let mut list = edit["sounds"].as_array().cloned().unwrap_or_default();
+        list.push(json!({ "s": at, "d": (length * 100.0).round() / 100.0, "file": file.display().to_string(), "name": name, "volume": 0.8 }));
+        edit["sounds"] = json!(list);
+    });
+}
+
+fn add_sound(clipper: &Clipper, args: &Value) -> Result<Value, String> {
+    let clip = current(clipper).ok_or("No hay ningún clip abierto.")?;
+    let at = args["en"].as_f64().unwrap_or(0.0).clamp(0.0, span(&clip).0);
+    let key = args["clave"].as_str().unwrap_or("");
+    let name = hub::clip_sounds::SOUNDS.iter().find(|(k, _)| *k == key).ok_or("No conozco ese sonido.")?.1;
+    let (file, length) = hub::clip_sounds::file(key, &clipper.folder().join("recursos")).ok_or("No se pudo guardar el sonido.")?;
+    put_sound(clipper, &file, name, at, length);
+    Ok(Value::Null)
+}
+
+fn pick_sound(clipper: &Clipper, args: &Value) -> Result<Value, String> {
+    let id = clipper.current.get().ok_or("No hay ningún clip abierto.")?;
+    let (mail, at) = (clipper.editor.sound_mail.clone(), args["en"].as_f64().unwrap_or(0.0));
+    std::thread::spawn(move || {
+        if let Some(path) = rfd::FileDialog::new().set_title("Efecto de sonido").add_filter("Audio", &MUSIC_EXTENSIONS).pick_file() {
+            let length = hub::clip_sources::probe(&path).duration;
+            mail.put((id, path, at, length));
+        }
+    });
+    Ok(Value::Null)
+}
+
+fn pick_logo(clipper: &Clipper) -> Result<Value, String> {
+    let mail = clipper.editor.logo_mail.clone();
+    std::thread::spawn(move || {
+        if let Some(path) = rfd::FileDialog::new().set_title("Tu logo").add_filter("Imagen", &["png", "webp", "jpg", "jpeg"]).pick_file() {
+            mail.put(path);
+        }
+    });
     Ok(Value::Null)
 }

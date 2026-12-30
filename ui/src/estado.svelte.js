@@ -7,7 +7,7 @@ const MAX_CHAT = 200;
 export const app = $state({ listo: false, servidor: null, plataformas: {}, herramientas: {}, links: {}, nombres: {} });
 export const chat = $state({ lineas: [], recibidos: 0 });
 /** La pantalla abierta: qué herramienta es y sus datos, tal como los manda el motor. */
-export const pantalla = $state({ clave: "inicio", datos: null });
+export const pantalla = $state({ clave: "inicio", datos: null, lleno: false });
 /** La pestaña que quedó abierta en cada herramienta. */
 export const pestanas = new Map();
 /** La pestaña que hay que mostrar al llegar a una herramienta desde otra. */

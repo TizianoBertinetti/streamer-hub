@@ -7,6 +7,8 @@
   import Llave from "../kit/Llave.svelte";
   import Pestanas from "../kit/Pestanas.svelte";
   import Registro from "../kit/Registro.svelte";
+  import { duracionFinal, duracionPlaca, reloj } from "./clip/geometria.js";
+  import RevisarClips from "./clip/RevisarClips.svelte";
   import EditorClip from "./EditorClip.svelte";
 
   const PERMISOS = [["all", "Todos"], ["subs", "Subs y mods"], ["mods", "Solo mods"]];
@@ -29,6 +31,8 @@
   let hoverVod = $state(null);
 
   // Biblioteca
+  let bandeja = $state("");
+  let revisando = $state(false);
   let soloFavoritos = $state(false);
   let mejoresPrimero = $state(false);
   let motivoFiltro = $state("");
@@ -57,6 +61,7 @@
 
   const clipsFiltrados = $derived.by(() => {
     const lista = (d?.clips ?? []).filter((c) => {
+      if (bandeja !== "todos" && c.revision !== bandeja) return false;
       if (soloFavoritos && !c.favorito) return false;
       if (motivoFiltro && !(c.motivos ?? []).includes(motivoFiltro)) return false;
       return true;
@@ -66,6 +71,25 @@
     }
     return lista;
   });
+
+  const BANDEJAS = [["", "Sin revisar"], ["keep", "Para publicar"], ["published", "Publicados"], ["discarded", "Descartados"], ["todos", "Todos"]];
+  const enBandeja = (clave) => (d?.clips ?? []).filter((c) => clave === "todos" || c.revision === clave).length;
+
+  // El editor y la revisión usan la ventana entera
+  $effect(() => {
+    pantalla.lleno = editandoClip || revisando;
+    return () => (pantalla.lleno = false);
+  });
+
+  function terminarRevision(va) {
+    revisando = false;
+    pestana = "clips";
+    if (typeof va === "string") bandeja = va;
+  }
+  async function moverA(ids, estado) {
+    for (const id of ids) await pedir("revisar", { id, estado });
+    seleccionados = [];
+  }
 
   const visiblesTildados = $derived(clipsFiltrados.filter((c) => seleccionados.includes(c.id)).map((c) => c.id));
   const hayVivo = $derived((d?.fuentes ?? []).some((f) => f.en_vivo));
@@ -137,8 +161,8 @@
   function seleccionarClip(clip) {
     clipElegidoId = clip.id;
     fichaTitulo = clip.titulo ?? "";
-    fichaDesde = String(clip.edit?.in ?? 0);
-    fichaHasta = String(clip.edit?.out ?? clip.duracion ?? 0);
+    fichaDesde = coma(clip.edit?.in ?? 0);
+    fichaHasta = coma(clip.edit?.out ?? clip.duracion ?? 0);
     fichaFormato = clip.edit?.layout ?? d?.ajustes?.editor?.layout ?? "cam_top";
   }
 
@@ -150,19 +174,28 @@
     }
   }
 
+  const coma = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
+  /** Lo escrito a mano, o lo guardado si no se tocó: así no se pierden las centésimas. */
+  const segundos = (escrito, guardado) => (escrito === coma(guardado) ? guardado : Number.parseFloat(escrito.replace(",", ".")));
   const fichaCambiada = $derived(
     Boolean(clipActivo) &&
       (fichaTitulo !== (clipActivo.titulo ?? "") ||
-        fichaDesde !== String(clipActivo.edit?.in ?? 0) ||
-        fichaHasta !== String(clipActivo.edit?.out ?? clipActivo.duracion ?? 0) ||
+        fichaDesde !== coma(clipActivo.edit?.in ?? 0) ||
+        fichaHasta !== coma(clipActivo.edit?.out ?? clipActivo.duracion ?? 0) ||
         (clipActivo.edit?.layout ? fichaFormato !== clipActivo.edit.layout : false)),
   );
+
+  const zonaCamara = (c) => (Object.hasOwn(c.edit ?? {}, "cam") ? c.edit.cam : d?.ajustes?.regions?.[c.fuente]?.cam);
+  const alExportar = (c) => {
+    const { in: desde = 0, out, cuts = [], speeds = [] } = c.edit ?? {};
+    return duracionFinal(desde ?? 0, out ?? c.duracion, cuts, speeds) + duracionPlaca(d?.ajustes?.brand);
+  };
 
   async function guardarFicha(e) {
     e?.preventDefault();
     if (!clipActivo) return true;
-    const desde = Number.parseFloat(String(fichaDesde).replace(",", ".")) || 0;
-    const hasta = Number.parseFloat(String(fichaHasta).replace(",", ".")) || clipActivo.duracion;
+    const desde = segundos(fichaDesde, clipActivo.edit?.in ?? 0) || 0;
+    const hasta = segundos(fichaHasta, clipActivo.edit?.out ?? clipActivo.duracion) || clipActivo.duracion;
     return (await pedir("guardar_clip", { id: clipActivo.id, titulo: fichaTitulo, desde, hasta, formato: fichaFormato }, e ? "Clip guardado" : undefined)) !== undefined;
   }
 
@@ -224,6 +257,8 @@
 
 {#if editandoClip}
   <EditorClip cerrar={cerrarEditor} />
+{:else if d && revisando}
+  <RevisarClips cerrar={terminarRevision} editar={(id) => pedir("abrir_clip", { id })} />
 {:else if d}
   <Pestanas opciones={[["vivo", "En vivo"], ["vods", "VODs"], ["clips", "Clips"], ["ajustes", "Ajustes"]]} bind:elegida={pestana} />
 
@@ -443,6 +478,15 @@
           </div>
         </div>
 
+        <div class="fila bandejas" role="group" aria-label="Bandeja">
+          {#each BANDEJAS as [k, n] (k)}<button class="chico" aria-pressed={bandeja === k} onclick={() => { bandeja = k; seleccionados = []; }}>{n} ({enBandeja(k)})</button>{/each}
+        </div>
+        {#if bandeja === "" && enBandeja("")}
+          <div class="fila"><button class="principal" onclick={() => (revisando = true)}>Revisar rápido</button><span class="nota">Los pasa uno atrás del otro y decidís con las flechas.</span></div>
+        {:else if bandeja === "discarded" && enBandeja("discarded")}
+          <div class="fila"><Borrar nombre="Borrar del disco los descartados" seguro="Sí, borrar {enBandeja('discarded')} del disco" borrar={() => pedir("vaciar_descartados", {}, "Descartados borrados")} /></div>
+        {/if}
+
         <div class="fila filtros">
           <Llave nombre="Favoritos" puesta={soloFavoritos} cambiar={(v) => (soloFavoritos = v)} />
           <Llave nombre="Mejores primero" puesta={mejoresPrimero} cambiar={(v) => (mejoresPrimero = v)} />
@@ -475,7 +519,7 @@
               </button>
             </li>
           {:else}
-            <li class="vacio">{d.clips?.length ? "Ningún clip coincide con el filtro." : "Todavía no hay clips. Aparecen acá cuando se corta un momento."}</li>
+            <li class="vacio">{d.clips?.length ? bandeja === "" ? "No queda nada por revisar con este filtro." : "No hay clips en esta bandeja con este filtro." : "Todavía no hay clips. Aparecen acá cuando se corta un momento."}</li>
           {/each}
         </ul>
 
@@ -485,6 +529,7 @@
               <button class="principal" onclick={() => pedir("exportar", { ids: visiblesTildados })}>
                 {visiblesTildados.length > 1 ? `Exportar seleccionados (${visiblesTildados.length})` : "Exportar seleccionado"}
               </button>
+              {#each BANDEJAS.slice(0, 4).filter(([k]) => k !== bandeja) as [k, n] (k)}<button class="chico" onclick={() => moverA(visiblesTildados, k)}>Pasar a {n}</button>{/each}
             {/if}
             {#if d.exportacion.progreso !== null}
               <button onclick={() => pedir("cancelar_exportacion")}>Cancelar</button>
@@ -518,6 +563,7 @@
               <span>a</span>
               <input class="corto" bind:value={fichaHasta} />
               <span>s</span>
+              <small>Al exportar dura {reloj(alExportar(clipActivo))}</small>
             </div>
           </Campo>
           <Campo nombre="Formato">
@@ -525,17 +571,24 @@
               {#each d.opciones.formatos as [k, n] (k)}<option value={k}>{n}</option>{/each}
             </select>
           </Campo>
+          <Campo nombre="Estado">
+            <select value={clipActivo.revision} onchange={(e) => pedir("revisar", { id: clipActivo.id, estado: e.target.value })}>
+              {#each BANDEJAS.slice(0, 4) as [k, n] (k)}<option value={k}>{n}</option>{/each}
+            </select>
+          </Campo>
           <Llave nombre="Favorito" puesta={clipActivo.favorito} cambiar={() => pedir("alternar_favorito", { id: clipActivo.id })} />
 
           <div class="fila">
             <button type="button" class="principal" onclick={exportarFicha}>Exportar</button>
             <button type="button" onclick={() => abrirEditor(clipActivo.id)}>Editar</button>
-            <button type="submit" disabled={!fichaCambiada}>Guardar</button>
+            {#if fichaCambiada}<button type="submit">Guardar</button>{/if}
             <button type="button" onclick={() => pedir("ver_clip", { id: clipActivo.id })}>Ver</button>
             <Borrar nombre="Borrar" seguro="Sí, borrar del disco" borrar={() => borrarClip(clipActivo.id)} />
           </div>
 
-          <p class="nota">La cámara arriba necesita una zona marcada; si el canal no tiene ninguna, sale el recorte del centro.</p>
+          {#if fichaFormato === "cam_top" && !zonaCamara(clipActivo)}
+            <p class="nota">Falta marcar dónde está tu cámara: mientras tanto sale el centro del video. Se marca en Editar, pestaña Formato.</p>
+          {/if}
 
           <h3>Chat durante el clip</h3>
           {#if (clipActivo.chat ?? []).length}
@@ -571,8 +624,20 @@
         <Ajuste tipo="si" clave="echo" nombre="Cortar cuando muchos escriben lo mismo" ayuda="Seis personas o más poniendo lo mismo en pocos segundos (un emote, «GOLAZO», «jaja»), aunque el chat no se acelere." />
         <Ajuste tipo="si" clave="people_clips" nombre="En los VODs, usar los clips que hizo la gente" ayuda="Busca en Kick los clips públicos de ese vivo: suman puntaje, y dos o más del mismo momento lo vuelven un clip." />
 
+        <h2>Aprender de lo que elegís</h2>
+        <Ajuste tipo="si" clave="learn" nombre="Usar lo que guardás y descartás" ayuda="Después de unos cuantos clips revisados de un canal, avisa antes con lo que solés guardar y pide más con lo que solés descartar." />
+        {#if d.gustos.length}
+          <ul class="gustos">
+            {#each d.gustos as g (g.canal)}
+              <li><b>{g.canal}</b> {#each g.motivos as m, i (m.motivo)}{i ? "; " : ""}{m.motivo.toLowerCase()}: guardaste {m.guardados} de {m.total}{m.peso > 1.02 ? " (corta más)" : m.peso < 0.98 ? " (corta menos)" : ""}{/each}</li>
+            {/each}
+          </ul>
+          <div class="fila"><Borrar chico nombre="Olvidar lo aprendido" seguro="Sí, olvidar" borrar={() => pedir("olvidar_gustos", {}, "Empieza de cero")} /></div>
+        {/if}
+
         <h2>Voz y subtítulos</h2>
         <Ajuste tipo="si" clave="voice" nombre="Cortar también con los picos de voz" ayuda="Busca gritos y carcajadas en el audio del stream. Hacen falta unos 5 minutos de sonido para saber qué es lo normal." />
+        <Ajuste tipo="si" grupo="editor" clave="auto" nombre="Editar solo al abrirlo" ayuda="La primera vez saca los silencios, acerca la imagen en el grito y transcribe si ya está instalado el reconocimiento. Se deshace con Ctrl+Z." />
         <Ajuste tipo="si" grupo="editor" clave="subs" nombre="Subtítulos al exportar" />
         <Ajuste tipo="opciones" grupo="editor" clave="style" nombre="Estilo" opciones={d.opciones.estilos} />
         <Ajuste tipo="si" grupo="editor" clave="upper" nombre="Todo en mayúsculas" />
@@ -643,6 +708,7 @@
 <style>
   .cabecera { justify-content: space-between; align-items: center; }
   .espacio { flex: 1; }
+  .gustos { padding-left: 18px; color: var(--suave); font-size: 13px; }
   .fuentes { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px; }
   .fuente { padding-bottom: 12px; border-bottom: 1px solid var(--linea); }
   .estado { font-size: 12.5px; font-weight: 600; }
