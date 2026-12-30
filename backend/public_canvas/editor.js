@@ -1,9 +1,11 @@
 // Editor del lienzo. Lo carga canvas.js con ?edit=1.
-// Guarda por el canal interno de la app (window.ipc, de WebView2): en un navegador común no puede guardar nada.
+// Le manda los cambios a la app, que lo muestra en un marco: en un navegador común no puede guardar nada.
 // La app valida todo lo que llega (crates/hub/src/canvas.rs); los límites de acá son para que el editor no mienta.
 (() => {
     const { stage, viewport, render, fit, W, H, FONTS } = window.HubCanvas;
-    const ipc = window.ipc && typeof window.ipc.postMessage === 'function' ? window.ipc : null;
+    const APP = 'http://tauri.localhost';
+    const inApp = window.parent !== window && location.ancestorOrigins?.[0] === APP;
+    const ipc = inApp ? { postMessage: body => window.parent.postMessage(body, APP) } : null;
 
     const KINDS = {
         chat: { name: 'Chat', max: 1, w: 560, h: 560, props: () => ({}) },
@@ -213,7 +215,11 @@
         failed.timer = setTimeout(() => { notice.textContent = ''; }, 6000);
     }
 
-    window.HubEditor = { picked, failed };
+    addEventListener('message', event => {
+        if (event.origin !== APP || event.source !== window.parent) return;
+        if (event.data?.type === 'picked') picked(event.data.file);
+        if (event.data?.type === 'failed') failed(event.data.reason);
+    });
 
     // ---- Mover y agrandar (Moveable) ----
     const moveable = new Moveable(viewport, {

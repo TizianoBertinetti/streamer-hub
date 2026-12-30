@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hub", "crates/app"]
+members = ["crates/hub", "crates/app", "crates/desktop"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,6 +23,11 @@ creamui-reactive = { git = "https://github.com/sammwyy/creamui", rev = "335824c"
 creamui-render = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
 creamui-theme = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
 creamui-widgets = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
+
+# espeak-rs-sys enlaza el runtime de C++ de depuración si su `build.rs` se compila con aserciones; mezclado con el
+# de WebView2, la app y las pruebas se cortan
+[profile.dev.build-override]
+debug-assertions = false
 
 [profile.release]
 lto = "fat"

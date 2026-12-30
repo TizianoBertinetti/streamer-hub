@@ -377,7 +377,8 @@ fn export_args(job: &ExportJob, info: Probe, dest: &Path, encoder: &str, ass: Op
     args
 }
 
-fn work_folder() -> PathBuf {
+/// Donde quedan las vistas previas y los archivos a medio hacer.
+pub fn work_folder() -> PathBuf {
     std::env::temp_dir().join("streamer_hub_clipper_rs").join("trabajo")
 }
 

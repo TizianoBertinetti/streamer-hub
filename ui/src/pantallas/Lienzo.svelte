@@ -1,0 +1,35 @@
+<script>
+  import { invoke } from "@tauri-apps/api/core";
+  import { onMount } from "svelte";
+  import { app, avisar, pedir } from "../estado.svelte.js";
+
+  let marco = $state();
+  const base = $derived(app.links?.canvas);
+
+  // El editor es la página del lienzo: manda los cambios por mensajes y acá se guardan
+  onMount(() => {
+    const oir = async (e) => {
+      if (e.source !== marco?.contentWindow || !base || e.origin !== new URL(base).origin) return;
+      const contestar = (datos) => marco.contentWindow.postMessage(datos, e.origin);
+      const pedido = JSON.parse(e.data);
+      if (pedido.type === "save") {
+        if ((await pedir("guardar", { escena: pedido.scene })) === undefined) contestar({ type: "failed", reason: "No se pudo guardar" });
+      } else if (pedido.type === "pick_image") {
+        try {
+          const archivo = await invoke("imagen_lienzo");
+          contestar(archivo ? { type: "picked", file: archivo } : { type: "failed", reason: "" });
+        } catch (err) {
+          avisar(String(err), true);
+          contestar({ type: "failed", reason: String(err) });
+        }
+      }
+    };
+    addEventListener("message", oir);
+    return () => removeEventListener("message", oir);
+  });
+</script>
+
+<p class="nota">Arrastrá los elementos para ubicarlos: los cambios llegan a OBS al instante. Supr borra, Ctrl+D duplica y Ctrl+Z deshace. En OBS, la fuente va en 1920×1080.</p>
+{#if app.servidor && base}<iframe bind:this={marco} src="{base}?edit=1" title="Editor del lienzo"></iframe>{:else}<p class="vacio">Esperando al servidor local.</p>{/if}
+
+<style>iframe { width: 100%; height: calc(100vh - 210px); min-height: 380px; border: 0; border-radius: 10px; background: var(--costado); }</style>

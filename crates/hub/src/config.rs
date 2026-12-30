@@ -122,13 +122,18 @@ impl Config {
     /// `backend_dir` es la carpeta `backend/` (tools.json, config.json y las public_*).
     /// `port_offset` corre todos los puertos (para probar al lado de la app en Python).
     pub fn load(backend_dir: &Path, port_offset: u16) -> Result<Self, String> {
+        Self::load_in(crate::store::data_dir(), backend_dir, port_offset)
+    }
+
+    /// Como `load`, con los datos en esa carpeta.
+    pub fn load_in(data_dir: PathBuf, backend_dir: &Path, port_offset: u16) -> Result<Self, String> {
         let tools_text = std::fs::read_to_string(backend_dir.join("tools.json"))
             .map_err(|e| format!("No se pudo leer tools.json: {e}"))?;
         // BTreeMap pierde el orden del archivo; serde_json::Map con preserve_order no hace falta:
         // el orden se toma del puerto por defecto, que es el del índice.
         let tools: BTreeMap<String, Tool> =
             serde_json::from_str(&tools_text).map_err(|e| format!("tools.json no es válido: {e}"))?;
-        let store = Arc::new(Store::open(backend_dir)?);
+        let store = Arc::new(Store::open_at(data_dir, backend_dir)?);
         let raw = store.config();
 
         let mut resolved: Vec<ToolPort> = tools

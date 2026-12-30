@@ -1,0 +1,1 @@
+{ "identifier": "default", "description": "La ventana y el chat flotante", "windows": ["main", "flotante"], "permissions": ["core:default"] }
