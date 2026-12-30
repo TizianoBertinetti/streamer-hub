@@ -27,7 +27,7 @@ Streamer Hub los junta. Como todo pasa por el mismo lugar, un sub de Twitch y un
 | **Alertas** | Follows, subs, regalos y raids se ven igual vengan de donde vengan. También entran las donaciones de Streamlabs y StreamElements |
 | **Lienzo** | Armás toda la escena arrastrando y la agregás a OBS como una sola fuente |
 | **Texto a voz** | El chat habla. Vos decidís quién, con qué voz y qué palabras no pasan |
-| **Clipper** | Encuentra los mejores momentos del directo y los deja listos en vertical, con subtítulos |
+| **Clipper** | Encuentra los mejores momentos del directo, los arma en vertical con subtítulos y te los pasa para elegir con dos teclas |
 | **Personajes IA** | Un personaje con voz y avatar que le contesta al chat, con tu clave de Gemini u OpenAI |
 | **Comunidad** | Puntos, sorteos, votaciones, comandos y pedidos de canciones |
 | **El chat juega** | Vota efectos en GTA San Andreas y Red Dead Redemption 2, o maneja las teclas de un juego |

@@ -15,6 +15,8 @@ todavía no se probaron en un directo real y la app las marca como «Experimenta
 - Texto a voz con voces de Windows, neuronales y en línea.
 - Clipper, Personajes IA, puntos, casino, sorteos, votaciones, comandos, VideoShare, canciones, Kick Plays,
   Control Deck y Chaos Mod.
+- Clipper: bandejas para revisar los clips con el teclado y un editor en una sola pantalla, con línea de tiempo por pistas,
+  subtítulos palabra por palabra, efectos de sonido, pitido para las malas palabras, logo propio y placa con tus redes.
 - Instalador por usuario (no pide permisos de administrador), con el motor de las voces neuronales.
 - Pantalla Directo, para tener a mano durante la transmisión: el chat, tus botones y lo que está en juego.
 - Primeros pasos al abrirla por primera vez: cargar el canal y llevar el chat y las alertas a OBS.

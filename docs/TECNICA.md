@@ -193,6 +193,13 @@ La carpeta es `%APPDATA%\Streamer Hub\rust`; `HUB_DATA_DIR` la cambia (`crates/h
 | `backend/` | Overlays extraídos del `.exe`, más sonidos, imágenes y personajes propios | `crates/app/src/overlays.rs` y cada herramienta |
 | `logs/streamer_hub.log` | Registro; rota al pasar 1 MB | `app_log.rs` |
 
+En el Clipper, cada clip guarda en `clips.json` su edición (`edit`) y su bandeja (`review`: sin revisar, `keep`,
+`published` o `discarded`). Al lado queda `taste`: cuántos clips de cada motivo se guardaron y se descartaron por canal.
+Con eso `clip_learn.rs` mueve el umbral de cada detector hasta un 25 % para cada lado, y nada hasta juntar unos cuantos
+clips revisados. El primer armado (`clip_auto.rs`) corre una sola vez por clip (`armed`), nunca sobre uno ya editado, y es un
+paso más para Deshacer. Los tiempos de todo lo que se agrega son los del video original: `clip_timeline.rs` los pasa a los del
+resultado, después de los cortes y las velocidades.
+
 Las voces y whisper.cpp van al lado, en `%APPDATA%\Streamer Hub`. Los clips y su índice `clips.json` van a la carpeta
 elegida en el Clipper.
 
@@ -365,7 +372,7 @@ streamer). La consulta de versión nueva va a GitHub y se puede apagar.
 
 ## 9. Rendimiento
 
-Mediciones anteriores; no se repitieron en la versión actual.
+Las de noviembre y las del 4 y 22 de diciembre son anteriores a la ventana en Tauri; no se repitieron.
 
 | Qué | Resultado | Fecha |
 |---|---|---|
@@ -376,7 +383,11 @@ Mediciones anteriores; no se repitieron en la versión actual.
 | Overlay del chat a 30 mensajes/s, anterior y nuevo | 49–51 % y 24 % de CPU | 04/12/2026 |
 | Chat y alertas por separado contra el Lienzo, a 30 mensajes/s | ~73 % y 67–73 % de CPU; ~186 y ~168 MB | 04/12/2026 |
 | Tamaño de `streamer_hub.exe` | ~33 MB | 22/12/2026 |
+| Ventana abierta, CreamUI y Tauri | ~35 y ~99 MB de RAM | 30/12/2026 |
+| Ventana minimizada, CreamUI y Tauri | ~35 y ~27 MB de RAM | 30/12/2026 |
+| App en la bandeja, CreamUI y Tauri | ~35 y ~23 MB de RAM | 30/12/2026 |
 
+La memoria de la ventana es la privada de todos sus procesos (WebView2 incluido), sin canales conectados.
 Los overlays se midieron en Edge sin ventana, en la misma PC. La segunda comparación se hizo con otros programas
 abiertos: vale la diferencia, no el valor absoluto. Los números de noviembre son de una versión con menos herramientas.
 Para repetir la carga, `HUB_TEST_CHAT=<mensajes por segundo>` en el ejemplo `serve`.
