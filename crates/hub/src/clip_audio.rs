@@ -12,6 +12,8 @@ const FLOOR_DB: f64 = -90.0;
 const SOUND_MIN: f64 = -55.0;
 /// Un pico se mide con el promedio de 2 s: un golpe suelto no alcanza.
 const SMOOTH: i64 = 2;
+/// Cuántos dB mueve lo aprendido del canal (de 0,75 a 1,25 son ±2 dB).
+const BIAS_DB: f64 = 8.0;
 /// Dos picos de voz quedan al menos así de separados.
 const APART: f64 = 45.0;
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -170,6 +172,8 @@ pub fn find_voice_peaks(seconds: &BTreeMap<i64, f64>, sensitivity: &str) -> Vec<
 pub struct VoiceDetector {
     pub sensitivity: String,
     pub cooldown: f64,
+    /// Lo aprendido del canal: más de 1 avisa antes, menos de 1 pide más.
+    pub bias: f64,
     seconds: BTreeMap<i64, f64>,
     hist: HashMap<i64, u64>,
     sounded: u64,
@@ -185,7 +189,7 @@ impl VoiceDetector {
     const KEEP: i64 = 60;
 
     pub fn new(sensitivity: &str, cooldown: f64) -> Self {
-        VoiceDetector { sensitivity: sensitivity.to_string(), cooldown, seconds: BTreeMap::new(), hist: HashMap::new(), sounded: 0, cool_until: 0.0, done: HashSet::new() }
+        VoiceDetector { sensitivity: sensitivity.to_string(), cooldown, bias: 1.0, seconds: BTreeMap::new(), hist: HashMap::new(), sounded: 0, cool_until: 0.0, done: HashSet::new() }
     }
 
     fn normal(&self) -> Option<f64> {
@@ -229,7 +233,7 @@ impl VoiceDetector {
         if self.sounded < Self::WARMUP {
             return None;
         }
-        let need = excess_needed(&self.sensitivity);
+        let need = excess_needed(&self.sensitivity) + (1.0 - self.bias) * BIAS_DB;
         let (mut run, mut ended): (Vec<(i64, f64)>, bool) = (Vec::new(), false);
         for s in (last - 20)..=last {
             if self.done.contains(&s) || (s as f64) < self.cool_until || !self.seconds.contains_key(&s) {

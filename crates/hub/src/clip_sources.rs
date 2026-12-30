@@ -2,6 +2,7 @@
 //! (`app/clipper_sources.py`, `app/clip_render.py` y `app/clip_export.py`).
 
 use crate::sync::LockExt;
+use crate::clip_censor;
 use crate::clip_subs::{self, AssPlan};
 use crate::clip_timeline;
 use crate::clipper::{ClipEvent, ExportJob, Order, SourceState, UploadPlan, YtOrder, OWN};
@@ -219,10 +220,30 @@ pub fn video_filter(job: &ExportJob, w: i64, h: i64, ass: Option<&str>) -> Strin
         let timeline = clip_timeline::segments(job.start, job.end, &job.cuts, &job.speeds);
         filter = format!("{}[vz];{}", filter.trim_end_matches("[v]"), clip_timeline::zoom_filter(&job.zooms, &timeline, "vz", "v", ow, oh));
     }
+    if let Some(logo) = &job.brand.logo {
+        // El logo es la última entrada: va encima del video y debajo de los textos
+        let (ow, oh) = output_size(&job.layout, w, h);
+        let width = even(ow as f64 * logo.size);
+        filter = format!("{}[vl];[{}:v]format=rgba,scale={width}:-1,colorchannelmixer=aa={:.2}[lg];[vl][lg]overlay={:.0}-w/2:{:.0}-h/2,format=yuv420p[v]", filter.trim_end_matches("[v]"), logo_input(job), logo.opacity, ow as f64 * logo.x, oh as f64 * logo.y);
+    }
+    if let Some(outro) = &job.brand.outro {
+        // La placa del final: el último cuadro, quieto y oscurecido
+        filter = format!("{},tpad=stop_mode=clone:stop_duration={:.3},drawbox=c=black@0.82:t=fill:enable='gte(t,{:.3})'[v]", filter.trim_end_matches("[v]"), outro.seconds, export_length(job));
+    }
     match ass {
         Some(name) => format!("{},ass={name}[v]", filter.trim_end_matches("[v]")),
         None => filter,
     }
+}
+
+/// La música que existe de verdad.
+fn music_of(job: &ExportJob) -> Option<&(PathBuf, f64)> {
+    job.music.as_ref().filter(|(file, _)| file.is_file())
+}
+
+/// Qué número de entrada le toca al logo: después del clip, la música y los sonidos.
+fn logo_input(job: &ExportJob) -> usize {
+    1 + usize::from(music_of(job).is_some()) + job.sounds.len()
 }
 
 fn base_filter(job: &ExportJob, w: i64, h: i64) -> String {
@@ -306,12 +327,88 @@ pub fn export_length(job: &ExportJob) -> f64 {
     clip_timeline::total(&clip_timeline::segments(job.start, job.end, &job.cuts, &job.speeds)).max(0.1)
 }
 
+/// Lo mismo, con la placa del final.
+pub fn full_length(job: &ExportJob) -> f64 {
+    export_length(job) + job.brand.outro.as_ref().map_or(0.0, |o| o.seconds)
+}
+
+/// Un volumen que no va a ningún lado: solo pone el audio en el formato de la mezcla.
+const STEREO: &str = "aformat=sample_rates=48000:channel_layouts=stereo";
+/// El pitido: tono y volumen.
+const BLEEP_HZ: u32 = 1000;
+const BLEEP_VOLUME: f64 = 0.16;
+
+/// Los tramos con pitido, en segundos del video final.
+fn bleeps(job: &ExportJob) -> Vec<(f64, f64)> {
+    let timeline = clip_timeline::segments(job.start, job.end, &job.cuts, &job.speeds);
+    let at = |t: f64| clip_timeline::out_time(&timeline, t);
+    clip_censor::ranges(&job.words, &job.censor).into_iter().map(|(s, e)| (at(s), at(e))).filter(|(s, e)| e - s > 0.02).collect()
+}
+
+/// El audio de la exportación, que queda en `[a]`: el clip, la música, los sonidos y el pitido.
+/// `None`: el del clip va como está.
+fn audio_graph(job: &ExportJob, has_audio: bool, source: &str, mut clip: Vec<String>) -> Option<String> {
+    let (kept, full) = (export_length(job), full_length(job));
+    let timeline = clip_timeline::segments(job.start, job.end, &job.cuts, &job.speeds);
+    let bleeps = if has_audio { bleeps(job) } else { Vec::new() };
+    let inside = bleeps.iter().map(|(s, e)| format!("between(t,{s:.3},{e:.3})")).collect::<Vec<_>>().join("+");
+    if !bleeps.is_empty() {
+        clip.push(format!("volume=0:enable='{inside}'"));
+    }
+    if full > kept {
+        clip.push(format!("apad=whole_dur={full:.3}"));
+    }
+    let mut after = Vec::new();
+    if job.norm {
+        after.push("loudnorm=I=-14:TP=-1.5:LRA=11".to_string());
+    }
+    if job.fade {
+        after.push(format!("afade=t=in:d=0.15,afade=t=out:st={:.3}:d=0.35", (full - 0.35).max(0.0)));
+    }
+    let music = music_of(job);
+    if music.is_none() && job.sounds.is_empty() && bleeps.is_empty() {
+        if !has_audio || (clip.is_empty() && after.is_empty() && source == "[0:a:0]") {
+            return None;
+        }
+        clip.extend(after);
+        return Some(format!("{source}{}[a]", if clip.is_empty() { "anull".to_string() } else { clip.join(",") }));
+    }
+    clip.push(STEREO.to_string());
+    // Sin audio en el clip, un silencio de ese largo lleva el tiempo
+    let base = if has_audio { format!("{source}{}", clip.join(",")) } else { format!("anullsrc=r=48000:cl=stereo,atrim=0:{full:.3}") };
+    let mut graph = Vec::new();
+    let mut mixed = vec!["[am]".to_string()];
+    match music {
+        Some((_, volume)) => {
+            let (from, until) = job.music_span.map_or((0.0, full), |(s, e)| (clip_timeline::out_time(&timeline, s), if e >= job.end - 0.05 { full } else { clip_timeline::out_time(&timeline, e) }));
+            let length = (until - from).max(0.1);
+            let delay = if from > 0.01 { format!(",adelay={:.0}:all=1", from * 1000.0) } else { String::new() };
+            // La música baja sola cuando hay voz (compresión por la voz del clip)
+            graph.push(format!("{base},asplit=2[am][ak]"));
+            graph.push(format!("[1:a:0]volume={volume:.2},atrim=0:{length:.3},asetpts=PTS-STARTPTS,afade=t=out:st={:.3}:d=0.4{delay},{STEREO},apad=whole_dur={full:.3}[mu];[mu][ak]sidechaincompress=threshold=0.03:ratio=10:attack=20:release=400[md]", (length - 0.4).max(0.0)));
+            mixed.push("[md]".to_string());
+        }
+        None => graph.push(format!("{base}[am]")),
+    }
+    let first = 1 + usize::from(music.is_some());
+    for (index, (_, at, volume)) in job.sounds.iter().enumerate() {
+        graph.push(format!("[{}:a:0]volume={volume:.2},{STEREO},adelay={:.0}:all=1[fx{index}]", first + index, clip_timeline::out_time(&timeline, *at) * 1000.0));
+        mixed.push(format!("[fx{index}]"));
+    }
+    if !bleeps.is_empty() {
+        graph.push(format!("aevalsrc='{BLEEP_VOLUME}*sin(2*PI*{BLEEP_HZ}*t)*({inside})':s=48000:d={full:.3},{STEREO}[bp]"));
+        mixed.push("[bp]".to_string());
+    }
+    let mix = format!("{}amix=inputs={}:duration=first:normalize=0", mixed.join(""), mixed.len());
+    graph.push(format!("{mix}{}[a]", after.iter().map(|f| format!(",{f}")).collect::<String>()));
+    Some(graph.join(";"))
+}
+
 fn export_args(job: &ExportJob, info: Probe, dest: &Path, encoder: &str, ass: Option<&str>) -> Vec<String> {
     let duration = (job.end - job.start).max(0.1);
-    let kept = export_length(job);
     let mut filter = video_filter(job, info.width, info.height, ass);
-    // Lo que se le hace al audio del clip antes de mezclarlo, y lo de después
-    let (mut source, mut before, mut after): (String, Vec<String>, Vec<String>) = ("[0:a:0]".to_string(), Vec::new(), Vec::new());
+    // De dónde sale el audio del clip y lo que se le hace antes de mezclarlo
+    let (mut source, mut before): (String, Vec<String>) = ("[0:a:0]".to_string(), Vec::new());
     if !job.speeds.is_empty() {
         // Con velocidades, cada tramo se corta, se estira y se vuelve a pegar
         let timeline = clip_timeline::segments(job.start, job.end, &job.cuts, &job.speeds);
@@ -340,34 +437,18 @@ fn export_args(job: &ExportJob, info: Probe, dest: &Path, encoder: &str, ass: Op
         filter = filter.replacen("[0:v]", &format!("[0:v]select='not({gone})',setpts=N/FRAME_RATE/TB[v0];[v0]"), 1);
         before.push(format!("aselect='not({gone})',asetpts=N/SR/TB"));
     }
-    if job.norm {
-        after.push("loudnorm=I=-14:TP=-1.5:LRA=11".to_string());
-    }
-    if job.fade {
-        after.push(format!("afade=t=in:d=0.15,afade=t=out:st={:.3}:d=0.35", (kept - 0.35).max(0.0)));
-    }
-    let music = job.music.as_ref().filter(|(file, _)| file.is_file());
     let mut args: Vec<String> = ["-y", "-hide_banner", "-v", "error", "-progress", "pipe:1", "-nostats", "-ss"].map(str::to_string).to_vec();
     args.extend([format!("{:.3}", job.start.max(0.0)), "-t".to_string(), format!("{duration:.3}"), "-i".to_string(), job.src.display().to_string()]);
-    if let Some((file, _)) = music {
+    if let Some((file, _)) = music_of(job) {
         args.extend(["-stream_loop".to_string(), "-1".to_string(), "-i".to_string(), file.display().to_string()]);
     }
-    let finish = |chain: &str, after: &[String]| if after.is_empty() { format!("{chain}anull[a]") } else { format!("{chain}{}[a]", after.join(",")) };
-    let audio_graph = match (info.audio, music) {
-        (true, Some((_, volume))) => {
-            // La música baja sola cuando hay voz (compresión por la voz del clip)
-            let clip = format!("{source}{}asplit=2[am][ak]", before.iter().map(|f| format!("{f},")).collect::<String>());
-            let bed = format!("[1:a:0]volume={volume:.2},atrim=0:{kept:.3},asetpts=PTS-STARTPTS[mu];[mu][ak]sidechaincompress=threshold=0.03:ratio=10:attack=20:release=400[md]");
-            Some(format!("{clip};{bed};{}", finish("[am][md]amix=inputs=2:duration=first:normalize=0,", &after)))
-        }
-        (false, Some((_, volume))) => Some(finish(&format!("[1:a:0]volume={volume:.2},atrim=0:{kept:.3},asetpts=PTS-STARTPTS,"), &after)),
-        (true, None) if !before.is_empty() || !after.is_empty() || source != "[0:a:0]" => {
-            let all: Vec<String> = before.into_iter().chain(after).collect();
-            Some(finish(&format!("{source}{}", if all.is_empty() { String::new() } else { format!("{},", all.join(",")) }), &[]))
-        }
-        _ => None,
-    };
-    match audio_graph {
+    for (file, _, _) in &job.sounds {
+        args.extend(["-i".to_string(), file.display().to_string()]);
+    }
+    if let Some(logo) = &job.brand.logo {
+        args.extend(["-i".to_string(), logo.file.display().to_string()]);
+    }
+    match audio_graph(job, info.audio, &source, before) {
         Some(audio) => args.extend(["-filter_complex".to_string(), format!("{filter};{audio}"), "-map".to_string(), "[v]".to_string(), "-map".to_string(), "[a]".to_string()]),
         None => args.extend(["-filter_complex".to_string(), filter, "-map".to_string(), "[v]".to_string(), "-map".to_string(), "0:a:0?".to_string()]),
     }
@@ -385,12 +466,16 @@ pub fn work_folder() -> PathBuf {
 /// Escribe el .ass del clip. Devuelve su nombre, o `None` si no lleva textos. La vista previa y la
 /// exportación usan otro `prefix`: corren a la vez.
 fn write_ass(job: &ExportJob, info: Probe, folder: &Path, prefix: &str) -> Result<Option<String>, String> {
-    let groups = if job.subs { clip_subs::lines_for(&job.words, clip_subs::words_per_line(&job.texts), job.subs_text.as_deref(), job.subs_lines) } else { Vec::new() };
-    if groups.is_empty() && job.title.is_empty() && clip_subs::notes(&job.texts).is_empty() && clip_subs::chat_of(&job.texts).is_empty() {
+    let mut groups = if job.subs { clip_subs::lines_for(&job.words, clip_subs::words_per_line(&job.texts), job.subs_text.as_deref(), job.subs_lines) } else { Vec::new() };
+    for group in &mut groups {
+        group.words = clip_censor::masked(&group.words, &job.censor);
+    }
+    let rows = job.brand.outro.as_ref().map(|o| (o.seconds, o.rows.as_slice()));
+    if groups.is_empty() && rows.is_none() && job.title.is_empty() && clip_subs::notes(&job.texts).is_empty() && clip_subs::chat_of(&job.texts).is_empty() {
         return Ok(None);
     }
     let (width, height) = output_size(&job.layout, info.width, info.height);
-    let plan = AssPlan { width, height, start: job.start, end: job.end, style: &job.style, title: &job.title, upper: job.upper, cuts: &job.cuts, speeds: &job.speeds };
+    let plan = AssPlan { width, height, start: job.start, end: job.end, style: &job.style, title: &job.title, upper: job.upper, cuts: &job.cuts, speeds: &job.speeds, outro: rows };
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let name = format!("{prefix}_{}.ass", job.clip.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
     std::fs::write(folder.join(&name), clip_subs::build_ass(&groups, &plan, &job.texts)).map_err(|e| e.to_string())?;
@@ -405,7 +490,7 @@ fn encode(job: &ExportJob, cancel: &AtomicBool, progress: &dyn Fn(f64, String)) 
     }
     std::fs::create_dir_all(&job.folder).map_err(|e| e.to_string())?;
     let dest = export_path(&job.name, &job.layout, &job.folder);
-    let total = export_length(job);
+    let total = full_length(job);
     let folder = work_folder();
     let ass = write_ass(job, info, &folder, "subs")?;
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -460,7 +545,8 @@ fn preview_png(job: &ExportJob, at: f64) -> Option<PathBuf> {
     let folder = work_folder();
     std::fs::create_dir_all(&folder).ok()?;
     // Los textos se arman para los segundos que siguen a este cuadro
-    let part = ExportJob { start: at, end: at + 5.0, cuts: Vec::new(), speeds: Vec::new(), ..job.clone() };
+    let mut part = ExportJob { start: at, end: at + 5.0, cuts: Vec::new(), speeds: Vec::new(), music: None, sounds: Vec::new(), ..job.clone() };
+    part.brand.outro = None;
     let ass = write_ass(&part, info, &folder, "vista").ok()?;
     let (width, height) = output_size(&job.layout, info.width, info.height);
     let shown = if height > width { 200 } else { 330 };
@@ -468,7 +554,7 @@ fn preview_png(job: &ExportJob, at: f64) -> Option<PathBuf> {
     let filter = format!("{},scale={shown}:-2[v]", filter.trim_end_matches("[v]"));
     let name: String = job.clip.chars().filter(char::is_ascii_alphanumeric).collect();
     let dest = folder.join(format!("vista_{name}.png"));
-    let done = tool("ffmpeg").current_dir(&folder).args(["-y", "-v", "error", "-ss", &format!("{:.3}", at.max(0.0)), "-i"]).arg(&job.src).args(["-filter_complex", &filter, "-map", "[v]", "-frames:v", "1"]).arg(&dest).output().ok()?;
+    let done = tool("ffmpeg").current_dir(&folder).args(["-y", "-v", "error", "-ss", &format!("{:.3}", at.max(0.0)), "-i"]).arg(&job.src).args(part.brand.logo.iter().flat_map(|l| ["-i".into(), l.file.clone().into_os_string()])).args(["-filter_complex", &filter, "-map", "[v]", "-frames:v", "1"]).arg(&dest).output().ok()?;
     (done.status.success() && dest.is_file()).then_some(dest)
 }
 
@@ -1036,7 +1122,7 @@ mod tests {
             fade: true,
             cuts: vec![(3.0, 5.0)],
             subs: true,
-            words: vec![Word { s: 1.5, e: 2.0, w: "hola".into() }, Word { s: 2.0, e: 2.5, w: "chat".into() }],
+            words: vec![Word { s: 1.5, e: 2.0, w: "hola".into(), ..Word::default() }, Word { s: 2.0, e: 2.5, w: "chat".into(), ..Word::default() }],
             title: "Título: de prueba".into(),
             style: "karaoke".into(),
             texts: json!({}),
@@ -1119,6 +1205,74 @@ mod tests {
         let dest = encode(&follow, &AtomicBool::new(false), &|_, _| {}).expect("exportar siguiendo la cara");
         assert_eq!((probe(&dest).width, probe(&dest).height), (1080, 1920));
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Pitido, sonidos, logo y placa del final, con ffmpeg de verdad: se mide lo que salió.
+    #[test]
+    fn exporta_con_pitido_sonidos_logo_y_placa() {
+        if !ffmpeg_for_tests() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("hub_export_marca_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (src, logo) = (folder.join("origen.mp4"), folder.join("logo.png"));
+        // Un clip casi mudo: lo que se oiga de más es lo que se agregó
+        let made = tool("ffmpeg").args(["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x303030:size=640x360:rate=30:duration=8", "-f", "lavfi", "-i", "sine=frequency=300:duration=8,volume=0.02", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]).arg(&src).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        let made = tool("ffmpeg").args(["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=red:size=200x200:d=1", "-frames:v", "1"]).arg(&logo).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        let (pop, _) = crate::clip_sounds::file("golpe", &folder).unwrap();
+        let export = ExportJob {
+            clip: "marca".into(),
+            name: "marca".into(),
+            src,
+            folder: folder.join("salida"),
+            layout: "crop".into(),
+            end: 8.0,
+            quality: "media".into(),
+            cuts: vec![(0.0, 1.0)],
+            subs: true,
+            words: vec![Word { s: 3.0, e: 3.6, w: "mierda".into(), ..Word::default() }],
+            censor: vec!["mierda".into()],
+            sounds: vec![(pop, 6.0, 1.0)],
+            style: "marker".into(),
+            brand: crate::clipper::Brand { logo: Some(crate::clipper::Logo { file: logo, x: 0.5, y: 0.2, size: 0.3, opacity: 1.0 }), outro: Some(crate::clipper::Outro { seconds: 2.0, rows: vec!["Seguime".into()] }) },
+            texts: json!({}),
+            ..ExportJob::default()
+        };
+        let dest = encode(&export, &AtomicBool::new(false), &|_, _| {}).expect("exportar con marca");
+        assert!((probe(&dest).duration - 9.0).abs() < 0.3, "duró {}", probe(&dest).duration);
+        // Con 1 s quitado: el pitido suena desde los 2 s y el golpe desde los 5
+        let wave = crate::clip_audio::loudness_fine(&dest);
+        let level = |from: f64, to: f64| crate::clip_audio::energy_mean(wave.iter().filter(|(t, _)| *t >= from && *t < to).map(|p| p.1));
+        assert!(level(2.1, 2.5) > level(0.5, 1.5) + 12.0, "sin pitido: {} y {}", level(2.1, 2.5), level(0.5, 1.5));
+        assert!(level(3.2, 4.5) < level(2.1, 2.5) - 12.0, "el pitido no se corta");
+        // Un punto del video en un segundo: (rojo, verde, azul)
+        let pixel = |t: &str, x: u32, y: u32| {
+            let out = tool("ffmpeg").args(["-v", "error", "-ss", t, "-i"]).arg(&dest).args(["-frames:v", "1", "-vf", &format!("crop=2:2:{x}:{y},scale=1:1"), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).output().unwrap().stdout;
+            (out[0], out[1], out[2])
+        };
+        let (red, green, _) = pixel("1", 540, 384);
+        assert!(red > 180 && green < 70, "no está el logo: {red} {green}");
+        assert!(pixel("8", 540, 384).0 < 80, "la placa tapa el video");
+        // La vista previa también lleva el logo
+        let shot = preview_png(&export, 3.2).expect("la vista previa");
+        let _ = std::fs::remove_file(shot);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn la_musica_puede_sonar_solo_en_un_tramo() {
+        let mut part = job("original");
+        part.norm = false;
+        part.music = Some((std::env::current_exe().unwrap(), 0.3));
+        part.music_span = Some((4.0, 7.0));
+        part.cuts = vec![(1.0, 2.0)];
+        let graph = audio_graph(&part, true, "[0:a:0]", Vec::new()).unwrap();
+        assert!(graph.contains("atrim=0:3.000") && graph.contains("adelay=3000:all=1"), "{graph}");
+        part.music = None;
+        assert_eq!(audio_graph(&part, true, "[0:a:0]", Vec::new()), None, "sin nada para mezclar, el audio va como está");
+        assert_eq!(audio_graph(&part, false, "[0:a:0]", Vec::new()), None);
     }
 
     #[test]

@@ -21,9 +21,10 @@ pub const REASONS: [(&str, &str); 10] = [("chat", "Pico de chat"), ("echo", "Tod
 
 pub fn default_settings() -> Value {
     json!({
-        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "vod_count": "fuertes", "sensitivity": "normal", "echo": true, "people_clips": true, "cooldown": 45, "keep_days": 0,
+        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "learn": true, "vod_count": "fuertes", "sensitivity": "normal", "echo": true, "people_clips": true, "cooldown": 45, "keep_days": 0,
         "own": { "enabled": false, "delay": 5, "command": "!clip", "permission": "mods", "cooldown": 30, "alerts": true, "min_gift": 5, "min_donation": 0, "raid": true, "delete_replay": true },
-        "regions": {}, "editor": { "layout": "cam_top", "quality": "alta", "norm": true, "fade": false, "subs": true, "style": "karaoke", "upper": false, "model": "small", "language": "" },
+        "regions": {}, "editor": { "layout": "cam_top", "quality": "alta", "norm": true, "fade": false, "subs": true, "style": "karaoke", "upper": false, "model": "small", "language": "", "words": "4", "color": "amarillo", "font": "Arial Black", "pop": false, "auto": true, "censor": false, "bad_words": crate::clip_censor::DEFAULT },
+        "brand": { "logo": "", "logo_on": true, "logo_x": 0.86, "logo_y": 0.07, "logo_size": 0.18, "logo_opacity": 0.9, "outro": false, "outro_seconds": 2.5, "outro_title": "", "outro_lines": [] },
         "youtube": { "privacy": "private", "description": "", "shorts_tag": true }
     })
 }
@@ -85,6 +86,8 @@ pub struct ChatDetector {
     spike: Option<(f64, f64, f64)>,
     quiet_since: Option<f64>,
     cool_until: f64,
+    /// Lo aprendido del canal: más de 1 avisa antes, menos de 1 pide más.
+    pub bias: f64,
     pub history: VecDeque<f64>,
 }
 
@@ -95,7 +98,7 @@ impl ChatDetector {
     const MAX_SPIKE: f64 = 14.0;
 
     pub fn new(sensitivity: &str, cooldown: f64) -> Self {
-        ChatDetector { sensitivity: sensitivity.to_string(), cooldown, buckets: HashMap::new(), users: HashMap::new(), first: None, baseline: None, ratio: 0.0, spike: None, quiet_since: None, cool_until: 0.0, history: VecDeque::new() }
+        ChatDetector { sensitivity: sensitivity.to_string(), cooldown, buckets: HashMap::new(), users: HashMap::new(), first: None, baseline: None, ratio: 0.0, spike: None, quiet_since: None, cool_until: 0.0, bias: 1.0, history: VecDeque::new() }
     }
 
     pub fn add(&mut self, text: &str, t: f64, user: &str) {
@@ -142,6 +145,7 @@ impl ChatDetector {
         };
         let baseline = *self.baseline.get_or_insert(rate);
         let (threshold, min_rate, min_people) = thresholds(&self.sensitivity);
+        let threshold = threshold / self.bias;
         self.ratio = rate / baseline.max(Self::MIN_BASE);
         let warm = now - first >= Self::WARMUP;
         if let Some((start, mut peak_at, mut peak)) = self.spike {
@@ -245,11 +249,30 @@ pub struct Library {
     absent: bool,
     /// Hay cambios de `update_later` sin escribir.
     unsaved: bool,
+    /// Lo aprendido de lo que se guarda y se descarta (`clip_learn`).
+    pub taste: Value,
+}
+
+/// En qué está un clip: `""` sin revisar, `keep`, `published` o `discarded`.
+/// Los de antes de que existiera la revisión se ubican por lo que ya se hizo con ellos.
+pub fn review_of(clip: &Value) -> &str {
+    match clip["review"].as_str() {
+        Some(state) => state,
+        None if clip["uploads"].as_array().is_some_and(|l| !l.is_empty()) => "published",
+        None if clip["favorite"] == true || clip["exports"].as_array().is_some_and(|l| !l.is_empty()) => "keep",
+        None => "",
+    }
+}
+
+pub const REVIEWS: [&str; 4] = ["", "keep", "published", "discarded"];
+
+fn reasons_of(clip: &Value) -> Vec<&str> {
+    clip["reasons"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
 }
 
 impl Library {
     pub fn new(folder: PathBuf) -> Self {
-        let mut library = Library { folder, clips: Vec::new(), missing: Vec::new(), damaged: false, absent: false, unsaved: false };
+        let mut library = Library { folder, clips: Vec::new(), missing: Vec::new(), damaged: false, absent: false, unsaved: false, taste: json!({}) };
         library.load();
         library
     }
@@ -261,6 +284,7 @@ impl Library {
         self.absent = !index.exists();
         self.unsaved = false;
         let folder = self.folder.clone();
+        self.taste = data.as_ref().map(|d| d["taste"].clone()).filter(Value::is_object).unwrap_or_else(|| json!({}));
         let listed = data.and_then(|d| d["clips"].as_array().cloned()).unwrap_or_default().into_iter().filter(|c| c["id"].is_string());
         (self.clips, self.missing) = listed.partition(|c| folder.join(c["file"].as_str().unwrap_or("")).is_file());
     }
@@ -277,6 +301,9 @@ impl Library {
             let mut found = Library::new(self.folder.clone());
             self.damaged = found.damaged;
             found.clips.retain(|c| self.get(c["id"].as_str().unwrap_or("")).is_none());
+            if self.taste.as_object().is_none_or(serde_json::Map::is_empty) {
+                self.taste = found.taste.take();
+            }
             self.clips.append(&mut found.clips);
             self.missing.append(&mut found.missing);
         }
@@ -287,7 +314,7 @@ impl Library {
             self.damaged = false;
         }
         let temp = self.folder.join(format!("{INDEX}.tmp"));
-        let text = serde_json::to_string_pretty(&json!({ "version": 1, "clips": self.clips.iter().chain(&self.missing).collect::<Vec<_>>() })).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string_pretty(&json!({ "version": 1, "taste": self.taste, "clips": self.clips.iter().chain(&self.missing).collect::<Vec<_>>() })).map_err(|e| e.to_string())?;
         std::fs::write(&temp, text).map_err(|e| e.to_string())?;
         crate::store::replace_file(&temp, &self.folder.join(INDEX)).map_err(|e| e.to_string())?;
         self.unsaved = false;
@@ -300,6 +327,16 @@ impl Library {
             clip[key] = value;
             self.unsaved = true;
         }
+    }
+
+    /// Pasa un clip a otra bandeja y aprende de la decisión.
+    pub fn review(&mut self, id: &str, state: &str, learn: bool) -> Result<(), String> {
+        let clip = self.clips.iter_mut().find(|c| c["id"] == id).ok_or("No se encontró ese clip.")?;
+        if learn {
+            crate::clip_learn::decide(&mut self.taste, clip["source"].as_str().unwrap_or(""), &reasons_of(clip), review_of(clip), state);
+        }
+        clip["review"] = json!(state);
+        self.save()
     }
 
     pub fn save_pending(&mut self) {
@@ -366,13 +403,13 @@ impl Library {
         let _ = self.save();
     }
 
-    /// Borra los clips viejos que no son favoritos ni se exportaron. Devuelve cuántos.
+    /// Borra los clips viejos que no son favoritos, ni se eligieron para publicar, ni se exportaron. Devuelve cuántos.
     pub fn prune(&mut self, days: i64, now: f64) -> usize {
         if days <= 0 {
             return 0;
         }
         let limit = now - days as f64 * 86400.0;
-        let old: Vec<String> = self.clips.iter().filter(|c| c["created"].as_f64().unwrap_or(0.0) < limit && c["favorite"] != true && c["exports"].as_array().is_none_or(Vec::is_empty)).filter_map(|c| c["id"].as_str().map(str::to_string)).collect();
+        let old: Vec<String> = self.clips.iter().filter(|c| c["created"].as_f64().unwrap_or(0.0) < limit && c["favorite"] != true && !matches!(review_of(c), "keep" | "published") && c["exports"].as_array().is_none_or(Vec::is_empty)).filter_map(|c| c["id"].as_str().map(str::to_string)).collect();
         old.iter().for_each(|id| self.remove(id));
         old.len()
     }
@@ -467,6 +504,42 @@ pub struct UploadPlan {
     pub privacy: String,
 }
 
+/// El logo de cada uno, en partes del video: el centro y el ancho.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Logo {
+    pub file: PathBuf,
+    pub x: f64,
+    pub y: f64,
+    pub size: f64,
+    pub opacity: f64,
+}
+
+/// La placa del final con las redes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outro {
+    pub seconds: f64,
+    pub rows: Vec<String>,
+}
+
+/// Lo propio que llevan todos los clips.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Brand {
+    pub logo: Option<Logo>,
+    pub outro: Option<Outro>,
+}
+
+impl Brand {
+    pub fn read(brand: &Value) -> Self {
+        let part = |key: &str, default: f64, low: f64, high: f64| brand[key].as_f64().unwrap_or(default).clamp(low, high);
+        let file = PathBuf::from(brand["logo"].as_str().unwrap_or(""));
+        let logo = (brand["logo_on"] != false && file.is_file()).then(|| Logo { file, x: part("logo_x", 0.86, 0.0, 1.0), y: part("logo_y", 0.07, 0.0, 1.0), size: part("logo_size", 0.18, 0.04, 0.8), opacity: part("logo_opacity", 0.9, 0.1, 1.0) });
+        let lines = brand["outro_lines"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let rows: Vec<String> = brand["outro_title"].as_str().into_iter().chain(lines).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string).collect();
+        let outro = (brand["outro"] == true && !rows.is_empty()).then(|| Outro { seconds: part("outro_seconds", 2.5, 1.0, 6.0), rows });
+        Brand { logo, outro }
+    }
+}
+
 /// Una exportación ya decidida.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExportJob {
@@ -501,6 +574,13 @@ pub struct ExportJob {
     pub speeds: Vec<crate::clip_timeline::Segment>,
     /// Música de fondo: (archivo, volumen de 0 a 1). Baja sola cuando hay voz.
     pub music: Option<(PathBuf, f64)>,
+    /// En qué tramo del clip suena la música (`None`: todo).
+    pub music_span: Option<(f64, f64)>,
+    /// Efectos de sonido: (archivo, segundo del clip, volumen).
+    pub sounds: Vec<(PathBuf, f64, f64)>,
+    /// Las palabras que se tapan con un pitido.
+    pub censor: Vec<String>,
+    pub brand: Brand,
     /// Por dónde anda la cara (segundo del clip, centro en partes del ancho): el recorte la sigue.
     pub follow: Vec<(f64, f64)>,
     pub model: String,
@@ -596,6 +676,7 @@ impl Clipper {
         self.voices.insert(state.id.clone(), crate::clip_audio::VoiceDetector::new(self.settings["sensitivity"].as_str().unwrap_or("normal"), self.settings["cooldown"].as_f64().unwrap_or(45.0)));
         self.chat.insert(state.id.clone(), VecDeque::new());
         self.sources.push(state);
+        self.refresh_taste();
         self.changed = true;
     }
 
@@ -616,6 +697,47 @@ impl Clipper {
         }
         self.add_source(SourceState::starting(&id, slug));
         self.orders.push(Order::Watch { slug: slug.to_string(), quality: quality.to_string(), keep: self.settings["buffer"].as_f64().unwrap_or(150.0) });
+        Ok(())
+    }
+
+    /// Pasa lo aprendido a los detectores que están escuchando.
+    pub fn refresh_taste(&mut self) {
+        let learn = self.settings["learn"] != false;
+        let taste = &self.library.taste;
+        let bias = |source: &str, reason: &str| if learn { crate::clip_learn::bias(taste, source, reason) } else { 1.0 };
+        for (source, detector) in &mut self.detectors {
+            detector.bias = bias(source, "chat");
+        }
+        for (source, detector) in &mut self.voices {
+            detector.bias = bias(source, "voice");
+        }
+    }
+
+    /// Cuánto valen el chat y la voz en un canal según lo que se guardó de él.
+    pub fn taste_of(&self, source: &str) -> (f64, f64) {
+        if self.settings["learn"] == false {
+            return (1.0, 1.0);
+        }
+        let bias = |reason: &str| crate::clip_learn::bias(&self.library.taste, source, reason);
+        (bias("chat"), bias("voice"))
+    }
+
+    /// El puntaje de un clip con lo aprendido del canal.
+    pub fn score_of(&self, clip: &Value) -> f64 {
+        let score = clip["score"].as_f64().unwrap_or(0.0);
+        if self.settings["learn"] == false {
+            return score;
+        }
+        crate::clip_learn::adjusted(&self.library.taste, clip["source"].as_str().unwrap_or(""), &reasons_of(clip), score)
+    }
+
+    pub fn review(&mut self, id: &str, state: &str) -> Result<(), String> {
+        if !REVIEWS.contains(&state) {
+            return Err("No conozco esa bandeja.".into());
+        }
+        let learn = self.settings["learn"] != false;
+        self.library.review(id, state, learn)?;
+        self.refresh_taste();
         Ok(())
     }
 
@@ -676,6 +798,7 @@ impl Clipper {
             detector.sensitivity = sensitivity.clone();
             detector.cooldown = cooldown;
         }
+        self.refresh_taste();
         self.orders.push(Order::SetKeep(self.settings["buffer"].as_f64().unwrap_or(150.0)));
         self.orders.push(Order::SetVoice(self.settings["voice"].as_bool().unwrap_or(true)));
     }
@@ -704,6 +827,7 @@ impl Clipper {
                     let mut uploads = entry["uploads"].as_array().cloned().unwrap_or_default();
                     uploads.insert(0, json!({ "file": file, "video": video, "at": now }));
                     self.library.update(&clip, "uploads", json!(uploads));
+                    let _ = self.review(&clip, "published");
                 }
                 self.log(format!("○ Subido a YouTube: https://youtu.be/{video}"));
             }
@@ -732,7 +856,7 @@ impl Clipper {
             edit = json!({});
         }
         edit["words"] = json!(words);
-        edit.as_object_mut().map(|e| e.remove("subs_text"));
+        edit.as_object_mut().map(|e| (e.remove("subs_text"), e.remove("subs_lines")));
         self.library.update(id, "edit", edit);
         self.changed = true;
     }
@@ -843,13 +967,14 @@ impl Clipper {
     fn check_echo(&mut self, source: &str, state: &SourceState, now: f64) {
         let recent: Vec<&(f64, String, String)> = self.chat.get(source).into_iter().flatten().filter(|(t, _, _)| now - ECHO_WINDOW <= *t && *t <= now).collect();
         let Some((text, people)) = crate::chat_mood::echo_of(recent.iter().map(|(_, u, x)| (u.as_str(), x.as_str()))) else { return };
-        if people < ECHO_MIN_PEOPLE {
+        let bias = if self.settings["learn"] == false { 1.0 } else { crate::clip_learn::bias(&self.library.taste, source, "echo") };
+        if (people as f64) < (ECHO_MIN_PEOPLE as f64 / bias).round() {
             return;
         }
         let key = crate::chat_mood::echo_key(&text);
         let first = recent.iter().find(|(_, _, x)| crate::chat_mood::echo_key(x) == key).map_or(now, |m| m.0);
         self.echo_cool.insert(source.to_string(), now + ECHO_COOLDOWN);
-        let score = (2.0 + 0.25 * (people - ECHO_MIN_PEOPLE) as f64).min(5.0);
+        let score = (2.0 + 0.25 * people.saturating_sub(ECHO_MIN_PEOPLE) as f64).min(5.0);
         let shown: String = text.chars().take(24).collect();
         self.add_moment(source, first - state.delay - REACTION + 3.0, "echo", &format!("{people} ponen «{shown}»"), score, 0.0, now);
     }
@@ -978,7 +1103,7 @@ impl Clipper {
             style: editor["style"].as_str().unwrap_or("karaoke").to_string(),
             upper: editor["upper"].as_bool().unwrap_or(false),
             texts: json!({
-                "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"],
+                "sub_size": edit["sub_size"], "sub_pos": edit["sub_pos"], "title_size": edit["title_size"], "title_pos": edit["title_pos"], "sub_x": edit["sub_x"], "title_x": edit["title_x"],
                 "words": editor["words"], "color": editor["color"], "font": editor["font"], "pop": editor["pop"], "notes": edit["notes"],
                 "chat": if edit["chat_overlay"] == true { clip["chat"].clone() } else { json!([]) }, "chat_place": editor["chat_place"],
             }),
@@ -986,6 +1111,16 @@ impl Clipper {
             zooms: crate::clip_timeline::clean_ranges(&edit["zooms"], start, end, 1.0, 3.0),
             speeds: crate::clip_timeline::clean_ranges(&edit["speeds"], start, end, 0.5, 2.0),
             music: edit["music"]["file"].as_str().filter(|f| !f.is_empty()).map(|f| (PathBuf::from(f), edit["music"]["volume"].as_f64().unwrap_or(0.25).clamp(0.0, 1.0))),
+            music_span: edit["music"]["s"].as_f64().zip(edit["music"]["e"].as_f64()).filter(|(s, e)| e > s),
+            sounds: edit["sounds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| Some((PathBuf::from(s["file"].as_str()?), s["s"].as_f64()?, s["volume"].as_f64().unwrap_or(1.0).clamp(0.0, 1.5))))
+                .filter(|(file, at, _)| file.is_file() && *at >= start && *at < end)
+                .collect(),
+            censor: crate::clip_censor::list_of(editor),
+            brand: Brand::read(&self.settings["brand"]),
             model: editor["model"].as_str().unwrap_or("small").to_string(),
             language: editor["language"].as_str().unwrap_or("").to_string(),
             upload,
@@ -1222,6 +1357,46 @@ mod tests {
         let kept = std::fs::read_dir(&folder).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("clips-sin-leer-")).unwrap();
         assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), "{roto");
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn revisar_mueve_el_clip_aprende_y_se_guarda() {
+        let folder = std::env::temp_dir().join(format!("clipper_revisar_{}", short_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut e = engine();
+        e.library.set_folder(folder.clone());
+        for i in 0..10 {
+            std::fs::write(folder.join(format!("{i}.mp4")), b"x").unwrap();
+            e.library.clips.push(json!({ "id": i.to_string(), "file": format!("{i}.mp4"), "source": "kick:ana", "reasons": ["voice"], "score": 4.0 }));
+        }
+        assert_eq!(review_of(&e.library.clips[0]), "");
+        for i in 0..9 {
+            e.review(&i.to_string(), "discarded").unwrap();
+        }
+        assert_eq!((e.voices["kick:ana"].bias, e.detectors["kick:ana"].bias), (0.75, 1.0));
+        assert_eq!(e.score_of(&e.library.clips[9]), 3.0);
+        assert!(e.review("0", "cualquiera").is_err() && e.review("no", "keep").is_err());
+        let read = Library::new(folder.clone());
+        assert_eq!((review_of(read.get("0").unwrap()), read.taste["kick:ana"]["voice"][1].as_f64()), ("discarded", Some(9.0)));
+        // Sin aprender, todo vuelve a pesar lo mismo
+        e.settings["learn"] = json!(false);
+        e.apply_settings();
+        assert_eq!((e.voices["kick:ana"].bias, e.score_of(&e.library.clips[9])), (1.0, 4.0));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn los_clips_de_antes_caen_en_su_bandeja() {
+        assert_eq!(review_of(&json!({ "exports": [{ "file": "a" }] })), "keep");
+        assert_eq!(review_of(&json!({ "uploads": [{ "video": "a" }], "exports": [{}] })), "published");
+        assert_eq!(review_of(&json!({ "favorite": true, "review": "" })), "", "lo elegido a mano manda");
+    }
+
+    #[test]
+    fn la_placa_y_el_logo_necesitan_algo_para_mostrar() {
+        assert_eq!(Brand::read(&default_settings()["brand"]), Brand::default());
+        let brand = Brand::read(&json!({ "outro": true, "outro_title": "Seguime", "outro_lines": ["kick.com/ana", " "], "logo": "no_existe.png" }));
+        assert_eq!((brand.logo, brand.outro.unwrap().rows.len()), (None, 2));
     }
 
     #[test]

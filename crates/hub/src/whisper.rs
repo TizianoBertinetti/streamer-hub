@@ -45,11 +45,17 @@ for line in sys.stdin:
 "#;
 
 /// Una palabra con su tiempo, en segundos desde el inicio del audio.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Word {
     pub s: f64,
     pub e: f64,
     pub w: String,
+    /// En los subtítulos: `true` arranca una línea acá, `false` sigue en la anterior. Sin nada, se decide solo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<bool>,
+    /// Taparla con un pitido (o no), diga lo que diga la lista.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bleep: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -233,7 +239,7 @@ pub fn parse_cli(raw: &str, words: bool) -> Result<Transcript, String> {
         text.push(said.to_string());
         if words {
             let at = |key: &str| (segment["offsets"][key].as_f64().unwrap_or(0.0) / 10.0).round() / 100.0;
-            found.push(Word { s: at("from"), e: at("to"), w: said.to_string() });
+            found.push(Word { s: at("from"), e: at("to"), w: said.to_string(), ..Word::default() });
         }
     }
     Ok(Transcript { text: text.join(" "), words: found })
@@ -348,7 +354,7 @@ mod tests {
         let raw = r#"{"transcription":[{"offsets":{"from":0,"to":510},"text":" Hola,"},{"offsets":{"from":510,"to":1100},"text":" chat."},{"offsets":{"from":1100,"to":1500},"text":" [BLANK_AUDIO]"}]}"#;
         let found = parse_cli(raw, true).unwrap();
         assert_eq!(found.text, "Hola, chat.");
-        assert_eq!(found.words[1], Word { s: 0.51, e: 1.1, w: "chat.".to_string() });
+        assert_eq!(found.words[1], Word { s: 0.51, e: 1.1, w: "chat.".to_string(), ..Word::default() });
         assert!(parse_cli(raw, false).unwrap().words.is_empty());
     }
 

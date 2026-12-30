@@ -7,7 +7,9 @@ use serde_json::Value;
 /// Los modelos de reconocimiento (comprimidos para whisper.cpp: 190, 540 y 570 MB).
 pub const MODELS: [(&str, &str); 3] = [("small", "Rápido"), ("medium", "Preciso"), ("large-v3-turbo", "El mejor")];
 pub const LANGUAGES: [(&str, &str); 4] = [("", "Detectar solo"), ("es", "Español"), ("en", "Inglés"), ("pt", "Portugués")];
-pub const STYLES: [(&str, &str); 3] = [("karaoke", "Palabra resaltada"), ("classic", "Blanco con borde"), ("box", "Caja oscura")];
+pub const STYLES: [(&str, &str); 6] = [("karaoke", "Palabra resaltada"), ("marker", "Palabra sobre color"), ("fill", "Se va pintando"), ("classic", "Blanco con borde"), ("shadow", "Blanco con sombra"), ("box", "Caja oscura")];
+/// Los que cambian con cada palabra que se dice.
+const WORD_BY_WORD: [&str; 3] = ["karaoke", "marker", "fill"];
 /// Color de la palabra resaltada: (clave, nombre, color .ass, rojo, verde, azul). En .ass van al revés (BGR).
 pub const COLORS: [(&str, &str, &str, u8, u8, u8); 5] = [
     ("amarillo", "Amarillo", "&H0000E1FF&", 255, 225, 0),
@@ -47,6 +49,10 @@ pub struct Note {
     pub e: f64,
     pub text: String,
     pub place: String,
+    /// El centro, en partes del ancho y del alto, si se arrastró a un lugar.
+    pub spot: Option<(f64, f64)>,
+    /// Tamaño en %.
+    pub size: f64,
 }
 
 pub fn notes(opts: &Value) -> Vec<Note> {
@@ -57,7 +63,7 @@ pub fn notes(opts: &Value) -> Vec<Note> {
         .filter_map(|n| {
             let text = n["text"].as_str()?.trim().to_string();
             let (s, e) = (n["s"].as_f64()?, n["e"].as_f64()?);
-            (!text.is_empty() && e > s).then(|| Note { s, e, text, place: n["place"].as_str().unwrap_or("top").to_string() })
+            (!text.is_empty() && e > s).then(|| Note { s, e, text, place: n["place"].as_str().unwrap_or("top").to_string(), spot: n["x"].as_f64().zip(n["y"].as_f64()).map(|(x, y)| (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))), size: n["size"].as_f64().unwrap_or(100.0).clamp(40.0, 250.0) })
         })
         .collect()
 }
@@ -92,7 +98,9 @@ pub fn group_words_max(words: &[Word], max_words: usize) -> Vec<Group> {
         if let (Some(first), Some(last)) = (current.first(), current.last()) {
             let length = current.iter().map(|w| w.w.chars().count() + 1).sum::<usize>() + word.w.chars().count();
             let ends = last.w.ends_with(['.', '?', '!', '…']);
-            if length > MAX_CHARS || current.len() >= max_words || word.s - last.e > MAX_GAP || ends || word.e - first.s > MAX_DURATION {
+            let full = length > MAX_CHARS || current.len() >= max_words || word.s - last.e > MAX_GAP || ends || word.e - first.s > MAX_DURATION;
+            // Lo que se partió o se unió a mano manda
+            if word.line.unwrap_or(full) {
                 close(&mut current, &mut groups);
             }
         }
@@ -145,7 +153,7 @@ pub fn apply_text(groups: &[Group], text: &str) -> Vec<Group> {
             group.words.iter().zip(&fresh).map(|(old, new)| Word { w: (*new).to_string(), ..old.clone() }).collect()
         } else {
             let step = (group.e - group.s) / fresh.len() as f64;
-            fresh.iter().enumerate().map(|(i, new)| Word { s: group.s + i as f64 * step, e: group.s + (i + 1) as f64 * step, w: (*new).to_string() }).collect()
+            fresh.iter().enumerate().map(|(i, new)| Word { s: group.s + i as f64 * step, e: group.s + (i + 1) as f64 * step, w: (*new).to_string(), ..Word::default() }).collect()
         };
         out.push(Group { s: group.s, e: group.e, words });
     }
@@ -170,6 +178,9 @@ pub struct TextLayout {
     pub title_margin: i64,
     pub outline: i64,
     pub title_outline: i64,
+    /// Dónde va el centro, de lado a lado.
+    pub sub_x: i64,
+    pub title_x: i64,
 }
 
 /// `opts`: `sub_size` y `title_size` en %, `sub_pos` desde abajo y `title_pos` desde arriba.
@@ -186,6 +197,8 @@ pub fn text_layout(width: i64, height: i64, opts: &Value, style: &str) -> TextLa
         title_margin: (height as f64 * value("title_pos", 5.0, 0.0, 95.0) / 100.0).round() as i64,
         outline: if style == "box" { 14 } else { (size / 14).max(3) },
         title_outline: (title_size / 4).max(10),
+        sub_x: (width as f64 * value("sub_x", 50.0, 0.0, 100.0) / 100.0).round() as i64,
+        title_x: (width as f64 * value("title_x", 50.0, 0.0, 100.0) / 100.0).round() as i64,
     }
 }
 
@@ -202,6 +215,8 @@ pub struct AssPlan<'a> {
     pub cuts: &'a [(f64, f64)],
     /// Tramos a otra velocidad.
     pub speeds: &'a [crate::clip_timeline::Segment],
+    /// La placa del final: cuánto dura y sus renglones (el primero, más grande).
+    pub outro: Option<(f64, &'a [String])>,
 }
 
 /// El archivo .ass con los subtítulos y el título arriba.
@@ -211,7 +226,14 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
     let m = text_layout(plan.width, plan.height, opts, plan.style);
     let (font, hot) = (font(opts), highlight(opts).2);
     let pop = opts["pop"].as_bool().unwrap_or(false);
-    let (border, back) = if plan.style == "box" { (3, "&H96000000") } else { (1, "&H00000000") };
+    let (border, back, shadow) = match plan.style {
+        "box" => (3, "&H96000000", 0),
+        "shadow" => (1, "&H50000000", (m.size / 12).max(4)),
+        _ => (1, "&H00000000", 0),
+    };
+    // Corridos de costado van en un lugar fijo; si no, al medio con su margen
+    let sub_at = if opts["sub_x"].is_null() { String::new() } else { format!("{{\\an2\\pos({},{})}}", m.sub_x, plan.height - m.margin_v) };
+    let title_at = if opts["title_x"].is_null() { String::new() } else { format!("{{\\an8\\pos({},{})}}", m.title_x, m.title_margin) };
     let mut lines = vec![
         "[Script Info]".to_string(),
         "ScriptType: v4.00+".to_string(),
@@ -222,7 +244,7 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
         String::new(),
         "[V4+ Styles]".to_string(),
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding".to_string(),
-        format!("Style: Sub,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,{back},-1,0,0,0,100,100,0,0,{border},{},0,2,60,60,{},1", m.size, m.outline, m.margin_v),
+        format!("Style: Sub,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,{back},-1,0,0,0,100,100,0,0,{border},{},{shadow},2,60,60,{},1", m.size, m.outline, m.margin_v),
         format!("Style: Title,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,{},0,8,60,60,{},1", m.title_size, m.title_outline, m.title_margin),
         format!("Style: Note,{font},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,{},0,8,60,60,{},1", m.title_size, m.title_outline, m.title_margin),
         format!("Style: Chat,Arial,{},&H00FFFFFF,&H00FFFFFF,&H00000000,&H8C000000,-1,0,0,0,100,100,0,0,3,{},0,7,40,40,40,1", chat_size(&m), (chat_size(&m) / 5).max(4)),
@@ -232,7 +254,7 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
     ];
     let total = at(plan.end);
     if !plan.title.is_empty() {
-        lines.push(format!("Dialogue: 1,{},{},Title,,0,0,0,,{}", ass_time(0.0), ass_time(total), escape(plan.title)));
+        lines.push(format!("Dialogue: 1,{},{},Title,,0,0,0,,{title_at}{}", ass_time(0.0), ass_time(total), escape(plan.title)));
     }
     for note in notes(opts) {
         let (start, end) = (at(note.s), at(note.e).min(total));
@@ -241,22 +263,25 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
         }
         // Arriba va debajo del título; al medio, centrado; abajo, encima de los subtítulos
         let place = match note.place.as_str() {
+            _ if note.spot.is_some() => note.spot.map(|(x, y)| format!("{{\\an5\\pos({:.0},{:.0})}}", plan.width as f64 * x, plan.height as f64 * y)).unwrap_or_default(),
             "middle" => format!("{{\\an5\\pos({},{})}}", plan.width / 2, plan.height / 2),
             "bottom" => format!("{{\\an2\\pos({},{})}}", plan.width / 2, plan.height - m.margin_v - m.size * 2),
             _ => format!("{{\\an8\\pos({},{})}}", plan.width / 2, m.title_margin + if plan.title.is_empty() { 0 } else { m.title_size * 2 }),
         };
+        let grow = if (note.size - 100.0).abs() < 0.5 { String::new() } else { format!("{{\\fs{:.0}}}", m.title_size as f64 * note.size / 100.0) };
         let text = if plan.upper { note.text.to_uppercase() } else { note.text.clone() };
-        lines.push(format!("Dialogue: 2,{},{},Note,,0,0,0,,{place}{}", ass_time(start), ass_time(end), escape(&text)));
+        lines.push(format!("Dialogue: 2,{},{},Note,,0,0,0,,{place}{grow}{}", ass_time(start), ass_time(end), escape(&text)));
     }
     lines.extend(chat_lines(opts, plan, &m, &at, total));
+    lines.extend(outro_lines(plan, total));
     for group in groups {
         let (start, end) = (at(group.s), at(group.e));
         if end <= 0.0 || end <= start || start >= total {
             continue;
         }
         let words: Vec<String> = group.words.iter().map(|w| escape(&if plan.upper { w.w.to_uppercase() } else { w.w.clone() })).collect();
-        if plan.style != "karaoke" {
-            lines.push(format!("Dialogue: 0,{},{},Sub,,0,0,0,,{}", ass_time(start), ass_time(end), words.join(" ")));
+        if !WORD_BY_WORD.contains(&plan.style) {
+            lines.push(format!("Dialogue: 0,{},{},Sub,,0,0,0,,{sub_at}{}", ass_time(start), ass_time(end), words.join(" ")));
             continue;
         }
         for (index, word) in group.words.iter().enumerate() {
@@ -268,16 +293,39 @@ pub fn build_ass(groups: &[Group], plan: &AssPlan, opts: &Value) -> String {
             let parts: Vec<String> = words
                 .iter()
                 .enumerate()
-                .map(|(j, text)| match (j == index, pop) {
-                    (true, true) => format!("{{\\1c{hot}\\fscx118\\fscy118}}{text}{{\\1c&H00FFFFFF&\\fscx100\\fscy100}}"),
-                    (true, false) => format!("{{\\1c{hot}}}{text}{{\\1c&H00FFFFFF&}}"),
-                    _ => text.clone(),
+                .map(|(j, text)| {
+                    let now = j == index;
+                    let (grow, shrink) = if now && pop { ("\\fscx118\\fscy118", "\\fscx100\\fscy100") } else { ("", "") };
+                    match plan.style {
+                        // La palabra oscura sobre una mancha del color elegido
+                        "marker" if now => format!("{{\\1c&H00141414&\\3c{hot}\\bord{}{grow}}}{text}{{\\1c&H00FFFFFF&\\3c&H00000000&\\bord{}{shrink}}}", (m.size / 6).max(6), m.outline),
+                        "karaoke" if now => format!("{{\\1c{hot}{grow}}}{text}{{\\1c&H00FFFFFF&{shrink}}}"),
+                        "fill" if j <= index => format!("{{\\1c{hot}{grow}}}{text}{{\\1c&H00FFFFFF&{shrink}}}"),
+                        _ => text.clone(),
+                    }
                 })
                 .collect();
-            lines.push(format!("Dialogue: 0,{},{},Sub,,0,0,0,,{}", ass_time(from), ass_time(until), parts.join(" ")));
+            lines.push(format!("Dialogue: 0,{},{},Sub,,0,0,0,,{sub_at}{}", ass_time(from), ass_time(until), parts.join(" ")));
         }
     }
     lines.join("\n") + "\n"
+}
+
+/// La placa del final: el primer renglón grande y los demás abajo, centrados.
+fn outro_lines(plan: &AssPlan, total: f64) -> Vec<String> {
+    let Some((seconds, rows)) = plan.outro else { return Vec::new() };
+    // La placa no cambia de tamaño con los subtítulos del clip
+    let base = plan.width.min(plan.height) as f64 * if plan.height > plan.width { 0.072 } else { 0.062 };
+    let (big, small) = (base * 1.35, base * 0.82);
+    let height = big * 1.5 + small * 1.5 * rows.len().saturating_sub(1) as f64;
+    let mut y = (plan.height as f64 - height) / 2.0 + big * 0.75;
+    let mut out = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let size = if index == 0 { big } else { small };
+        out.push(format!("Dialogue: 4,{},{},Sub,,0,0,0,,{{\\an5\\pos({},{y:.0})\\fs{size:.0}\\bord0\\shad0\\fad(220,0)}}{}", ass_time(total), ass_time(total + seconds), plan.width / 2, escape(row)));
+        y += size * 0.75 + small * 0.75;
+    }
+    out
 }
 
 /// Cuánto queda en pantalla cada mensaje del chat, y cuántos se ven a la vez.
@@ -376,7 +424,7 @@ mod tests {
     use serde_json::json;
 
     fn word(s: f64, e: f64, w: &str) -> Word {
-        Word { s, e, w: w.to_string() }
+        Word { s, e, w: w.to_string(), ..Word::default() }
     }
 
     #[test]
@@ -422,7 +470,7 @@ mod tests {
     }
 
     fn plan<'a>(style: &'a str, cuts: &'a [(f64, f64)]) -> AssPlan<'a> {
-        AssPlan { width: 1080, height: 1920, start: 10.0, end: 30.0, style, title: "Mi {clip}", upper: false, cuts, speeds: &[] }
+        AssPlan { width: 1080, height: 1920, start: 10.0, end: 30.0, style, title: "Mi {clip}", upper: false, cuts, ..AssPlan::default() }
     }
 
     #[test]
@@ -478,6 +526,28 @@ mod tests {
     }
 
     #[test]
+    fn los_estilos_nuevos_y_lo_que_se_arrastra() {
+        let groups = group_words(&[word(11.0, 11.5, "hola"), word(11.5, 12.0, "chat")]);
+        let fill = build_ass(&groups, &plan("fill", &[]), &json!({}));
+        assert!(fill.contains("{\\1c&H0000E1FF&}hola{\\1c&H00FFFFFF&} {\\1c&H0000E1FF&}chat"), "{fill}");
+        let marker = build_ass(&groups, &plan("marker", &[]), &json!({}));
+        assert!(marker.contains("\\3c&H0000E1FF&\\bord13}hola{"), "{marker}");
+        assert_eq!(build_ass(&groups, &plan("shadow", &[]), &json!({})).matches("Dialogue: 0").count(), 1);
+        let moved = build_ass(&groups, &plan("classic", &[]), &json!({ "sub_x": 25, "sub_pos": 50, "title_x": 75, "notes": [{ "s": 12, "e": 15, "text": "ACÁ", "x": 0.5, "y": 0.25, "size": 200 }] }));
+        assert!(moved.contains("{\\an2\\pos(270,960)}hola chat"), "{moved}");
+        assert!(moved.contains("{\\an8\\pos(810,96)}Mi (clip)"), "{moved}");
+        assert!(moved.contains("{\\an5\\pos(540,480)}{\\fs132}ACÁ"), "{moved}");
+    }
+
+    #[test]
+    fn la_placa_va_despues_del_video() {
+        let rows = ["Seguime".to_string(), "kick.com/ana".to_string()];
+        let ass = build_ass(&[], &AssPlan { outro: Some((2.5, &rows)), ..plan("classic", &[]) }, &json!({}));
+        assert!(ass.contains("Dialogue: 4,0:00:20.00,0:00:22.50,Sub"), "{ass}");
+        assert_eq!(ass.matches("Dialogue: 4").count(), 2);
+    }
+
+    #[test]
     fn lo_que_queda_afuera_del_tramo_no_se_escribe() {
         let groups = group_words(&[word(1.0, 2.0, "antes"), word(50.0, 51.0, "despues")]);
         let ass = build_ass(&groups, &plan("classic", &[]), &json!({}));
@@ -514,7 +584,7 @@ mod tests {
 
     #[test]
     fn lo_corregido_sigue_en_su_lugar_al_cambiar_las_palabras_por_linea() {
-        let words: Vec<Word> = ["hola", "che", "que", "ondaa", "todo", "bien"].iter().enumerate().map(|(i, w)| Word { s: i as f64 * 0.3, e: i as f64 * 0.3 + 0.3, w: (*w).to_string() }).collect();
+        let words: Vec<Word> = ["hola", "che", "que", "ondaa", "todo", "bien"].iter().enumerate().map(|(i, w)| Word { s: i as f64 * 0.3, e: i as f64 * 0.3 + 0.3, w: (*w).to_string(), ..Word::default() }).collect();
         let four = group_words_max(&words, 4);
         let typed = groups_text(&four).replace("ondaa", "onda");
         let two = lines_for(&words, 2, Some(&typed), 4);

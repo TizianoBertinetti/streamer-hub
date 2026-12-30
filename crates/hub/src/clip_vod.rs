@@ -82,6 +82,8 @@ pub struct VodScan {
     pub folder: PathBuf,
     /// Usar los clips que hizo la gente durante el vivo.
     pub people: bool,
+    /// Lo aprendido del canal: cuánto valen el chat y la voz (1 es neutro).
+    pub taste: (f64, f64),
 }
 
 /// Link de un VOD -> (canal o "", uuid). Si es solo un canal -> (canal, "").
@@ -292,7 +294,7 @@ pub fn clip_queries(age: f64) -> Vec<(&'static str, &'static str, usize)> {
 }
 
 /// Junta los picos con los clips que hizo la gente: suman puntaje, y dos o más juntos son un momento.
-pub fn combine_with(chat: &[ChatPeak], voices: &[VoicePeak], people: &[PeopleClip], mode: &str) -> Vec<Picked> {
+pub fn combine_with(chat: &[ChatPeak], voices: &[VoicePeak], people: &[PeopleClip], mode: &str, taste: (f64, f64)) -> Vec<Picked> {
     let mut extra: Vec<Picked> = Vec::new();
     // Grupos de clips de la gente que no caen sobre ningún pico
     let mut centers: Vec<f64> = people.iter().map(PeopleClip::center).collect();
@@ -315,6 +317,12 @@ pub fn combine_with(chat: &[ChatPeak], voices: &[VoicePeak], people: &[PeopleCli
             candidate.score += PEOPLE_BONUS * near.min(3) as f64;
         }
         candidate.people = near.max(candidate.people);
+        candidate.score *= match (candidate.chat.is_some(), candidate.voice.is_some()) {
+            (true, true) => (taste.0 + taste.1) / 2.0,
+            (true, false) => taste.0,
+            (false, true) => taste.1,
+            _ => 1.0,
+        };
     }
     choose(picked, mode)
 }
@@ -710,7 +718,7 @@ impl Job {
         self.status("Buscando los mejores momentos…", None);
         let chat_peaks = if chat_ok { find_peaks(&samples, &self.scan.sensitivity) } else { Vec::new() };
         let voice_peaks = clip_audio::find_voice_peaks(&seconds, &self.scan.sensitivity);
-        let picked = combine_with(&chat_peaks, &voice_peaks, &people, &self.scan.mode);
+        let picked = combine_with(&chat_peaks, &voice_peaks, &people, &self.scan.mode, self.scan.taste);
         if picked.is_empty() {
             return Ok("No se encontraron momentos fuertes en este VOD.".to_string());
         }
@@ -832,11 +840,11 @@ mod tests {
         let clip = |created: f64| PeopleClip { created, duration: 30.0 };
         // Un pico de chat con un clip de la gente encima sube de puntaje
         let alone = combine(&[chat(1000.0, 4.0)], &[], "fuertes");
-        let helped = combine_with(&[chat(1000.0, 4.0)], &[], &[clip(alone[0].t + 40.0)], "fuertes");
+        let helped = combine_with(&[chat(1000.0, 4.0)], &[], &[clip(alone[0].t + 40.0)], "fuertes", (1.0, 1.0));
         assert_eq!(helped[0].people, 1);
         assert!(helped[0].score > alone[0].score);
         // Dos clips de la gente del mismo momento, sin pico: igual es un momento
-        let found = combine_with(&[], &[], &[clip(5000.0), clip(5020.0), clip(9000.0)], "fuertes");
+        let found = combine_with(&[], &[], &[clip(5000.0), clip(5020.0), clip(9000.0)], "fuertes", (1.0, 1.0));
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].people, 2);
         assert!((found[0].t - (5010.0 - CLIP_LAG - 15.0)).abs() < 1e-9);
