@@ -11,7 +11,14 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PATTERNS = ("LICENSE*", "LICENCE*", "COPYING*", "NOTICE*", "UNLICENSE*", "license*")
 # En este orden se elige cuando un crate ofrece varias licencias
-STANDARD = ("MIT", "BSL-1.0", "MPL-2.0")
+STANDARD = ("MIT", "BSL-1.0", "MPL-2.0", "BSD-3-Clause")
+
+# Lo que Vite mete en la ventana: (paquete de npm, archivos de licencia)
+WINDOW = [
+    ("svelte", ["LICENSE.md"]),
+    ("@tauri-apps/api", ["LICENSE-MIT"]),
+    ("@fontsource-variable/atkinson-hyperlegible-next", ["LICENSE"]),
+]
 
 # Lo que no es un crate: (nombre, licencia, origen, archivo de licencia dentro del repo)
 OTHERS = [
@@ -97,7 +104,7 @@ def standard_text(crate):
         sys.exit(f'{crate["name"]} {crate["version"]}: sin texto de licencia ({declared or "sin declarar"}); agregalo')
     holders = ", ".join(crate.get("authors") or []) or f'los autores de {crate["name"]}'
     text = read(ROOT / "tools" / "licencias" / f"{chosen}.txt")
-    if chosen == "MIT":
+    if chosen in ("MIT", "BSD-3-Clause"):
         text = f"Copyright (c) {holders}\n\n{text}"
     return (f"El crate no trae archivo de licencia. Va el texto estándar de {chosen}; autores según su Cargo.toml: "
             f"{holders}.\n\n{text}")
@@ -119,6 +126,14 @@ def main(target):
     for name, license_name, origin, file in OTHERS:
         listing.append(f"- {name}: {license_name}. {origin}")
         texts.setdefault(read(ROOT / file), []).append(name)
+
+    for package, files in WINDOW:
+        folder = ROOT / "node_modules" / package
+        info = json.loads(read(folder / "package.json"))
+        name = f'{package} {info["version"]}'
+        listing.append(f'- {name} (en la ventana): {info["license"]}. https://www.npmjs.com/package/{package}')
+        for file in files:
+            texts.setdefault(read(folder / file), []).append(name)
 
     # ucd-tools va dentro de espeak-ng con su propia licencia
     espeak = next(p for p in crates if p["name"] == "espeak-rs-sys")

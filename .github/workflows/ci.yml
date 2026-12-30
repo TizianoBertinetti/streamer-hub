@@ -34,6 +34,13 @@ jobs:
           "CL=/FI$env:GITHUB_WORKSPACE\.github\msvc_compat.h" >> $env:GITHUB_ENV
       - name: ffmpeg, para las pruebas del Clipper
         run: choco install ffmpeg -y --no-progress
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      # El exe lleva la ventana adentro: sin ui/dist no compila
+      - run: npm ci
+      - run: npm run build
       # Las pruebas contra Kick, YouTube y TikTok reales están marcadas con #[ignore]
       - run: cargo test --workspace
       # Un aviso de Clippy hace fallar el CI

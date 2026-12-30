@@ -415,6 +415,8 @@ impl App {
             "registro": self.log.get(),
             "bienvenida": self.config.accounts().kick.is_empty() && self.config.accounts().twitch.is_empty() && self.config.accounts().youtube.is_empty() && self.config.accounts().tiktok.is_empty(),
             "botones": self.deck.quick(self),
+            "obs": self.deck.is_connected(),
+            "eventos": self.resumen.view(self)["destacados"],
             "puede_escribir": self.chat.account().connected() && !self.watching_foreign_kick(),
         })
     }

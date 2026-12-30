@@ -8,7 +8,6 @@
   let { elegir, elegida = null } = $props();
   let caja = $state();
   let abajo = $state(true);
-  const varias = $derived(new Set(chat.lineas.map((l) => l.plataforma)).size > 1);
   const imagen = (b) => (b.icono ? logo(b.icono) : b.archivo ? convertFileSrc(b.archivo) : b.imagen);
 
   $effect(() => {
@@ -22,7 +21,7 @@
 </script>
 
 {#snippet contenido(l)}
-  {#if varias}<img class="logo" src={logo(l.plataforma)} alt={l.plataforma} />{/if}
+  <img class="logo" src={logo(l.plataforma)} alt={l.plataforma} />
   {#each l.insignias ?? [] as b, i (i)}{#if b.texto}<small class="rol">{b.texto}</small>{:else}<img class="insignia" src={imagen(b)} alt="" />{/if}{/each}
   <b style:--c={l.color || null}>{l.nombre}</b>
   {#each l.partes as p, i (i)}{#if typeof p === "string"}{p}{:else}<img class="emote" src={p.url} alt={p.nombre} title={p.nombre} loading="lazy" />{/if}{/each}

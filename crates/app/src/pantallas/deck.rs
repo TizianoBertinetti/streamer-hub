@@ -331,9 +331,9 @@ impl DeckPantalla {
 
     fn save_button(&self, args: &Value) -> Result<Value, String> {
         let id = args["id"].as_u64().ok_or("Falta el botón.")?;
-        let canonical = match parse_hotkey(args["hotkey"].as_str().unwrap_or("")) {
-            Ok(found) => found.map_or_else(String::new, |h| h.canonical),
-            Err(e) => return Err(e),
+        let canonical = {
+            let found = parse_hotkey(args["hotkey"].as_str().unwrap_or(""))?;
+            found.map_or_else(String::new, |h| h.canonical)
         };
         let action = find_action(args["action_id"].as_str().unwrap_or(""));
         let then: Vec<Value> = args["then"]

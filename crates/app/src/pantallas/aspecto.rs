@@ -35,10 +35,6 @@ impl Aspecto {
         Aspecto { form, defaults }
     }
 
-    pub fn state(&self) -> (&'static str, &'static str) {
-        ("bien", "Listo")
-    }
-
     fn values(&self) -> Value {
         chat_look::normalize(&self.form.values(), &self.defaults)
     }

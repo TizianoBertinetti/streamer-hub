@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hub", "crates/app", "crates/desktop"]
+members = ["crates/hub", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,15 +14,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-
-# Interfaz: CreamUI fijado al commit probado en Windows (ver rust_spike/RESULTADOS.md)
-creamui-core = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
-creamui-fonts = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
-creamui-image = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
-creamui-reactive = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
-creamui-render = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
-creamui-theme = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
-creamui-widgets = { git = "https://github.com/sammwyy/creamui", rev = "335824c" }
 
 # espeak-rs-sys enlaza el runtime de C++ de depuración si su `build.rs` se compila con aserciones; mezclado con el
 # de WebView2, la app y las pruebas se cortan

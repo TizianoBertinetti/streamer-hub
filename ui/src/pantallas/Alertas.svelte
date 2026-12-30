@@ -101,7 +101,7 @@
       <Ajuste tipo="numero" clave="duration" nombre="Duración en pantalla" min={2} max={30} unidad="segundos" />
 
       <h2>Plataformas</h2>
-      <div class="fila">
+      <div class="fila" style="column-gap: 28px">
         {#each d.plataformas as [clave, nombre] (clave)}
           <Llave
             {nombre}

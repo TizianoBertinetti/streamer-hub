@@ -67,7 +67,7 @@
         {#each d.eventos as ev (ev.nombre)}
           <li>
             <b>{ev.nombre}</b>
-            <span>{ev.veces}{#if ev.monto} (total {ev.monto}){/if}</span>
+            <span>{ev.veces}{#if ev.monto}, suman {ev.monto}{/if}</span>
           </li>
         {/each}
       </ul>

@@ -9,7 +9,8 @@
 
   const d = $derived(pantalla.datos);
   let cuentas = $state({ kick: "", tiktok: "", twitch: "", youtube: "" });
-  const prendidas = $derived(Object.entries(app.herramientas).filter(([clave, [tipo]]) => clave !== "chat" && tipo !== "apagado"));
+  /** Las que están prendidas pero les falta algo para andar. */
+  const trabadas = $derived(Object.entries(app.herramientas).filter(([, [tipo]]) => tipo === "aviso" || tipo === "error"));
 
   async function pedirA(clave, accion, datos) {
     try {
@@ -36,31 +37,38 @@
       {#if d.puede_escribir}<Escribir />{/if}
     </div>
     <aside>
-      {#if d.botones.length}
-        <section>
-          <h2>Tus botones</h2>
+      <section>
+        <h2>Tus botones</h2>
+        {#if d.botones.length}
           <div class="botones">
             {#each d.botones as b (b.id)}
-              <button aria-pressed={b.on ?? undefined} onclick={() => pedirA("deck", "pulsar", { id: b.id })}>{b.nombre}</button>
+              <button aria-pressed={b.on ?? undefined} onclick={() => pedirA("deck", "pulsar", { id: b.id })}>{b.nombre}{#if b.on != null}<small>{b.on ? "Prendido" : "Apagado"}</small>{/if}</button>
             {/each}
           </div>
-        </section>
-      {/if}
-      <section>
-        <h2>En marcha</h2>
-        <ul class="estados">
-          {#each prendidas as [clave, [tipo, texto]] (clave)}
-            <li><button onclick={() => abrir(clave)}><i class={tipo}></i>{herramienta(clave).nombre}<small>{texto}</small></button></li>
-          {/each}
-        </ul>
-        {#if !d.botones.length}
-          <p class="nota">Armá tus botones para cambiar de escena o silenciar todo desde acá. <button class="chico" onclick={() => abrir("deck")}>Armar botones</button></p>
+        {:else}
+          <p class="nota">Cambiá de escena o silenciá todo desde acá.</p>
+          <button onclick={() => abrir("deck")}>Armar botones</button>
         {/if}
       </section>
-      {#if d.faltan.length || app.problemas?.length}
+      <section>
+        <h2>Últimos eventos</h2>
+        <ul class="eventos">
+          {#each d.eventos.slice(0, 8) as e, i (i)}
+            <li><small>{e.hora}</small>{e.texto}</li>
+          {:else}
+            <li class="vacio">Acá aparecen los follows, subs, regalos y raids.</li>
+          {/each}
+        </ul>
+      </section>
+      {#if trabadas.length || d.faltan.length || app.problemas?.length}
         <section>
           <h2>Para revisar</h2>
           {#each app.problemas ?? [] as p (p)}<p class="alerta">{p}</p>{/each}
+          <ul class="estados">
+            {#each trabadas as [clave, [tipo, texto]] (clave)}
+              <li><button onclick={() => abrir(clave)}><i class={tipo}></i>{herramienta(clave).nombre}<small>{texto}</small></button></li>
+            {/each}
+          </ul>
           {#each d.faltan as f (f.nombre)}
             <details><summary>{f.nombre}: {f.falta.toLowerCase()}</summary><p class="nota">{f.ayuda}</p></details>
           {/each}
@@ -81,7 +89,11 @@
   aside { display: grid; gap: 24px; align-content: start; overflow-y: auto; min-height: 0; padding: 2px; }
   .botones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .botones button { min-height: 58px; font-weight: 650; line-height: 1.2; }
-  .botones button[aria-pressed="true"] { background: var(--vivo); color: var(--sobre-vivo); }
+  .botones small { display: block; }
+  .botones button[aria-pressed="true"] { background: color-mix(in srgb, var(--bien) 26%, var(--bloque)); box-shadow: inset 0 0 0 1.5px var(--bien); }
+  .botones button[aria-pressed="true"] small { color: var(--bien); }
+  .eventos { list-style: none; padding: 0; display: grid; gap: 6px; }
+  .eventos small { display: inline-block; width: 46px; }
   .estados { list-style: none; padding: 0; }
   .estados button { display: flex; align-items: center; gap: 10px; width: 100%; background: none; padding: 6px 8px; text-align: left; }
   .estados button:hover { background: var(--bloque); }

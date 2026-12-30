@@ -42,10 +42,10 @@
   }
 </script>
 
-{#snippet entrada(clave, nombre)}
+{#snippet entrada(clave, nombre, envivo)}
   {@const estado = app.herramientas[clave]}
   <button class="ir" aria-current={pantalla.clave === clave ? "page" : undefined} onclick={() => ir(clave)}>
-    {nombre}{#if estado && estado[0] !== "apagado"}<i class={estado[0]} title={estado[1]}></i>{/if}
+    {nombre}{#if estado && (estado[0] === "aviso" || estado[0] === "error" || (estado[0] === "bien" && envivo))}<i class={estado[0]} title={estado[1]}></i>{/if}
   </button>
 {/snippet}
 
@@ -61,7 +61,7 @@
         {@render entrada("inicio", "Directo")}
         {#each GRUPOS as [grupo, lista] (grupo)}
           <h3>{grupo}</h3>
-          {#each lista as x (x.clave)}{@render entrada(x.clave, x.nombre)}{/each}
+          {#each lista as x (x.clave)}{@render entrada(x.clave, x.nombre, grupo === "En vivo")}{/each}
         {/each}
       </div>
       <button class="perfil" aria-current={pantalla.clave === "ajustes" ? "page" : undefined} onclick={() => ir("ajustes")}>
@@ -73,18 +73,18 @@
     <main>
       <header>
         <div>
-          <h1>{h.nombre}</h1>
+          <h1>{h.nombre}{#if !h.probada}<small class="prueba" title="Todavía no se usó en un directo real">En prueba</small>{/if}</h1>
           {#if pantalla.clave === "inicio"}
             <ul class="plataformas">
               {#each PLATAFORMAS as [clave, nombre] (clave)}
                 {@const p = app.plataformas[clave]}
-                <li title={p?.error || (p?.bien ? "Conectado" : "Sin conectar")}><i class={p?.bien ? "bien" : p?.error ? "aviso" : "apagado"}></i>{nombre}</li>
+                <li class:conectada={p?.bien} title={p?.error || (p?.bien ? "Conectado" : "Sin conectar")}><i class={p?.bien ? "bien" : p?.error ? "aviso" : "apagado"}></i>{nombre}</li>
               {/each}
+              <li class:conectada={pantalla.datos.obs}><i class={pantalla.datos.obs ? "bien" : "apagado"}></i>OBS{pantalla.datos.obs ? "" : " sin conectar"}</li>
               {#if app.servidor === false}<li><i class="error"></i>El servidor local no arrancó</li>{/if}
             </ul>
           {:else}
             <p>{h.texto}</p>
-            {#if !h.probada}<small>En prueba: todavía no se usó en un directo real.</small>{/if}
           {/if}
         </div>
         <div class="acciones">
@@ -111,11 +111,11 @@
   .ventana { display: grid; grid-template-columns: 216px minmax(0, 1fr); height: 100%; }
   :global(#app) { height: 100%; }
   nav { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--costado); min-height: 0; }
-  .marca { display: flex; align-items: center; gap: 10px; padding: 16px 18px 10px; font-size: 17px; }
+  .marca { display: flex; align-items: center; gap: 10px; padding: 14px 18px 8px; font-size: 17px; }
   .marca img { width: 30px; image-rendering: pixelated; border-radius: 6px; }
   .menu { overflow-y: auto; padding: 0 8px 12px; }
-  .menu h3 { margin: 14px 10px 4px; font-size: 13px; font-weight: 500; color: var(--suave); }
-  .ir { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 31px; padding: 3px 10px; background: none; text-align: left; }
+  .menu h3 { margin: 9px 10px 2px; font-size: 13px; font-weight: 500; color: var(--suave); }
+  .ir { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px; padding: 2px 10px; background: none; text-align: left; }
   .ir:hover { background: var(--bloque); }
   [aria-current="page"] { background: var(--alto) !important; font-weight: 700; box-shadow: inset 3px 0 var(--vivo); }
   :global(i.bien, i.aviso, i.error, i.apagado) { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
@@ -131,9 +131,12 @@
   header p { color: var(--suave); margin-top: 4px; }
   .acciones { display: flex; gap: 8px; flex: none; }
   .plataformas { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 18px; margin-top: 6px; }
-  .plataformas li { display: flex; align-items: center; gap: 7px; }
+  .plataformas li { display: flex; align-items: center; gap: 7px; color: var(--suave); }
+  .plataformas .conectada { color: var(--tinta); font-weight: 650; }
+  .plataformas i { width: 11px; height: 11px; }
+  .prueba { margin-left: 12px; padding: 2px 8px; border-radius: 4px; background: var(--alto); font-weight: 500; vertical-align: 5px; }
   .cuerpo { display: flex; min-height: 0; }
-  .contenido { flex: 1; min-width: 0; overflow-y: auto; padding: 4px 28px 28px; display: grid; gap: 20px; align-content: start; }
+  .contenido { container-type: inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: 4px 28px 28px; display: grid; gap: 20px; align-content: start; }
   .entero { align-content: stretch; grid-template-rows: minmax(0, 1fr); padding-bottom: 20px; }
   .flotante { height: 100vh; padding: 6px; background: var(--fondo); }
   .cartel { position: fixed; bottom: 20px; left: 50%; translate: -50%; max-width: 70vw; padding: 10px 18px; border-radius: 8px; background: var(--tinta); color: var(--fondo); font-weight: 600; z-index: 9; }

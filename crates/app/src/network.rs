@@ -44,20 +44,6 @@ fn account_of(platform: Platform, accounts: &Accounts) -> &str {
     }
 }
 
-/// Baja una imagen para la ventana, con un tope para que un link raro no llene la memoria.
-async fn fetch_image(http: &reqwest::Client, url: &str) -> Option<Vec<u8>> {
-    const MAX_IMAGE: usize = 6 * 1024 * 1024;
-    let mut response = http.get(url).send().await.ok()?.error_for_status().ok()?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        bytes.extend_from_slice(&chunk);
-        if bytes.len() > MAX_IMAGE {
-            return None;
-        }
-    }
-    Some(bytes)
-}
-
 struct NetState {
     bus: Bus,
     config: Arc<Config>,
@@ -68,7 +54,6 @@ struct NetState {
     kick_account: UnboundedSender<hub::kick_account::AccountOrder>,
     alert_sources: UnboundedSender<hub::alert_sources::SourceOrder>,
     mic: hub::mic::MicControl,
-    images_http: reqwest::Client,
     chaos_link: Option<UnboundedSender<String>>,
     obs: UnboundedSender<hub::obs::ObsCommand>,
     clip_links: hub::clip_sources::Links,
@@ -113,7 +98,6 @@ impl NetState {
             let bus = bus.clone();
             hub::nowplaying::watch(watching, move |sessions| bus.send_app(HubEvent::Media(sessions)));
         }
-        let images_http = reqwest::Client::builder().user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)").timeout(Duration::from_secs(20)).build().expect("cliente HTTP");
         let obs = {
             let bus = bus.clone();
             hub::obs::spawn(move |event| bus.send_app(HubEvent::Obs(event)))
@@ -136,7 +120,6 @@ impl NetState {
             kick_account,
             alert_sources,
             mic,
-            images_http,
             chaos_link: None,
             obs,
             clip_links,
@@ -184,27 +167,11 @@ impl NetState {
         }
     }
 
-    fn spawn_fetch_image(&self, url: String) {
-        let (bus, http) = (self.bus.clone(), self.images_http.clone());
-        tokio::spawn(async move {
-            let bytes = fetch_image(&http, &url).await;
-            bus.send_app(HubEvent::Image(url, bytes.map(Arc::new)));
-        });
-    }
-
     fn spawn_fetch_profile(&self, username: String) {
         let bus = self.bus.clone();
         tokio::spawn(async move {
             let url = if username.is_empty() { None } else { hub::kick::profile_pic(&username).await };
             bus.send_app(HubEvent::ProfilePic(url.unwrap_or_default()));
-        });
-    }
-
-    fn spawn_probe_kick(&self, username: String) {
-        let bus = self.bus.clone();
-        tokio::spawn(async move {
-            let found = hub::kick::channel_exists(&username).await;
-            bus.send_app(HubEvent::KickProbe(username, found));
         });
     }
 
@@ -219,9 +186,7 @@ impl NetState {
             NetCommand::AlertSource(order) => {
                 let _ = self.alert_sources.send(order);
             }
-            NetCommand::FetchImage(url) => self.spawn_fetch_image(url),
             NetCommand::FetchProfile(username) => self.spawn_fetch_profile(username),
-            NetCommand::ProbeKick(username) => self.spawn_probe_kick(username),
             NetCommand::ConfigChanged => self.bus.emit_overlays("config_changed", &()),
             NetCommand::OverlayState(event, state) => self.bus.set_overlay_state(event, state),
             NetCommand::OverlayTheme(settings) => self.bus.set_overlay_theme(settings),

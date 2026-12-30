@@ -24,8 +24,6 @@ pub enum NetCommand {
     KickAccount(hub::kick_account::AccountOrder),
     /// Una orden para Streamlabs y StreamElements.
     AlertSource(hub::alert_sources::SourceOrder),
-    /// Bajar una imagen para la ventana.
-    FetchImage(String),
     /// Buscar la foto de perfil de ese canal de Kick.
     FetchProfile(String),
     /// Una orden para el micrófono de los Personajes IA.
@@ -36,8 +34,6 @@ pub enum NetCommand {
     Obs(hub::obs::ObsCommand),
     /// Las hotkeys globales del Control Deck.
     Hotkeys(Vec<(u64, hub::hotkeys::Hotkey)>),
-    /// Preguntarle a Kick si existe ese canal.
-    ProbeKick(String),
     /// Abrir o cerrar la conexión con el juego del Chaos Mod.
     ChaosLink(hub::chaos::LinkOrder),
     /// Un mensaje para el juego del Chaos Mod.

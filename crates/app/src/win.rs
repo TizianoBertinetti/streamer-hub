@@ -1,11 +1,10 @@
 //! Lo que depende de Windows: abrir la app al iniciar sesión, el ícono de la bandeja y la barra de título.
 //!
-//! CreamUI no trae bandeja en Windows, así que un hilo propio mira la ventana principal cada 200 ms: si se
+//! Un hilo propio mira la ventana principal cada 200 ms: si se
 //! minimizó y la bandeja está activada, la saca de la barra de tareas.
 
 use crate::theme::is_dark;
 use hub::sync::LockExt;
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -79,8 +78,8 @@ const WM_TRAY: u32 = WM_APP + 1;
 const TIMER_ID: usize = 1;
 const CMD_OPEN: u32 = 1;
 const CMD_QUIT: u32 = 2;
-/// El número del ícono en `app.rc`.
-const ICON_RESOURCE: usize = 1;
+/// El número que Tauri le pone al ícono del `.exe`.
+const ICON_RESOURCE: usize = 32512;
 
 static TRAY_ON: AtomicBool = AtomicBool::new(false);
 static ICON_SHOWN: AtomicBool = AtomicBool::new(false);
@@ -216,25 +215,8 @@ pub fn claim_instance(data_dir: &Path, show: bool) -> bool {
     false
 }
 
-thread_local! {
-    static ON_EXIT: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Algo para hacer antes de cerrar. Se anota y se corre en el hilo de la interfaz.
-pub fn on_exit(action: impl FnOnce() + 'static) {
-    ON_EXIT.with(|list| list.borrow_mut().push(Box::new(action)));
-}
-
-fn run_exit_actions() {
-    for action in ON_EXIT.with(|list| list.take()) {
-        action();
-    }
-}
-
-/// Lo que va antes de cerrar, sea desde la ventana o después de importar una copia. Además saca el ícono: si
-/// no, queda uno fantasma hasta pasarle el mouse.
+/// Saca el ícono al cerrar: si no, queda uno fantasma hasta pasarle el mouse.
 pub fn shutdown() {
-    run_exit_actions();
     remove_icon();
 }
 
@@ -415,16 +397,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn al_cerrar_corre_lo_anotado_una_sola_vez() {
-        let runs = std::rc::Rc::new(std::cell::Cell::new(0));
-        let counter = runs.clone();
-        on_exit(move || counter.set(counter.get() + 1));
-        run_exit_actions();
-        run_exit_actions();
-        assert_eq!(runs.get(), 1);
-    }
-
-    #[test]
     fn lee_que_programa_abre_windows() {
         let key = format!(r"Software\StreamerHubTest-{}", std::process::id());
         assert!(set_enabled_at(true, &key, "App", r#""C:\Mi carpeta\app.exe" --minimized"#));
@@ -459,7 +431,7 @@ mod tests {
 
     #[test]
     fn el_icono_trae_todos_los_tamanos() {
-        let ico = include_bytes!("../assets/streamer_hub.ico");
+        let ico = include_bytes!("../icons/icon.ico");
         let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
         // En un .ico, el ancho 0 quiere decir 256
         let sides: Vec<u8> = (0..count).map(|i| ico[6 + i * 16]).collect();

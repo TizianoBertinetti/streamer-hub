@@ -6,7 +6,7 @@
   color-scheme: dark;
 }
 :root[data-tema="claro"] {
-  --fondo: #eef4f1; --costado: #dce8e3; --bloque: #ffffff; --alto: #dfebe6; --linea: #bccfc8;
+  --fondo: #eef4f1; --costado: #dce8e3; --bloque: #ffffff; --alto: #c9dad4; --linea: #b3c8c0;
   --tinta: #12302c; --suave: #4d6761; --vivo: #c93f22; --sobre-vivo: #ffffff;
   --bien: #1b7a4b; --aviso: #8a5a00; --mal: #b3261e;
   color-scheme: light;
@@ -27,6 +27,8 @@ button:hover:not(:disabled) { background: var(--linea); }
 button:disabled { opacity: .5; cursor: default; }
 .principal { background: var(--vivo); color: var(--sobre-vivo); font-weight: 650; }
 .principal:hover:not(:disabled) { background: color-mix(in srgb, var(--vivo) 86%, var(--tinta)); }
+/* Elegido entre varios, o prendido: nunca con el color de las acciones */
+button[aria-pressed="true"] { background: var(--linea); box-shadow: inset 0 0 0 1.5px var(--tinta); font-weight: 650; }
 .peligro { background: none; box-shadow: inset 0 0 0 1px var(--mal); color: var(--mal); }
 .chico { min-height: 28px; padding: 3px 10px; font-size: 13.5px; }
 input:not([type="checkbox"], [type="range"], [type="color"], [type="radio"]), select, textarea {
@@ -64,5 +66,5 @@ button.apagado > b { color: var(--suave); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--linea); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
-@media (max-width: 1080px) { .dos { grid-template-columns: 1fr; gap: 20px; } }
+@container (max-width: 720px) { .dos { grid-template-columns: 1fr; gap: 20px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

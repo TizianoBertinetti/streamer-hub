@@ -250,7 +250,7 @@
       <div class="fila barra-superior">
         <div class="fila">
           {#each Array.from({ length: d.paginas }, (_, i) => i) as p (p)}
-            <button class:principal={pagina === p} onclick={() => (pagina = p)}>Página {p + 1}</button>
+            <button aria-pressed={pagina === p} onclick={() => (pagina = p)}>Página {p + 1}</button>
           {/each}
         </div>
         <div class="fila">
@@ -439,13 +439,13 @@
     color: var(--tinta);
   }
   .tecla.vacia { background: var(--fondo); color: var(--suave); }
-  .tecla.panico { border-color: var(--mal); }
   .tecla.panico-activa { background: var(--mal); color: var(--sobre-vivo); border-color: var(--mal); }
+  .tecla.prendida { background: color-mix(in srgb, var(--bien) 26%, var(--bloque)); border-color: var(--bien); }
   .tecla.prendida .estado { color: var(--bien); }
   .hotkey { text-align: left; font-family: monospace; font-size: 11px; color: var(--suave); min-height: 14px; }
   .panico-activa .hotkey, .panico-activa .estado { color: var(--sobre-vivo); }
   .etiqueta { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
-  .estado { font-size: 11px; color: var(--suave); min-height: 14px; }
+  .estado { font-size: 13px; color: var(--suave); min-height: 14px; }
   .estado-bien { color: var(--bien); }
   .num-chico { width: 84px; }
   .lista-simple { margin: 0; padding-left: 18px; color: var(--tinta); display: flex; flex-direction: column; gap: 4px; }

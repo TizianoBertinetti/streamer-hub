@@ -101,7 +101,7 @@ pub fn sheet(key: &str) -> Option<&'static [Doc]> {
             Heading("Cómo se usa"),
             Steps(&["En **Tiempos** elegí con cuánto arranca el contador y cuánto suma cada follow, sub, sub regalada, raid y canje de puntos de Kick.", "En OBS: agregá una *Fuente de navegador* de 1920×1080 con el **Link para OBS**. En **Pantalla** elegís el rótulo, el estilo y el lugar.", "Cuando arranques el directo, tocá **Empezar**. Cada evento suma su tiempo y el overlay lo muestra.", "Si tenés que cortar un rato, **Pausar** congela el contador; **Reanudar** lo sigue."]),
             Heading("Follows repetidos"),
-            Text("Cada persona suma por follow una sola vez en cada extensible. Si alguien deja de seguir y vuelve a seguir para alargar el directo, no agrega tiempo (en el registro aparece como △). La lista se borra recién al tocar **Empezar de nuevo** o **Reiniciar**."),
+            Text("Cada persona suma por follow una sola vez en cada extensible. Si alguien deja de seguir y vuelve a seguir para alargar el directo, no agrega tiempo (queda anotado en el registro). La lista se borra recién al tocar **Empezar de nuevo** o **Reiniciar**."),
             Heading("Bueno saber"),
             Bullets(&["El contador sigue el reloj de la PC: si cerrás la app sin pausar, al abrirla el tiempo siguió bajando.", "Con un **tope**, los eventos no lo pasan; lo que sumás a mano, sí.", "En TikTok los regalos son regalos virtuales, no subs: no suman como sub regalada.", "Desde el **Control Deck** se puede pausar o reanudar y sumar 5 minutos con una tecla."]),
         ]),

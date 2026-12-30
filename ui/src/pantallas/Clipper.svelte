@@ -476,14 +476,15 @@
             <img class="mini-detalle" src={convertFileSrc(clipActivo.miniatura)} alt="" />
           {/if}
           <p class="nota">
-            {clipActivo.fuente_nombre}, {fmtFecha(clipActivo.t, true)}, {Math.round(clipActivo.duracion)} s<br />
+            {clipActivo.fuente_nombre ? `${clipActivo.fuente_nombre}, ` : ""}{fmtFecha(clipActivo.t, true)}, {Math.round(clipActivo.duracion)} s<br />
             Motivo: {(clipActivo.motivos ?? []).map(nombreMotivo).join(", ")}{clipActivo.etiqueta ? ` (${clipActivo.etiqueta})` : ""}
           </p>
           <Campo nombre="Nombre"><input bind:value={fichaTitulo} placeholder="Nombre del clip" /></Campo>
           <Campo nombre="Recorte">
-            <div class="fila">
+            <div class="fila recorte">
+              <span>De</span>
               <input class="corto" bind:value={fichaDesde} placeholder="0" />
-              <span>s a</span>
+              <span>a</span>
               <input class="corto" bind:value={fichaHasta} />
               <span>s</span>
             </div>
@@ -626,10 +627,16 @@
   .info-vod { display: flex; flex-direction: column; min-width: 0; }
   .filtros { flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
   .fila-clip { display: flex; align-items: center; gap: 8px; }
-  .fila-clip button { flex: 1; }
-  .mini-lista { width: 40px; height: 23px; object-fit: cover; flex: none; }
+  .fila-clip button { flex: 1; min-width: 0; display: grid; grid-template-columns: 72px 1fr auto; column-gap: 14px; align-items: center; padding: 8px; background: none; border-radius: 0; text-align: left; }
+  .fila-clip button:hover { background: var(--bloque); }
+  .fila-clip b { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fila-clip small { grid-column: 2; }
+  .fila-clip span { grid-area: 1 / 3 / 3; }
+  .mini-lista { grid-area: 1 / 1 / 3; width: 72px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; }
   .mini-detalle { width: 100%; max-width: 320px; aspect-ratio: 16 / 9; object-fit: cover; display: block; margin-bottom: 8px; }
   .corto { width: 72px; }
+  .recorte > .corto { flex: 0 1 72px; min-width: 0; }
+  .recorte { flex-wrap: nowrap; }
   .chat-clip { list-style: none; padding: 0; margin: 0; max-height: 180px; overflow-y: auto; font-size: 12.5px; color: var(--suave); }
   .chat-clip li { padding: 2px 0; }
   .ruta { word-break: break-all; margin: 0 0 6px; }

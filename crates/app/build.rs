@@ -74,12 +74,6 @@ fn embed_overlays() {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=app.rc");
-    println!("cargo:rerun-if-changed=assets/streamer_hub.ico");
-    // La única versión es la del Cargo.toml del workspace
-    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
-    let commas = format!("{},{},{},0", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"), env!("CARGO_PKG_VERSION_PATCH"));
-    let macros = [format!("VERSION_COMMAS={commas}"), format!("VERSION_TEXT=\"{version}\"")];
-    embed_resource::compile("app.rc", &macros).manifest_optional().expect("no se pudo incluir el ícono");
     embed_overlays();
+    tauri_build::build();
 }

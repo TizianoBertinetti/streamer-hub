@@ -40,6 +40,7 @@
   let videoEl = $state(null);
   let canvasVideo = $state(null);
   let canvasLinea = $state(null);
+  let anchoLinea = $state(640);
   let canvasZonas = $state(null);
   let cuadroFijo = $state(null);
 
@@ -660,6 +661,8 @@
     corteDesde;
     efectoDesde;
     ed.onda;
+    // Al cambiar de ancho el lienzo se borra
+    anchoLinea;
     dibujarLinea();
   });
 
@@ -924,8 +927,8 @@
       {/each}
     </select>
     <div class="fila">
-      <button class:principal={comoResultado} class="chico" onclick={() => (comoResultado = true)}>Cómo va a salir</button>
-      <button class:principal={!comoResultado} class="chico" onclick={() => (comoResultado = false)}>Como se grabó</button>
+      <button aria-pressed={comoResultado} class="chico" onclick={() => (comoResultado = true)}>Cómo va a salir</button>
+      <button aria-pressed={!comoResultado} class="chico" onclick={() => (comoResultado = false)}>Como se grabó</button>
     </div>
     <button class="chico" disabled={!ed.puede_deshacer} onclick={() => pedir("deshacer")}>Deshacer</button>
   </div>
@@ -960,8 +963,9 @@
 
       <canvas
         bind:this={canvasLinea}
+        bind:clientWidth={anchoLinea}
         class="linea-tiempo"
-        width="640"
+        width={anchoLinea}
         height="54"
         onpointerdown={bajarLinea}
         onpointermove={moverLinea}
@@ -1062,8 +1066,8 @@
 
       {#if tiposActivos.length > 1}
         <div class="fila">
-          <button class:principal={tipoZona === "cam"} class="chico" onclick={() => (tipoZona = "cam")}>Marcar cámara</button>
-          <button class:principal={tipoZona === "game"} class="chico" onclick={() => (tipoZona = "game")}>Marcar juego</button>
+          <button aria-pressed={tipoZona === "cam"} class="chico" onclick={() => (tipoZona = "cam")}>Marcar cámara</button>
+          <button aria-pressed={tipoZona === "game"} class="chico" onclick={() => (tipoZona = "game")}>Marcar juego</button>
         </div>
       {/if}
 

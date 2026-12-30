@@ -185,7 +185,7 @@
       <h2>Micrófono</h2>
       <div class="fila">
         {#each MODOS_MIC as [k, n] (k)}
-          <button class:principal={(mic.mode ?? "off") === k} onclick={() => pedir("ajuste_mic", { clave: "mode", valor: k })}>{n}</button>
+          <button aria-pressed={(mic.mode ?? "off") === k} onclick={() => pedir("ajuste_mic", { clave: "mode", valor: k })}>{n}</button>
         {/each}
       </div>
       <div class="barra"><span style:width={`${Math.min(100, Math.round((d.microfono.nivel ?? 0) * 100))}%`}></span></div>
@@ -268,8 +268,8 @@
 
         <h3>Apariencia</h3>
         <div class="fila">
-          <button class:principal={elegido.kind !== "live2d"} onclick={() => editar("kind", "png")}>Imagen PNG</button>
-          <button class:principal={elegido.kind === "live2d"} onclick={() => editar("kind", "live2d")}>Live2D</button>
+          <button aria-pressed={elegido.kind !== "live2d"} onclick={() => editar("kind", "png")}>Imagen PNG</button>
+          <button aria-pressed={elegido.kind === "live2d"} onclick={() => editar("kind", "live2d")}>Live2D</button>
         </div>
 
         {#if elegido.kind === "live2d"}
@@ -346,7 +346,7 @@
         <Campo nombre="Posición">
           <div class="fila">
             {#each POSICIONES as [k, n] (k)}
-              <button class:principal={(elegido.position ?? "right") === k} onclick={() => editar("position", k)}>{n}</button>
+              <button aria-pressed={(elegido.position ?? "right") === k} onclick={() => editar("position", k)}>{n}</button>
             {/each}
           </div>
         </Campo>

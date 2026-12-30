@@ -62,7 +62,7 @@
       </button>
       <div class="fila">
         {#each MODOS as [clave, nombre] (clave)}
-          <button class:principal={modo === clave} onclick={() => pedir("ajuste", { clave: "mode", valor: clave })}>{nombre}</button>
+          <button aria-pressed={modo === clave} onclick={() => pedir("ajuste", { clave: "mode", valor: clave })}>{nombre}</button>
         {/each}
       </div>
     </div>

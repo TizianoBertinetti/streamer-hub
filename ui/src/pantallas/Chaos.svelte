@@ -183,14 +183,17 @@
     <h2>Juego</h2>
     <div class="fila">
       {#each d.juegos as [clave, nombre] (clave)}
-        <button class:principal={d.juego === clave} disabled={r.corriendo && d.juego !== clave} onclick={() => cambiarJuego(clave)}>{nombre}</button>
+        <button aria-pressed={d.juego === clave} disabled={r.corriendo && d.juego !== clave} onclick={() => cambiarJuego(clave)}>{nombre}</button>
       {/each}
       <small class="estado-juego">
         {#if !r.corriendo}Apagado{:else if r.mod_apagado}Mod apagado (F7){:else if r.conectado}Conectado{:else}Esperando al juego{/if}
       </small>
     </div>
     {#if r.corriendo}<p class="nota">Detené el Chaos para cambiar de juego.</p>{/if}
-    <p class="nota">{d.juego === "rdr2" ? NOTA_RDR2 : NOTA_SA}</p>
+    <details>
+      <summary>¿No se conecta con el juego?</summary>
+      <p class="nota">{d.juego === "rdr2" ? NOTA_RDR2 : NOTA_SA}</p>
+    </details>
 
     <h2>Historial</h2>
     <Registro lineas={d.registro} vacio="Acá aparecen las votaciones y efectos que salen." limpiar={() => pedir("limpiar")} />

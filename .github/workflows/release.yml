@@ -21,6 +21,9 @@ jobs:
           toolchain: stable
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
       # Lo mismo que en ci.yml
       - name: Generador de CMake para el Visual Studio instalado
         shell: pwsh

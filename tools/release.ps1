@@ -44,6 +44,10 @@ if ($Tag -and (Select-String -Path backend\assets\mods\rdr2\LEEME.md -SimpleMatc
 # El nombre lo decide Cargo: respeta CARGO_TARGET_DIR
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
 
+# La ventana va dentro del exe: se arma antes que nada, porque las pruebas también la incluyen
+Invoke-Checked 'npm ci' { npm ci --no-audit --no-fund }
+Invoke-Checked 'vite build' { npm run build }
+
 if (-not $SinTests) {
     # Los tests nunca usan los datos reales de la app
     $before = $env:HUB_DATA_DIR
@@ -71,7 +75,7 @@ $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 $env:CL = "$beforeCl `"/d1trimfile:$env:USERPROFILE\\`""
 try {
     Invoke-Checked 'cargo clean de aws-lc' { cargo clean --release -p aws-lc-sys }
-    Invoke-Checked 'cargo build' { cargo build --release --locked -p app }
+    Invoke-Checked 'cargo build' { cargo build --release --locked -p app --features tauri/custom-protocol }
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $before
     $env:CL = $beforeCl

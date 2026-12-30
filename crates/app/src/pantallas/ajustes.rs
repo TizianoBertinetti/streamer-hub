@@ -40,18 +40,6 @@ impl Ajustes {
         self.config.tools.iter().find(|t| t.id == id).map(|t| format!("http://127.0.0.1:{}{}", t.port, t.tool.obs_path)).unwrap_or_default()
     }
 
-    /// La primera vez, si todavía no hay ningún usuario cargado.
-    pub fn should_welcome(&self) -> bool {
-        if self.config.store.settings()["welcomed"].as_bool().unwrap_or(false) {
-            return false;
-        }
-        if let Err(e) = self.config.store.set_value("welcomed", true.into()) {
-            tracing::warn!("{e}");
-        }
-        let accounts = self.config.accounts();
-        [accounts.kick, accounts.tiktok, accounts.twitch, accounts.youtube].iter().all(String::is_empty)
-    }
-
     pub fn backup_notice(&self, ok: bool, text: String) {
         self.backup.set(json!({ "bien": ok, "texto": text }));
     }
@@ -162,7 +150,7 @@ fn export_backup(config: &Arc<Config>) -> Option<(bool, String)> {
             let left = report.skipped_text().map(|list| format!(". Quedaron afuera: {list}")).unwrap_or_default();
             (true, format!("Copia guardada ({} archivos): {name}{left}", report.files))
         }
-        Err(e) => (false, format!("{e}")),
+        Err(e) => (false, e.to_string()),
     })
 }
 
@@ -170,7 +158,7 @@ fn import_backup(config: &Arc<Config>) -> Option<(bool, String)> {
     let path = rfd::FileDialog::new().set_title("Importar ajustes").add_filter("Copia de Streamer Hub", &["zip"]).pick_file()?;
     let info = match backup::read_backup(&path) {
         Ok(info) => info,
-        Err(e) => return Some((false, format!("{e}"))),
+        Err(e) => return Some((false, e.to_string())),
     };
     let answer = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Warning)

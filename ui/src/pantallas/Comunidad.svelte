@@ -131,8 +131,10 @@
         <Ajuste tipo="numero" grupo="poll" clave="seconds" nombre="Dura" min={10} max={3600} unidad="s" />
         <div class="fila">
           <button class="principal">Abrir encuesta</button>
-          <button type="button" onclick={() => pedir("cerrar_encuesta")}>Cerrar ahora</button>
-          <button type="button" class="peligro" onclick={() => pedir("cancelar_encuesta")}>Cancelar</button>
+          {#if d.encuesta?.estado === "open"}
+            <button type="button" onclick={() => pedir("cerrar_encuesta")}>Cerrar ahora</button>
+            <button type="button" class="peligro" onclick={() => pedir("cancelar_encuesta")}>Cancelar</button>
+          {/if}
         </div>
       </form>
       <p class="nota">El chat vota con el número. Un mod puede abrirla desde el chat: «!encuesta ¿Qué jugamos? | Opción A | Opción B».</p>
@@ -140,8 +142,8 @@
       <h2>Predicción</h2>
       {#if d.prediccion}
         <p class="muestra">
-          <b>{d.prediccion.pregunta}</b> ·
-          {d.prediccion.estado === "open" ? `Abierta, quedan ${d.prediccion.quedan} s` : d.prediccion.estado === "locked" ? "Votos cerrados" : "Resuelta"} ·
+          <b>{d.prediccion.pregunta}</b>,
+          {d.prediccion.estado === "open" ? `Abierta, quedan ${d.prediccion.quedan} s` : d.prediccion.estado === "locked" ? "Votos cerrados" : "Resuelta"},
           {d.prediccion.total_votos} votos
         </p>
         {#if d.prediccion.estado === "open" || d.prediccion.estado === "locked"}
@@ -166,8 +168,10 @@
         <Ajuste tipo="numero" grupo="prediction" clave="seconds" nombre="Se cierra a los" min={10} max={3600} unidad="s" />
         <div class="fila">
           <button class="principal">Abrir predicción</button>
-          <button type="button" onclick={() => pedir("cerrar_votos")}>Cerrar votos</button>
-          <button type="button" class="peligro" onclick={() => pedir("cancelar_prediccion")}>Cancelar</button>
+          {#if d.prediccion?.estado === "open"}<button type="button" onclick={() => pedir("cerrar_votos")}>Cerrar votos</button>{/if}
+          {#if d.prediccion?.estado === "open" || d.prediccion?.estado === "locked"}
+            <button type="button" class="peligro" onclick={() => pedir("cancelar_prediccion")}>Cancelar</button>
+          {/if}
         </div>
       </form>
       <p class="nota">Quien acierta suma en el ranking de «Videntes». Un mod puede manejarla desde el chat: «!prediccion ¿Gana? | Sí | No», «!prediccion cerrar» y «!prediccion ganador 1».</p>
