@@ -322,16 +322,9 @@ impl Config {
 
     /// Una sección de los ajustes sobre sus valores de fábrica.
     pub fn section(&self, name: &str, defaults: &Value) -> Value {
-        let mut merged = defaults.clone();
         let settings = self.store.settings();
         // «games.casino»: una sección dentro de otra
-        let saved = name.split('.').fold(&*settings, |group, key| &group[key]);
-        if let (Some(base), Some(saved)) = (merged.as_object_mut(), saved.as_object()) {
-            for (key, value) in saved {
-                base.insert(key.clone(), value.clone());
-            }
-        }
-        merged
+        with_defaults(defaults, name.split('.').fold(&*settings, |group, key| &group[key]))
     }
 
     pub fn set_section_value(&self, name: &str, key: &str, value: Value) -> Result<(), String> {
@@ -440,6 +433,22 @@ fn check_unique_ports(tools: &[ToolPort]) -> Result<(), String> {
     Ok(())
 }
 
+/// Lo guardado sobre lo de fábrica. En un grupo guardado antes de sumar una opción, lo que falta sale de fábrica.
+fn with_defaults(defaults: &Value, saved: &Value) -> Value {
+    let mut merged = defaults.clone();
+    if let (Some(base), Some(saved)) = (merged.as_object_mut(), saved.as_object()) {
+        for (key, value) in saved {
+            match (base.get_mut(key).and_then(Value::as_object_mut), value.as_object()) {
+                (Some(group), Some(own)) => group.extend(own.clone()),
+                _ => {
+                    base.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    merged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +466,14 @@ mod tests {
         let reward = ChatMessage { kind: Some("reward".into()), ..message("ana", "!canje") };
         assert!(!filters.hides(&reward));
         assert!(!ChatFilters::default().prepare().hides(&message("ana", "!tts")));
+    }
+
+    #[test]
+    fn a_un_grupo_guardado_antes_le_llegan_las_opciones_nuevas() {
+        let defaults = json!({ "auto": true, "editor": { "style": "karaoke", "auto": true }, "regions": {}, "list": [1] });
+        let saved = json!({ "auto": false, "editor": { "style": "box" }, "regions": { "kick:ana": 1 }, "list": [] });
+        assert_eq!(with_defaults(&defaults, &saved), json!({ "auto": false, "editor": { "style": "box", "auto": true }, "regions": { "kick:ana": 1 }, "list": [] }));
+        assert_eq!(with_defaults(&defaults, &Value::Null), defaults);
     }
 
     #[test]
