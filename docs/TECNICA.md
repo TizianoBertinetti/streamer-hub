@@ -9,11 +9,12 @@ Un streamer suele tener abiertos varios programas a la vez: chat de cada platafo
 botonera. Streamer Hub los junta en una app de escritorio para Windows que lee Kick, Twitch, YouTube y TikTok, y le
 sirve a OBS los overlays como fuentes de navegador locales.
 
-Son tres piezas en un repositorio:
+Son cuatro piezas en un repositorio:
 
 | Pieza | Carpeta | Tecnología | Dónde corre |
 |---|---|---|---|
-| App y núcleo | `crates/app`, `crates/hub` | Rust, Tokio, CreamUI, axum, Socket.IO | PC del streamer |
+| App y núcleo | `crates/app`, `crates/hub` | Rust, Tokio, Tauri 2, axum, Socket.IO | PC del streamer |
+| Ventana | `ui/` | Svelte 5 y Vite; se compila y viaja dentro del `.exe` | PC del streamer, en WebView2 |
 | Overlays (12 herramientas con puerto) | `backend/` | HTML, CSS y JS sin compilación | OBS, servidos por la app |
 | Relay de Kick y su panel | `relay/` | TypeScript, Cloudflare Workers, Durable Objects, Next.js | Cloudflare |
 
@@ -21,7 +22,7 @@ La app funciona sin el relay. El relay existe porque Kick entrega sus eventos of
 pública y pide una clave secreta para el login: ninguna de las dos cosas puede ir dentro de un `.exe`.
 
 El chat, el Clipper, Kick Plays y Chaos Mod (los dos juegos) ya se usaron de verdad. El resto pasa sus tests, pero la app lo marca como
-«Experimental» (`STABLE` en `crates/app/src/tools.rs`).
+«Experimental» (`probada` en `ui/src/herramientas.js`).
 
 ## 2. Mapa de componentes
 
@@ -46,12 +47,15 @@ flowchart LR
         BUS["Bus"]
         SRV["axum + Socket.IO, un puerto por herramienta"]
         TTS["Servicio de texto a voz"]
-        UI["Ventana CreamUI (crates/app)"]
+        HER["Hilo de las herramientas (crates/app)"]
+        UI["Ventana (ui/, en WebView2)"]
         CON --> BUS
         BUS --> SRV
         BUS --> TTS
-        BUS -->|"lotes cada 100 ms"| UI
-        UI -->|"NetCommand"| BUS
+        BUS -->|"lotes cada 100 ms"| HER
+        HER -->|"NetCommand"| BUS
+        HER -->|"lo que cambió"| UI
+        UI -->|"pedir"| HER
     end
 
     TW --> CON
@@ -63,26 +67,32 @@ flowchart LR
     CON <-->|"WebSocket local"| MOD["Mods de GTA SA y RDR2"]
 ```
 
-Las dos cajas centrales:
+Las piezas centrales:
 
 - **El bus** (`crates/hub/src/bus.rs`). Todo pasa por acá. Tiene dos salidas: `emit_overlays` hacia los servidores
   Socket.IO, y un canal `broadcast` de `HubEvent` para la ventana y el texto a voz. También recuerda el último estado
   de cada herramienta, para mandárselo a un overlay que se conecta tarde.
-- **El hilo de red** (`crates/app/src/network.rs`). Arranca el servidor y los conectores, recibe órdenes de la ventana
-  (`NetCommand`, definido en `crates/app/src/settings_page.rs`) y le devuelve los eventos en lotes.
+- **El hilo de red** (`crates/app/src/network.rs`). Arranca el servidor y los conectores, recibe órdenes de las
+  herramientas (`NetCommand`, en `crates/app/src/orders.rs`) y les devuelve los eventos en lotes.
+- **El hilo de las herramientas** (`crates/app/src/hilo.rs`). Tiene los motores y su estado, contesta lo que pide la
+  ventana y le avisa solo las partes que cambiaron. Sigue igual aunque la ventana esté cerrada.
 
 `crates/hub` no depende de la interfaz: el ejemplo `crates/hub/examples/serve.rs` levanta el servidor y los conectores
 sin ventana.
 
 ### El patrón de las herramientas
 
-La mayoría tiene un **motor** en `crates/hub` y una **página** en `crates/app/src/*_page.rs`. El motor recibe mensajes,
-alertas y la hora; no toca red ni procesos. Lo que hay que ejecutar lo deja en una cola que la página retira
+La mayoría tiene tres partes: un **motor** en `crates/hub`, su **conexión con la ventana** en
+`crates/app/src/pantallas/*.rs` y su **pantalla** en `ui/src/pantallas/*.svelte`. El motor recibe mensajes, alertas y la
+hora; no toca red ni procesos. Lo que hay que ejecutar lo deja en una cola que retira la parte del medio
 (`take_orders` en `clipper.rs` y `deck.rs`, `take_jobs` en `aichar.rs`, `take_outgoing` en `chaos.rs`). Por eso las
 reglas se prueban sin conectarse a nada.
 
-El reparto a los motores está en `feed_chat`, `feed_alert` y `apply`, en `crates/app/src/ui.rs`. Los motores viven en el
-hilo de la ventana, así que ahí no puede haber nada lento. El texto a voz es la excepción: escucha el bus en su propia
+La parte del medio tiene dos funciones: `view` arma el JSON que dibuja la pantalla y `act` atiende lo que se toca. La
+pantalla no guarda reglas: pide con `pedir("acción", datos)` y se redibuja con lo que vuelve.
+
+El reparto a los motores está en `apply`, `apply_chat` y `apply_alert`, en `crates/app/src/app.rs`. Todos viven en el
+mismo hilo, así que ahí no puede haber nada lento. El texto a voz es la excepción: escucha el bus en su propia
 tarea (`crates/hub/src/tts_service.rs`).
 
 ## 3. Recorridos de punta a punta
@@ -101,8 +111,9 @@ tarea (`crates/hub/src/tts_service.rs`).
 6. En paralelo, `tts_service` le pasa el mensaje a `TtsEngine` (`crates/hub/src/tts.rs`), que decide si se lee según
    comando, permisos, espera, filtros y cola. Las voces de Windows van al hilo de SAPI (`tts_sapi.rs`); las neuronales
    y las en línea se generan a un `.wav` (`tts_external.rs`) que después reproduce ese mismo hilo.
-7. El hilo de red junta los eventos y cada 100 ms manda el lote a la ventana. `Ui::apply` alimenta los motores y
-   actualiza las señales una sola vez por lote.
+7. El hilo de red junta los eventos y cada 100 ms manda el lote al de las herramientas. `App::apply` alimenta los
+   motores y, una sola vez por lote, `Sent::refresh` (`hilo.rs`) compara con lo último enviado y manda a la ventana las
+   partes distintas. Si la ventana no se ve, no manda nada.
 
 Si se está leyendo el Kick de otra persona con una cuenta propia conectada, `watching_foreign_kick` saltea moderación,
 comandos y puntos: ese chat no puede actuar sobre la cuenta propia.
@@ -153,9 +164,10 @@ propia de Kick, con OAuth y PKCE por el puerto 38475.
 
 ### 3.3 Mover un elemento en el Lienzo
 
-1. La página Lienzo abre `http://127.0.0.1:3011/?edit=1` dentro de WebView2 (`crates/app/src/webview.rs`).
-2. `backend/public_canvas/editor.js` manda la escena por el canal interno de WebView2, como mucho cada 150 ms.
-3. `crates/app/src/canvas_page.rs` comprueba que el mensaje venga exactamente del editor; si no, lo descarta.
+1. La pantalla Lienzo muestra `http://127.0.0.1:3011/?edit=1` en un marco (`ui/src/pantallas/Lienzo.svelte`).
+2. `backend/public_canvas/editor.js` le manda la escena con `postMessage`, como mucho cada 150 ms.
+3. La pantalla comprueba que el mensaje venga de ese marco y de esa dirección; si no, lo descarta. Lo demás llega al
+   hilo de las herramientas (`crates/app/src/pantallas/lienzo.rs`).
 4. `canvas::normalize` (`crates/hub/src/canvas.rs`) recorta o descarta lo que no entra en los límites: un chat, un
    bloque de alertas, 20 textos y 20 imágenes sobre 1920×1080.
 5. `Config::save_canvas` la guarda y `NetCommand::OverlayState` la reparte con el evento `canvas`. La fuente de OBS la
@@ -267,14 +279,18 @@ cerrada: la app no reintenta. Los tipos están en `relay/packages/shared/src/con
 
 ## 6. Concurrencia y errores
 
-**Hilos.** La ventana corre en el hilo principal, y las señales de CreamUI son de un solo hilo: nada de afuera las toca.
-La red usa un runtime de Tokio multihilo. Tienen hilo propio SAPI (COM queda atado al hilo que lo inició), Piper, los
-atajos globales, Kick Plays, «Ahora suena», el micrófono, el reproductor de clips, la bandeja y WebView2. Los trabajos
+**Hilos.** La ventana corre en el hilo principal y las herramientas en el suyo, que recibe todo por un canal: nada de
+afuera toca su estado. La red usa un runtime de Tokio multihilo. Tienen hilo propio SAPI (COM queda atado al hilo que lo inició), Piper, los
+atajos globales, Kick Plays, «Ahora suena», el micrófono, el reproductor de clips, y la bandeja. Los trabajos
 pesados dentro de Tokio usan `spawn_blocking`.
 
 **Colas con tope.** La cola a los overlays y el canal a la ventana admiten 4.096 elementos. Si se llenan, se pierden
 eventos en vez de frenar la red o crecer sin límite: los overlays descartan el nuevo y la ventana pierde los más
 viejos. Las dos situaciones quedan en el registro. Las órdenes de la ventana van por canales sin tope.
+
+**Ventana fuera de la vista.** `win.rs` la mira cada 200 ms. Minimizada, se le pide a WebView2 que suelte la memoria que
+no usa y se deja de mandarle datos. En la bandeja, al minuto se destruye y queda solo el motor: conectores, overlays,
+voz y herramientas siguen. Al abrirla se crea de nuevo en el mismo lugar y en la misma pantalla.
 
 **Reconexión.** Kick y Twitch esperan 5 s y duplican hasta 1 minuto; YouTube y TikTok, de 30 s a 5 minutos; el relay, de
 2 s a 1 minuto. Un canal de Kick inexistente no se reintenta. OBS tiene su propia espera, de 3 a 15 s.
@@ -286,8 +302,8 @@ viejos. Las dos situaciones quedan en el registro. Las órdenes de la ventana va
 - Un vigía cada 2 s destraba el texto a voz (`TtsEngine::check_stuck`).
 - Los pánicos quedan en el registro (`crates/hub/src/app_log.rs`).
 - Al cerrar la app se sueltan las teclas de Kick Plays, se devuelven los puntos de apuestas y sorteos sin terminar, y
-  se guardan los puntos, las metas y los clips (`win::on_exit`). Importar una copia corre después de eso
-  (`win::close_and`), para que lo de la sesión no pise a lo importado.
+  se guardan los puntos, las metas y los clips (`App::close`). Importar una copia corre después de eso
+  (`win::close_and` y `win::run_last_step`), para que lo de la sesión no pise a lo importado.
 - Una sola copia de la app por carpeta de datos (`win::claim_instance` en `crates/app/src/win.rs`): un mutex de
   Windows evita abrir dos instancias sobre los mismos archivos y trae al frente la ventana ya abierta.
 - En el relay, los resúmenes que fallan por causas pasajeras se reintentan a 1, 5 y 15 minutos con una alarma del
@@ -334,11 +350,12 @@ streamer). La consulta de versión nueva va a GitHub y se puede apagar.
 | Decisión | Alternativa descartada | Qué costó |
 |---|---|---|
 | Un ejecutable nativo en Rust | Seguir con PySide6 y Node, cerca de 1 GB instalado | Reescribir las herramientas y portar sus tests. |
-| CreamUI fijada al commit `335824c` | Seguir la rama principal | Las mejoras no llegan solas; cada actualización hay que probarla en Windows |
+| Ventana en Tauri y Svelte | Seguir con CreamUI, una biblioteca de Rust poco usada | WebView2 ocupa más memoria con la ventana abierta y compilar pide Node. A cambio, herramientas conocidas y documentadas. En la bandeja la ventana se destruye |
+| Motores en Rust y pantallas sin reglas | Llevar parte de la lógica a JavaScript | Cada acción cruza de la página al motor |
 | Lotes de 100 ms hacia la ventana | Un aviso por evento | Hasta 100 ms de demora en pantalla, a cambio de mucha menos CPU (sección 9) |
 | Un puerto por herramienta | No documentada | Doce puertos que pueden chocar con otros programas. Mantiene el esquema de la versión anterior |
 | Overlays en HTML sin compilación | No documentada | JS sin tipos y sin tests automáticos en el repositorio |
-| Guardar el Lienzo por el canal de WebView2 | Un endpoint HTTP local | El editor solo guarda dentro de la app |
+| Guardar el Lienzo por mensajes a la ventana | Un endpoint HTTP local | El editor solo guarda dentro de la app |
 | Moveable en el editor del Lienzo | interact.js, más liviana | Una dependencia más pesada, que solo carga el editor |
 | `edge-tts` como paquete aparte | Portar el protocolo | Exige Python. A cambio, el paquete sigue los cambios de firma de Microsoft |
 | Relay único en Cloudflare | Que cada streamer publique el suyo o tenga un servidor propio | Todos dependen de una cuenta y una app de Kick del autor |
@@ -369,7 +386,7 @@ Para repetir la carga, `HUB_TEST_CHAT=<mensajes por segundo>` en el ejemplo `ser
 | Dónde | Qué cubre |
 |---|---|
 | `crates/hub/src/*.rs` | Traducción de eventos, reglas de cada herramienta, límites de ajustes, almacenamiento, copia de seguridad, `Host` y `Origin` |
-| `crates/app/src/*.rs` | Pocos casos: extracción de overlays, canal del editor, direcciones permitidas en WebView2, arranque con Windows, instancia única y visita guiada |
+| `crates/app/src/*.rs` | Pocos casos: extracción de overlays, reparto de eventos, qué partes se mandan a la ventana, arranque con Windows, instancia única y requisitos |
 | `crates/hub/tests/live.rs` | 14 pruebas contra servicios reales, con `#[ignore]`: se corren a mano |
 | `relay/apps/relay/test/` | Login, firma, repetidos, buffer, tickets, historial y resúmenes, en el runtime de Workers |
 | `relay/apps/panel/test/`, `relay/packages/shared/test/` | Cookies, CSP, formato de eventos e historial; contrato |
@@ -385,14 +402,19 @@ relay corre lint, build del panel, tipos y tests en Ubuntu.
 
 ### App
 
-Necesita Windows, Rust estable, CMake y Visual Studio Build Tools. `.cargo/config.toml` fija el generador
+Necesita Windows, Rust estable, Node 22 o más nuevo, CMake y Visual Studio Build Tools. `.cargo/config.toml` fija el generador
 «Visual Studio 17 2022» y enlaza el runtime de C++ dentro del `.exe`.
 
 ```powershell
-cargo run --release -p app
+npm ci
+npm run build                    # la ventana: sin ui/dist, la app no compila
+cargo run --release -p app --features tauri/custom-protocol
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+Sin `--features tauri/custom-protocol` la app busca la ventana en el servidor de desarrollo: `npm run dev` y, en otra
+terminal, `cargo run -p app`. Así los cambios en `ui/` se ven sin recompilar.
 
 Para no tocar los datos reales al probar:
 
@@ -407,8 +429,8 @@ los extraídos del `.exe`, que se renuevan cuando cambia algún archivo incluido
 
 ### Paquete
 
-`./tools/release.ps1 -OrtDir <ONNX Runtime>` corre tests y Clippy, compila, revisa el `.exe` y deja en `dist/` el
-instalador, el zip portable, las fuentes de `espeak-ng` y `SHA256SUMS.txt`. Requiere además Python e Inno Setup 6. Sin
+`./tools/release.ps1 -OrtDir <ONNX Runtime>` arma la ventana, corre tests y Clippy, compila, revisa el `.exe` y deja en `dist/` el
+instalador, el zip portable, las fuentes de `espeak-ng` y `SHA256SUMS.txt`. Requiere además Node, Python e Inno Setup 6. Sin
 `-OrtDir` el paquete sale sin voces neuronales.
 
 La versión sale de `Cargo.toml` y tiene que figurar en `CHANGELOG.md`. Un tag `vX.Y.Z` dispara
@@ -457,8 +479,11 @@ El código es MIT. El mod de RDR2 es GPL-3.0 (su código fuente está en el repo
 | `crates/hub/examples/serve.rs` | Servidor sin ventana, con chat y alertas de prueba |
 | `crates/app/src/main.rs` | Arranque |
 | `crates/app/src/network.rs` | Hilo de red |
-| `crates/app/src/ui.rs` | Estado de la ventana y reparto de eventos |
-| `crates/app/src/clipper_editor/` | Editor de clips |
+| `crates/app/src/app.rs` | Las herramientas y el reparto de eventos |
+| `crates/app/src/hilo.rs` | Mensajes entre la ventana, las herramientas y la red |
+| `crates/app/src/pantallas/` | Lo que ve y puede hacer cada pantalla |
+| `crates/app/src/win.rs` | Bandeja, instancia única y ventana fuera de la vista |
+| `ui/src/` | La ventana: `App.svelte`, una pantalla por herramienta, piezas comunes en `kit/` y colores en `estilo.css` |
 | `backend/tools.json` | Herramientas, puertos y carpetas |
 | `backend/public*/` | Overlays; las piezas comunes, en `backend/public_shared/` |
 | `backend/assets/` | Efectos del Chaos Mod y el mod de RDR2 |
@@ -473,6 +498,6 @@ El código es MIT. El mod de RDR2 es GPL-3.0 (su código fuente está en el repo
 |---|---|
 | Sumar una plataforma | `Platform` en `events.rs`, un conector nuevo y `connect()` en `network.rs` |
 | Sumar un overlay | `backend/tools.json`, una carpeta `backend/public_*` y un evento con `set_overlay_state` |
-| Sumar una herramienta | Motor en `crates/hub/src/`, página en `crates/app/src/`, `INDEX` en `tools.rs` y el reparto en `ui.rs` |
+| Sumar una herramienta | Motor en `crates/hub/src/`, `view` y `act` en `crates/app/src/pantallas/`, el reparto en `app.rs`, la pantalla en `ui/src/pantallas/` y su entrada en `ui/src/herramientas.js` |
 | Cambiar un ajuste | La función `clean_*` o `normalize` del módulo, que valida todo lo que se guarda |
 | Cambiar el relay | `contrato.ts` y sus tests |

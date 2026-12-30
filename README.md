@@ -8,7 +8,7 @@
 
 [Versiones](https://github.com/TizianoBertinetti/streamer-hub/releases) · [Documentación técnica](docs/TECNICA.md) · [Cambios](CHANGELOG.md) · [Reportar un problema](https://github.com/TizianoBertinetti/streamer-hub/issues)
 
-![Inicio de Streamer Hub: estado de las plataformas, requisitos y acceso a cada herramienta](docs/capturas/app.png)
+![Pantalla Directo de Streamer Hub: el chat en vivo, los botones y lo que está en juego](docs/capturas/app.png)
 
 > [!NOTE]
 > Es una **beta** (0.1.0). El chat, el Clipper, Kick Plays y Chaos Mod (en GTA San Andreas y Red Dead Redemption 2) ya se usaron y andan. Lo demás figura en la app como «Experimental», porque falta probarlo en un directo real.
@@ -52,14 +52,14 @@ Necesitás Windows 10 u 11 de 64 bits y [OBS Studio](https://obsproject.com/) pa
 
 1. Bajá `StreamerHub-<versión>-instalador.exe`. Si preferís no instalar, bajá el `-portable.zip`, descomprimilo y abrí `streamer_hub.exe`. Para comprobar que es el original, abrí PowerShell en esa carpeta, escribí `Get-FileHash .\StreamerHub-<versión>-instalador.exe` y compará el resultado con `SHA256SUMS.txt`.
 2. Abrilo; no pide permisos de administrador. Windows puede mostrar «Windows protegió su PC» porque el programa todavía no tiene firma digital. Si lo bajaste de acá, tocá **Más información → Ejecutar de todas formas**.
-3. La visita guiada te lleva por lo básico: cargar tu canal, agregar los overlays en OBS y mandar una alerta de prueba.
+3. Al abrirla por primera vez te pide tu canal y te muestra los primeros pasos: llevar el chat y las alertas a OBS y mandar una de prueba.
 
 Algún antivirus puede desconfiar, porque la app usa atajos globales, puede apretar teclas (Kick Plays) y trae un mod para RDR2.
 
 <details>
 <summary><b>Qué piden algunas herramientas</b></summary>
 
-La app no instala nada sola: en **Inicio → Requisitos** dice qué falta. Los comandos se escriben en PowerShell.
+La app no instala nada sola: en **Directo → Para revisar** dice qué falta. Los comandos se escriben en PowerShell.
 
 | Para | Hace falta |
 |---|---|
@@ -76,7 +76,7 @@ La app no instala nada sola: en **Inicio → Requisitos** dice qué falta. Los c
 <details>
 <summary><b>Si algo no anda</b></summary>
 
-Mirá primero **Inicio → Requisitos** y el estado de cada plataforma. Si sigue igual, abrí un [issue](https://github.com/TizianoBertinetti/streamer-hub/issues) con la versión, qué hiciste y qué pasó. El registro está en `%APPDATA%\Streamer Hub\rust\logs`: antes de pegarlo, sacá nombres y mensajes de tu chat. Nunca pegues claves.
+Mirá primero **Directo → Para revisar** y el estado de cada plataforma. Si sigue igual, abrí un [issue](https://github.com/TizianoBertinetti/streamer-hub/issues) con la versión, qué hiciste y qué pasó. El registro está en `%APPDATA%\Streamer Hub\rust\logs`: antes de pegarlo, sacá nombres y mensajes de tu chat. Nunca pegues claves.
 
 </details>
 
@@ -117,10 +117,12 @@ Los protocolos, la seguridad y el resto de las decisiones están en la [document
 
 ## Compilar
 
-Con [Rust](https://rustup.rs) estable, CMake y Visual Studio Build Tools:
+Con [Rust](https://rustup.rs) estable, [Node](https://nodejs.org/) 22 o más nuevo, CMake y Visual Studio Build Tools:
 
 ```powershell
-cargo run --release -p app
+npm ci
+npm run build
+cargo run --release -p app --features tauri/custom-protocol
 cargo test --workspace
 ```
 

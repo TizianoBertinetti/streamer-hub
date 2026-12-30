@@ -16,9 +16,11 @@ todavía no se probaron en un directo real y la app las marca como «Experimenta
 - Clipper, Personajes IA, puntos, casino, sorteos, votaciones, comandos, VideoShare, canciones, Kick Plays,
   Control Deck y Chaos Mod.
 - Instalador por usuario (no pide permisos de administrador), con el motor de las voces neuronales.
-- Visita guiada en el primer arranque: señala en la propia ventana qué tocar para conectar el canal y OBS.
+- Pantalla Directo, para tener a mano durante la transmisión: el chat, tus botones y lo que está en juego.
+- Primeros pasos al abrirla por primera vez: cargar el canal y llevar el chat y las alertas a OBS.
+- En la bandeja, la ventana se cierra sola al minuto para gastar menos; todo lo demás sigue andando.
 - Aviso de versión nueva, que se apaga en Ajustes → Versión.
-- Pantalla de requisitos en Inicio: dice qué falta (ffmpeg, edge-tts, etc.) sin instalar nada.
+- En Directo, qué falta instalar (ffmpeg, edge-tts, etc.) y cómo conseguirlo. No instala nada sola.
 - Copia de seguridad con los archivos cargados en cada herramienta; lee también las copias de la versión en Python.
 
 ### Sin firma
