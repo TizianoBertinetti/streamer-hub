@@ -1240,7 +1240,7 @@
   .visor { background: #111; display: flex; justify-content: center; align-items: center; overflow: hidden; margin-bottom: 8px; }
   .visor video, .visor canvas { max-width: 100%; max-height: 360px; display: block; }
   .visor.vertical canvas { max-height: 420px; }
-  .oculto { display: none; }
+  .visor .oculto { display: none; }
   .controles { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .linea-tiempo { width: 100%; height: 54px; display: block; cursor: pointer; touch-action: none; margin-bottom: 8px; }
   .selector-zonas { width: 100%; aspect-ratio: 16 / 9; display: block; cursor: crosshair; touch-action: none; background: #111; margin: 8px 0; }

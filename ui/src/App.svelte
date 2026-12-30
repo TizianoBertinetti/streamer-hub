@@ -121,7 +121,7 @@
         </div>
       </header>
       <div class="cuerpo">
-        <div class="contenido" class:entero={pantalla.clave === "inicio"}>
+        <div class="contenido" class:entero={["inicio", "lienzo"].includes(pantalla.clave)}>
           {#key pantalla.clave}{#if ayuda}<Ayuda clave={pantalla.clave} />{:else}<Pantalla />{/if}{/key}
         </div>
         {#if previa && h.muestra && app.servidor}<VistaPrevia clave={pantalla.clave} />{/if}

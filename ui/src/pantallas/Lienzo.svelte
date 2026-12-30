@@ -32,7 +32,13 @@
   });
 </script>
 
+<div class="lienzo">
 <p class="nota">Arrastrá los elementos para ubicarlos: los cambios llegan a OBS al instante. Supr borra, Ctrl+D duplica y Ctrl+Z deshace. En OBS, la fuente va en 1920×1080. {#if guardado}<b>{guardado}.</b>{/if}</p>
 {#if app.servidor && base}<iframe bind:this={marco} src="{base}?edit=1" title="Editor del lienzo"></iframe>{:else}<p class="vacio">Esperando al servidor local.</p>{/if}
+</div>
 
-<style>iframe { width: 100%; height: calc(100vh - 210px); min-height: 380px; border: 0; background: var(--costado); }</style>
+<style>
+  .lienzo { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; min-height: 0; }
+  .nota { max-width: none; }
+  iframe { width: 100%; height: 100%; border: 0; background: var(--costado); }
+</style>
