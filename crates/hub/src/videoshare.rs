@@ -696,6 +696,13 @@ impl Manager {
         }
     }
 
+    /// Lo pasa adelante de todos; los demás conservan su orden.
+    pub fn move_first(&mut self, queue_id: u64) {
+        if let Some(index) = self.queue.iter().position(|v| v.queue_id == queue_id) {
+            self.queue[..=index].rotate_right(1);
+        }
+    }
+
     pub fn clear(&mut self) {
         self.queue.clear();
     }
@@ -926,6 +933,19 @@ mod tests {
         let id = m.current.as_ref().unwrap().play_id;
         m.on_ended(&json!({ "channel": "music", "playId": id }), 0.0);
         assert!(m.current.is_some());
+    }
+
+    #[test]
+    fn poner_primero_no_toca_el_orden_de_los_demas() {
+        let mut m = manager();
+        for (id, user) in [("aaaaaaaaaaa", "ana"), ("bbbbbbbbbbb", "beto"), ("ccccccccccc", "caro"), ("ddddddddddd", "dani")] {
+            m.add_url(&format!("https://youtu.be/{id}"), user, false);
+            answer(&mut m, Some(meta()));
+        }
+        let ids: Vec<u64> = m.queue.iter().map(|v| v.queue_id).collect();
+        m.move_first(ids[2]);
+        m.move_first(999_999);
+        assert_eq!(m.queue.iter().map(|v| v.queue_id).collect::<Vec<_>>(), [ids[2], ids[0], ids[1]]);
     }
 
     #[test]
