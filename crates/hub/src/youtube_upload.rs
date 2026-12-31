@@ -60,7 +60,7 @@ pub fn error_text(status: u16, body: &Value) -> String {
 
 /// Título y descripción de un clip para YouTube.
 pub fn video_text(clip: &Value, settings: &Value) -> (String, String) {
-    let title = [clip["title"].as_str(), clip["edit"]["title"].as_str(), clip["name"].as_str()].into_iter().flatten().map(str::trim).find(|t| !t.is_empty()).unwrap_or("Clip").to_string();
+    let title = [clip["title"].as_str(), clip["edit"]["title"].as_str(), clip["talk"]["title"].as_str(), clip["name"].as_str()].into_iter().flatten().map(str::trim).find(|t| !t.is_empty()).unwrap_or("Clip").to_string();
     let mut description = settings["description"].as_str().unwrap_or("").trim().to_string();
     let mut append = |line: String| {
         if !description.is_empty() {

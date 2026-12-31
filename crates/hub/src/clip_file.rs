@@ -3,18 +3,18 @@
 
 use crate::clip_audio::{self, parse_astats, per_second, FILTER};
 use crate::clip_sources::{cut_copy, finish_clip, probe};
-use crate::clip_vod::{combine, voice_series};
+use crate::clip_vod::{combine, keep_the_best, pool, resolve_mode, voice_series, Cut};
+use crate::ffmpeg::tool;
+use crate::whisper::Whisper;
 use crate::clipper::{clip_id, ClipEvent, Moment};
 use crate::summary::now_secs;
 use serde_json::json;
 use std::io::{BufRead as _, BufReader};
-use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-const NO_WINDOW: u32 = 0x0800_0000;
 /// Los formatos que se ofrecen en el diálogo.
 pub const EXTENSIONS: [&str; 7] = ["mp4", "mkv", "mov", "ts", "flv", "webm", "m4v"];
 
@@ -26,6 +26,8 @@ pub struct FileScan {
     pub duration: f64,
     pub after: f64,
     pub folder: PathBuf,
+    /// El modelo y el idioma para escuchar lo que se dice (`None`: no usarlo).
+    pub talk: Option<(String, String)>,
 }
 
 type Emit = Arc<dyn Fn(ClipEvent) + Send + Sync>;
@@ -46,14 +48,13 @@ pub fn window(at: f64, duration: f64, after: f64, length: f64) -> (f64, f64) {
 
 /// Escucha todo el audio del archivo. Va avisando cuánto lleva; `None` si se canceló o falló ffmpeg.
 fn listen(path: &Path, length: f64, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Option<Vec<(f64, f64)>> {
-    let mut child = Command::new("ffmpeg")
+    let mut child = tool("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
         .args(["-vn", "-af", FILTER, "-f", "null", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
         .spawn()
         .ok()?;
     let reader = BufReader::new(child.stdout.take()?);
@@ -79,10 +80,44 @@ fn listen(path: &Path, length: f64, cancel: &AtomicBool, progress: &dyn Fn(f64))
     Some(parse_astats(&text))
 }
 
-async fn work(scan: &FileScan, cancel: &Arc<AtomicBool>, emit: &Emit) -> Result<String, String> {
+/// Transcribe un video de la compu, de a tramos, y anota los gritos.
+pub(crate) async fn hear(path: &Path, talk: Option<(String, String)>, whisper: &Whisper, cancel: &Arc<AtomicBool>, emit: &Emit, folder: &Path) -> Result<crate::clip_story::Heard, String> {
+    const CHUNK: f64 = 600.0;
+    let status = |f: f64| emit(ClipEvent::VodStatus { text: format!("Escuchando el video… {} %", (f * 100.0) as i64), fraction: Some(f) });
+    let src = path.to_path_buf();
+    let info = tokio::task::spawn_blocking(move || probe(&src)).await.map_err(|e| e.to_string())?;
+    if info.duration <= 0.0 || !info.audio {
+        return Err("El video no se pudo leer o no tiene sonido.".into());
+    }
+    let (mut words, mut points, mut at) = (Vec::new(), Vec::new(), 0.0);
+    while at < info.duration {
+        status(at / info.duration);
+        let (src, dest, from) = (path.to_path_buf(), folder.join("tramo.wav"), at);
+        let piece = dest.clone();
+        let made = tokio::task::spawn_blocking(move || tool("ffmpeg").args(["-y", "-v", "error", "-ss", &format!("{from:.3}"), "-t", &CHUNK.to_string(), "-i"]).arg(src).args(["-map", "0:a:0", "-ac", "1", "-ar", "16000"]).arg(piece).output()).await.map_err(|e| e.to_string())?;
+        if !made.is_ok_and(|o| o.status.success()) {
+            return Err("ffmpeg no pudo leer el audio del video.".into());
+        }
+        let sound = dest.clone();
+        let loud = tokio::task::spawn_blocking(move || clip_audio::loudness_file(&sound));
+        if let Some((model, language)) = &talk {
+            words.extend(crate::clip_sources::transcribe(whisper, &dest, model, language, true).await?.into_iter().map(|w| crate::whisper::Word { s: w.s + at, e: w.e + at, ..w }));
+        }
+        points.extend(loud.await.map_err(|e| e.to_string())?.into_iter().map(|(t, db)| (at + t, db)));
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Cancelado.".into());
+        }
+        at += CHUNK;
+    }
+    let voices = clip_audio::find_voice_peaks(&per_second(&points), "normal");
+    let marks = combine(&[], &voices, "todos").iter().map(|p| crate::clip_vod::mark_of(p, 0.0)).collect();
+    Ok(crate::clip_story::Heard { title: file_name(path), channel: String::new(), seconds: info.duration, lines: crate::clip_story::lines(&words, info.duration), words, marks })
+}
+
+async fn work(scan: &FileScan, whisper: &Whisper, cancel: &Arc<AtomicBool>, emit: &Emit) -> Result<String, String> {
     let status = |text: String, fraction: Option<f64>| emit(ClipEvent::VodStatus { text, fraction });
     if !crate::clip_sources::has_ffmpeg() {
-        return Err("Falta ffmpeg: instalalo con «winget install Gyan.FFmpeg» y reabrí la app.".into());
+        return Err("Falta ffmpeg: bajalo con «Preparar el Clipper».".into());
     }
     let path = scan.path.clone();
     let info = tokio::task::spawn_blocking(move || probe(&path)).await.map_err(|e| e.to_string())?;
@@ -109,7 +144,9 @@ async fn work(scan: &FileScan, cancel: &Arc<AtomicBool>, emit: &Emit) -> Result<
         emit(ClipEvent::VodVoice(series));
     }
     let voices = clip_audio::find_voice_peaks(&seconds, &scan.sensitivity);
-    let picked = combine(&[], &voices, &scan.mode);
+    let mode = resolve_mode(&scan.mode, info.duration);
+    let talk = scan.talk.as_ref().filter(|(model, _)| crate::whisper::ready(model));
+    let picked = combine(&[], &voices, &if talk.is_some() { pool(&mode) } else { mode.clone() });
     if picked.is_empty() {
         return Ok("No se encontraron gritos ni carcajadas en este video.".into());
     }
@@ -123,12 +160,14 @@ async fn work(scan: &FileScan, cancel: &Arc<AtomicBool>, emit: &Emit) -> Result<
             Moment { id: clip_id(now_secs()), source: source.clone(), t: p.t, reasons: vec!["file".into(), "voice".into()], score: (p.score * 100.0).round() / 100.0, label, before, after, found: now_secs(), chat: Vec::new() }
         })
         .collect();
-    for moment in &moments {
-        emit(ClipEvent::VodMoment { at: moment.t, label: moment.label.clone() });
+    let found = |moment: &Moment| emit(ClipEvent::VodMoment { at: moment.t, label: moment.label.clone() });
+    if talk.is_none() {
+        moments.iter().for_each(found);
     }
     tokio::fs::create_dir_all(&scan.folder).await.map_err(|e| e.to_string())?;
     let total = moments.len();
-    let mut cut = 0;
+    let (mut cut, mut cuts) = (0, Vec::new());
+    let ready = |c: Cut| emit(ClipEvent::VodClip { vod: json!({ "file": scan.path.to_string_lossy(), "at": (c.moment.t * 10.0).round() / 10.0, "title": name }), moment: Box::new(c.moment), path: c.path, duration: c.duration, name: name.clone(), words: c.words });
     for (index, moment) in moments.into_iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             return Err("Cancelado.".into());
@@ -138,16 +177,23 @@ async fn work(scan: &FileScan, cancel: &Arc<AtomicBool>, emit: &Emit) -> Result<
         let result = tokio::task::spawn_blocking(move || cut_copy(&src, &dest, start, length).map(|()| finish_clip(&dest, thumb_at))).await.map_err(|e| e.to_string())?;
         if let Ok((path, duration)) = result {
             cut += 1;
-            let vod = json!({ "file": scan.path.to_string_lossy(), "at": (moment.t * 10.0).round() / 10.0, "title": name });
-            emit(ClipEvent::VodClip { moment: Box::new(moment), path, duration, name: name.clone(), vod });
+            let clip = Cut { moment, path, duration, words: None };
+            if talk.is_some() { cuts.push(clip) } else { ready(clip) }
         }
+    }
+    if let Some(talk) = talk {
+        let best = keep_the_best(cuts, &mode, whisper, talk, cancel, &status).await;
+        cut = best.len();
+        best.iter().for_each(|c| found(&c.moment));
+        best.into_iter().for_each(ready);
+        return Ok(format!("Listo: {cut} clip(s), elegidos entre {total} grito(s) por lo que se dice."));
     }
     Ok(format!("Listo: {cut} clip(s) de {total} grito(s)."))
 }
 
 /// Analiza un video propio y corta sus gritos.
-pub async fn run(scan: FileScan, cancel: Arc<AtomicBool>, emit: Emit) {
-    let result = work(&scan, &cancel, &emit).await;
+pub async fn run(scan: FileScan, whisper: Whisper, cancel: Arc<AtomicBool>, emit: Emit) {
+    let result = work(&scan, &whisper, &cancel, &emit).await;
     emit(ClipEvent::VodDone(result));
 }
 
@@ -181,18 +227,17 @@ mod tests {
         let src = dir.join("partida.mp4");
         // 400 s de murmullo bajo y un grito fuerte de 4 s a los 360
         let audio = "aevalsrc='0.02*sin(2*PI*440*t)+if(between(t,360,364),0.8*sin(2*PI*660*t),0)':s=44100:d=400";
-        let status = Command::new("ffmpeg")
+        let status = tool("ffmpeg")
             .args(["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=320x180:r=10:d=400", "-f", "lavfi", "-i", audio, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest"])
             .arg(&src)
-            .creation_flags(NO_WINDOW)
             .status()
             .unwrap();
         assert!(status.success());
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = events.clone();
         let emit: Emit = Arc::new(move |e| seen.lock().unwrap().push(e));
-        let scan = FileScan { path: src, mode: "todos".into(), sensitivity: "normal".into(), duration: 20.0, after: 5.0, folder: dir.join("clips") };
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(run(scan, Arc::new(AtomicBool::new(false)), emit));
+        let scan = FileScan { path: src, mode: "todos".into(), sensitivity: "normal".into(), duration: 20.0, after: 5.0, folder: dir.join("clips"), talk: None };
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(run(scan, Whisper::default(), Arc::new(AtomicBool::new(false)), emit));
         let events = events.lock().unwrap();
         let clips: Vec<f64> = events.iter().filter_map(|e| if let ClipEvent::VodClip { moment, path, .. } = e { assert!(path.is_file()); Some(moment.t) } else { None }).collect();
         assert!(matches!(events.last(), Some(ClipEvent::VodDone(Ok(_)))), "{:?}", events.last());

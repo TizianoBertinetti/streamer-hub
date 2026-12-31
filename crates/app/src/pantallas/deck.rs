@@ -148,7 +148,7 @@ impl DeckPantalla {
                 self.inputs.set(inputs);
             }
             ObsEvent::Done(_, message) => self.add_log(&message),
-            ObsEvent::Replay(_) | ObsEvent::ReplayClip(..) => {}
+            ObsEvent::Replay(_) | ObsEvent::ReplayClip(..) | ObsEvent::Levels(_) => {}
         }
     }
 

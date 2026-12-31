@@ -8,7 +8,10 @@
   import Pestanas from "../kit/Pestanas.svelte";
   import Registro from "../kit/Registro.svelte";
   import { duracionFinal, duracionPlaca, reloj } from "./clip/geometria.js";
+  import Preparar from "./clip/Preparar.svelte";
   import RevisarClips from "./clip/RevisarClips.svelte";
+  import VideoArmado from "./clip/VideoArmado.svelte";
+  import VideoLargo from "./clip/VideoLargo.svelte";
   import EditorClip from "./EditorClip.svelte";
 
   const PERMISOS = [["all", "Todos"], ["subs", "Subs y mods"], ["mods", "Solo mods"]];
@@ -27,7 +30,8 @@
   // VODs
   let consultaVod = $state("");
   let vodElegido = $state(null);
-  let modoVod = $state("fuertes");
+  let modoVod = $state("auto");
+  const conGuion = $derived(modoVod === "historia" && !!d.guion?.escuchado);
   let hoverVod = $state(null);
 
   // Biblioteca
@@ -38,14 +42,17 @@
   let motivoFiltro = $state("");
   let clipElegidoId = $state(null);
   let seleccionados = $state([]);
+  let largo = $state(null); // { nombre, subtitulos } mientras se arma una recopilación
   let fichaTitulo = $state("");
   let fichaDesde = $state("0");
   let fichaHasta = $state("0");
   let fichaFormato = $state("cam_top");
 
+  // Solo cuando cambia en Ajustes: si no, pisaría lo que se acaba de elegir
+  let vodGuardado = "";
   $effect(() => {
     const guardado = d?.ajustes?.vod_count;
-    if (guardado) modoVod = guardado;
+    if (guardado && guardado !== vodGuardado) modoVod = vodGuardado = guardado;
   });
 
   $effect(() => {
@@ -191,6 +198,17 @@
     return duracionFinal(desde ?? 0, out ?? c.duracion, cuts, speeds) + duracionPlaca(d?.ajustes?.brand);
   };
 
+  const elegidosLargo = $derived((d?.clips ?? []).filter((c) => visiblesTildados.includes(c.id)));
+  const duraLargo = $derived(elegidosLargo.reduce((suma, c) => suma + alExportar(c) - duracionPlaca(d?.ajustes?.brand), 0) + duracionPlaca(d?.ajustes?.brand));
+  function empezarLargo() {
+    const canales = [...new Set(elegidosLargo.map((c) => c.fuente_nombre).filter(Boolean))];
+    largo = { nombre: `Lo mejor de ${canales.length === 1 ? canales[0] : "la semana"}`, subtitulos: false };
+  }
+  async function armarLargo(e) {
+    e.preventDefault();
+    if ((await pedir("video_largo", { ids: visiblesTildados, ...largo })) !== undefined) [largo, seleccionados] = [null, []];
+  }
+
   async function guardarFicha(e) {
     e?.preventDefault();
     if (!clipActivo) return true;
@@ -262,9 +280,7 @@
 {:else if d}
   <Pestanas opciones={[["vivo", "En vivo"], ["vods", "VODs"], ["clips", "Clips"], ["ajustes", "Ajustes"]]} bind:elegida={pestana} />
 
-  {#if !d.ffmpeg}
-    <p class="alerta">Falta ffmpeg: sin él no se puede cortar ni exportar. Instalalo con «winget install Gyan.FFmpeg» y reabrí la app.</p>
-  {/if}
+  {#if !d.preparar.ffmpeg || d.preparar.bajando || pestana === "vods"}<Preparar />{/if}
 
   {#if pestana === "vivo"}
     <div class="dos">
@@ -333,7 +349,7 @@
                     !f.propio ? (f.chat_ok ? "chat conectado" : "chat sin conectar") : "",
                     !f.propio && f.en_vivo && f.espectadores > 0 ? `${f.espectadores} espectadores` : "",
                     f.pendientes > 0 ? `${f.pendientes} ${f.pendientes === 1 ? "momento" : "momentos"} por cortar` : "",
-                    `ritmo normal ${Math.round(f.ritmo_normal)}`,
+                    f.en_vivo && !f.propio ? `${f.escribiendo} ${f.escribiendo === 1 ? "persona escribiendo" : "personas escribiendo"}, corta si reaccionan ${f.hacen_falta} juntas` : "",
                   ].filter(Boolean).join(", ")}
                 </p>
                 <svg class="grafico-actividad" viewBox="0 0 90 30" preserveAspectRatio="none" aria-label="Actividad del chat">
@@ -358,8 +374,9 @@
     </div>
 
   {:else if pestana === "vods"}
-    <div class="dos">
-      <section>
+    <!-- Con un video ya escuchado, el guion usa todo el ancho -->
+    <div class={{ dos: !conGuion }}>
+      {#if !conGuion}<section>
         <h2>Buscar un VOD</h2>
         <form onsubmit={buscarVods}>
           <Campo nombre="Canal o link">
@@ -400,10 +417,11 @@
         {#if d.vods.archivo}
           <p class="muestra">{d.vods.archivo.nombre}, {fmtDuracionMin(d.vods.archivo.duracion)}</p>
         {/if}
-      </section>
+      </section>{/if}
 
       <section>
-        <h2>Analizar</h2>
+        <h2>{conGuion ? "Video largo" : "Analizar"}</h2>
+        {#if !conGuion}
         <p class="nota">
           {#if d.vods.archivo}
             {d.vods.archivo.nombre}, {fmtDuracionMin(d.vods.archivo.duracion)}
@@ -417,14 +435,18 @@
 
         <Campo nombre="Sacar">
           <select bind:value={modoVod}>
+            <option value="historia">Un video largo con una historia</option>
             {#each d.opciones.modos_vod as [k, n] (k)}<option value={k}>{n}</option>{/each}
           </select>
         </Campo>
-        <p class="nota">Fuertes: el chat a 4 veces lo normal o más, un grito parecido, o los dos juntos. Largo, sensibilidad, calidad y voz se cambian en Ajustes.</p>
+        <p class="nota">{modoVod === "historia" ? "Escucha el video entero, busca qué historia o qué tema hay adentro y te propone un guion con principio y final. Lo revisás y recién ahí se arma." : modoVod === "auto" ? "Unos cuatro clips por hora de video, entre 5 y 20." : modoVod.startsWith("recopilacion") ? "Busca los mejores momentos con un minuto de contexto cada uno y los une en un video horizontal, en orden y con capítulos. Los clips sueltos también quedan en Clips." : modoVod.includes("fuertes") ? "Fuertes: el chat a 4 veces lo normal o más, un grito parecido, o los dos juntos. Puede no salir ninguno." : ""} {modoVod !== "historia" && d.preparar.voz && d.ajustes.talk !== false ? "Se cortan algunos de más y quedan los mejores por lo que se dice." : ""} {modoVod === "historia" ? "" : "Largo, sensibilidad, calidad y voz se cambian en Ajustes."}</p>
+        {/if}
 
         <div class="fila">
           {#if d.vods.escaneando}
             <button onclick={() => pedir("cancelar_vod")}>Cancelar</button>
+          {:else if modoVod === "historia"}
+            <!-- Los botones están abajo, con el guion -->
           {:else if d.vods.archivo}
             <button class="principal" onclick={() => pedir("analizar_archivo", { modo: modoVod })}>Buscar gritos</button>
           {:else if vodElegido !== null && d.vods.lista[vodElegido]}
@@ -439,6 +461,20 @@
           <p class="nota">{d.vods.escaneo_estado}</p>
         {/if}
 
+        {#if modoVod === "historia"}
+          <VideoLargo indice={vodElegido} listo={!!d.vods.archivo || !!d.vods.lista[vodElegido]} archivo={!!d.vods.archivo} />
+        {/if}
+        {#if modoVod === "historia" || modoVod.startsWith("recopilacion")}
+          {#if d.exportacion.progreso !== null}
+            <progress value={d.exportacion.progreso} max="1"></progress>
+            <div class="fila"><span class="nota">{d.exportacion.estado?.texto}</span><button class="chico" onclick={() => pedir("cancelar_exportacion")}>Cancelar</button></div>
+          {:else if d.exportacion.estado && !d.exportacion.estado.bien}
+            <p class="alerta">{d.exportacion.estado.texto}</p>
+          {/if}
+          <VideoArmado />
+        {/if}
+
+        {#if modoVod !== "historia" || d.vods.escaneando}
         <div class="grafico-vod-caja" onpointermove={moverHoverVod} onpointerleave={() => (hoverVod = null)}>
           <svg class="grafico-vod" viewBox="0 0 360 64" preserveAspectRatio="none" aria-label="Actividad del VOD">
             {#each d.vods.grafico.columnas ?? [] as v, i (i)}
@@ -462,8 +498,11 @@
           {/if}
         </div>
 
+        {/if}
+        {#if modoVod !== "historia"}
         <Registro lineas={d.vods.escaneo_registro} vacio="Acá aparecen los momentos que se encuentren." />
         <p class="nota">Se mide el chat de todo el stream y, a la vez, se escucha el audio para encontrar gritos y carcajadas. Después se baja solo el video de los momentos elegidos. Un VOD de 12 horas tarda unos 15 minutos.</p>
+        {/if}
       </section>
     </div>
 
@@ -529,6 +568,7 @@
               <button class="principal" onclick={() => pedir("exportar", { ids: visiblesTildados })}>
                 {visiblesTildados.length > 1 ? `Exportar seleccionados (${visiblesTildados.length})` : "Exportar seleccionado"}
               </button>
+              {#if visiblesTildados.length > 1 && !largo}<button onclick={empezarLargo}>Unir en una recopilación</button>{/if}
               {#each BANDEJAS.slice(0, 4).filter(([k]) => k !== bandeja) as [k, n] (k)}<button class="chico" onclick={() => moverA(visiblesTildados, k)}>Pasar a {n}</button>{/each}
             {/if}
             {#if d.exportacion.progreso !== null}
@@ -537,12 +577,25 @@
           </div>
         {/if}
 
+        {#if largo && visiblesTildados.length > 1}
+          <form onsubmit={armarLargo}>
+            <p class="nota">Un video horizontal de {reloj(duraLargo)} con los {visiblesTildados.length} clips tildados, en el orden en que pasaron. Cada uno queda como capítulo.</p>
+            <Campo nombre="Nombre"><input bind:value={largo.nombre} /></Campo>
+            <Llave nombre="Con subtítulos" puesta={largo.subtitulos} cambiar={(v) => (largo.subtitulos = v)} />
+            <div class="fila">
+              <button class="principal" disabled={!largo.nombre.trim() || d.exportacion.progreso !== null}>Armar el video</button>
+              <button type="button" onclick={() => (largo = null)}>Cancelar</button>
+            </div>
+          </form>
+        {/if}
+
         {#if d.exportacion.progreso !== null}
           <progress value={d.exportacion.progreso} max="1"></progress>
         {/if}
         {#if d.exportacion.estado}
           <p class={d.exportacion.estado.bien ? "nota" : "alerta"}>{d.exportacion.estado.texto}</p>
         {/if}
+        <VideoArmado />
         <p class="nota">Tildá varios para exportarlos juntos. Cada clip sale con lo que tenga guardado; si nunca lo abriste, con el formato por defecto.</p>
       </section>
 
@@ -555,7 +608,8 @@
             {clipActivo.fuente_nombre ? `${clipActivo.fuente_nombre}, ` : ""}{fmtFecha(clipActivo.t, true)}, {Math.round(clipActivo.duracion)} s<br />
             Motivo: {(clipActivo.motivos ?? []).map(nombreMotivo).join(", ")}{clipActivo.etiqueta ? ` (${clipActivo.etiqueta})` : ""}
           </p>
-          <Campo nombre="Nombre"><input bind:value={fichaTitulo} placeholder="Nombre del clip" /></Campo>
+          {#if clipActivo.frase}<p class="nota">Se dice: «{clipActivo.frase}»</p>{/if}
+          <Campo nombre="Nombre" ayuda={clipActivo.propuesto && !fichaTitulo ? "Si lo dejás vacío, sale con el nombre propuesto." : ""}><input bind:value={fichaTitulo} placeholder={clipActivo.propuesto || "Nombre del clip"} /></Campo>
           <Campo nombre="Recorte">
             <div class="fila recorte">
               <span>De</span>
@@ -621,7 +675,7 @@
         <Ajuste tipo="numero" clave="duration" nombre="Largo" min={15} max={120} unidad="s" />
         <Ajuste tipo="numero" clave="after" nombre="Después" min={2} max={40} unidad="s" ayuda="El resto del clip es lo que pasó antes (lo que provocó la reacción)." />
         <Ajuste tipo="numero" clave="cooldown" nombre="Entre dos picos" min={10} max={600} unidad="s" />
-        <Ajuste tipo="si" clave="echo" nombre="Cortar cuando muchos escriben lo mismo" ayuda="Seis personas o más poniendo lo mismo en pocos segundos (un emote, «GOLAZO», «jaja»), aunque el chat no se acelere." />
+        <Ajuste tipo="si" clave="echo" nombre="Cortar cuando muchos escriben lo mismo" ayuda="Varias personas poniendo lo mismo en pocos segundos (un emote, «GOLAZO», «jaja»), aunque el chat no se acelere: tres en un canal chico, seis en uno grande." />
         <Ajuste tipo="si" clave="people_clips" nombre="En los VODs, usar los clips que hizo la gente" ayuda="Busca en Kick los clips públicos de ese vivo: suman puntaje, y dos o más del mismo momento lo vuelven un clip." />
 
         <h2>Aprender de lo que elegís</h2>
@@ -636,13 +690,15 @@
         {/if}
 
         <h2>Voz y subtítulos</h2>
-        <Ajuste tipo="si" clave="voice" nombre="Cortar también con los picos de voz" ayuda="Busca gritos y carcajadas en el audio del stream. Hacen falta unos 5 minutos de sonido para saber qué es lo normal." />
+        <Preparar />
+        <Ajuste tipo="si" clave="talk" nombre="Escuchar lo que se dice en cada clip" ayuda="Sube lo que tiene una reacción hablada, baja los ruidos sin voz, propone un nombre y no corta a mitad de una frase. Usa solo lo que le sobra al procesador." />
+        <Ajuste tipo="si" clave="voice" nombre="Cortar también con los picos de voz" ayuda="Busca gritos y carcajadas en el audio del stream; en el tuyo, en el micrófono de OBS. Hacen falta unos 5 minutos de sonido para saber qué es lo normal." />
         <Ajuste tipo="si" grupo="editor" clave="auto" nombre="Editar solo al abrirlo" ayuda="La primera vez saca los silencios, acerca la imagen en el grito y transcribe si ya está instalado el reconocimiento. Se deshace con Ctrl+Z." />
         <Ajuste tipo="si" grupo="editor" clave="subs" nombre="Subtítulos al exportar" />
         <Ajuste tipo="opciones" grupo="editor" clave="style" nombre="Estilo" opciones={d.opciones.estilos} />
         <Ajuste tipo="si" grupo="editor" clave="upper" nombre="Todo en mayúsculas" />
         <Ajuste tipo="opciones" grupo="editor" clave="model" nombre="Reconocimiento" opciones={d.opciones.modelos} />
-        <Ajuste tipo="opciones" grupo="editor" clave="language" nombre="Idioma" opciones={d.opciones.idiomas} ayuda="Usa whisper.cpp en tu compu. Se instala aparte desde Personajes IA. Sin él, los clips salen sin subtítulos." />
+        <Ajuste tipo="opciones" grupo="editor" clave="language" nombre="Idioma" opciones={d.opciones.idiomas} ayuda="Si solo hablás castellano, dejalo fijo: entiende mejor el voseo que en automático." />
 
         <h2>Video y carpeta</h2>
         <Ajuste tipo="opciones" clave="quality" nombre="Calidad" opciones={d.opciones.calidades} />

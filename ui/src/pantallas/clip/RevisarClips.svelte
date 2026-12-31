@@ -78,6 +78,7 @@
       <h2>{clip.nombre}</h2>
       <p>{clip.fuente_nombre}{clip.fuente_nombre ? ", " : ""}{Math.round(clip.duracion)} s</p>
       <p>Se cortó por: <b>{(clip.motivos ?? []).map(motivo).join(", ") || "a mano"}</b>{clip.etiqueta ? ` (${clip.etiqueta})` : ""}</p>
+      {#if clip.frase}<p>Se dice: <b>«{clip.frase}»</b></p>{/if}
       {#if (clip.chat ?? []).length}<h3>Chat de ese momento</h3>{/if}
       <ul>{#each chat as m, i (`${m.t}-${i}`)}<li><b>{m.user}</b> {m.text}</li>{:else}<li class="vacio">{(clip.chat ?? []).length ? "Todavía nadie escribió." : "El chat de ese momento no quedó guardado."}</li>{/each}</ul>
     </aside>
@@ -110,10 +111,11 @@
   progress { width: 100%; height: 5px; border: 0; appearance: none; background: #3a3836; }
   progress::-webkit-progress-bar { background: #3a3836; }
   progress::-webkit-progress-value { background: var(--vivo); }
-  aside { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); gap: 8px; min-height: 0; padding: 14px; background: var(--bloque); border-left: 1px solid var(--linea); overflow-wrap: anywhere; }
+  aside { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 14px; background: var(--bloque); border-left: 1px solid var(--linea); overflow-wrap: anywhere; }
   aside h2, .listo h2 { min-height: 0; margin: 0; padding: 0; background: none; border: 0; font: 400 21px/1.2 var(--titulos); text-transform: none; }
   aside h2::before, .listo h2::before { display: none; }
-  ul { list-style: none; padding: 0; margin: 0; display: grid; align-content: end; gap: 5px; overflow: hidden; }
+  aside > :not(ul) { flex: none; margin: 0; }
+  ul { flex: 1; min-height: 0; list-style: none; padding: 0; margin: 0; display: grid; align-content: end; gap: 5px; overflow: hidden; }
   ul:has(.vacio) { align-content: start; }
   .vacio { padding: 0; text-align: left; }
   .teclas { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr auto auto 1fr; gap: 10px; padding: 12px 14px; background: var(--cabeza); border-top: 1px solid var(--linea-fuerte); }

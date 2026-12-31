@@ -31,7 +31,7 @@ pub fn list(found: Found, neural: bool, online: bool) -> [Requirement; 4] {
             name: "ffmpeg (Clipper)",
             ok: found.ffmpeg,
             missing: "Falta ffmpeg",
-            help: "El Clipper no puede grabar, cortar ni exportar sin ffmpeg. Instalalo vos desde una terminal con «winget install Gyan.FFmpeg» y abrí la app de nuevo.",
+            help: "El Clipper no puede grabar, cortar ni exportar sin ffmpeg. Se baja desde el Clipper con un botón.",
         },
         Requirement {
             name: "Voces neuronales",
@@ -49,7 +49,7 @@ pub fn list(found: Found, neural: bool, online: bool) -> [Requirement; 4] {
             name: "Reconocimiento de voz",
             ok: found.whisper,
             missing: "Sin bajar",
-            help: "El micrófono de los Personajes IA y los subtítulos usan whisper.cpp: se baja desde Personajes IA → IA y chat, cuando vos lo pidas. También sirve faster-whisper de Python, si ya lo tenés.",
+            help: "El micrófono de los Personajes IA y los subtítulos usan whisper.cpp: se baja desde el Clipper o desde Personajes IA → IA y chat, cuando vos lo pidas. También sirve faster-whisper de Python, si ya lo tenés.",
         },
     ]
 }

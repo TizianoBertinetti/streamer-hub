@@ -33,6 +33,10 @@ pub enum ObsCommand {
     /// Preguntar si el replay buffer está encendido.
     ReplayStatus,
     StartReplay,
+    /// Escuchar (o no) el volumen de los micrófonos. Se recuerda aunque OBS no esté conectado.
+    Listen(bool),
+    /// Un segundo de volumen (lo manda la propia tarea).
+    Levels(Vec<(f64, f64)>),
     /// Terminó un `ReplayClip` (lo manda la propia tarea).
     ReplayDone(String, Result<(PathBuf, f64), String>),
     /// Guardar el replay y cortar la parte de un momento (horas reales).
@@ -46,6 +50,8 @@ pub enum ObsEvent {
     Done(bool, String),
     /// `None`: OBS no tiene replay buffer.
     Replay(Option<bool>),
+    /// El volumen de los micrófonos: `[(hora real, dB)]` cada medio segundo.
+    Levels(Vec<(f64, f64)>),
     ReplayClip(String, Result<(PathBuf, f64), String>),
 }
 
@@ -54,6 +60,68 @@ pub fn auth_string(password: &str, salt: &str, challenge: &str) -> String {
     let code = base64::engine::general_purpose::STANDARD;
     let secret = code.encode(Sha256::digest(format!("{password}{salt}")));
     code.encode(Sha256::digest(format!("{secret}{challenge}")))
+}
+
+/// Los medidores de volumen llegan 20 veces por segundo: solo se piden en la conexión que escucha.
+const METERS: u64 = 1 << 16;
+
+/// La energía del micrófono que más suena en un aviso de los medidores. Sin micrófonos conocidos, la de cualquier entrada.
+fn mic_energy(event: &Value, mics: &[String]) -> Option<f64> {
+    if event["op"] != 5 || event["d"]["eventType"] != "InputVolumeMeters" {
+        return None;
+    }
+    let inputs = event["d"]["eventData"]["inputs"].as_array()?;
+    let energy = |input: &Value| input["inputLevelsMul"].as_array().into_iter().flatten().filter_map(|channel| channel[0].as_f64()).map(|m| m * m).fold(0.0, f64::max);
+    let chosen = inputs.iter().filter(|i| mics.is_empty() || i["inputName"].as_str().is_some_and(|n| mics.iter().any(|m| m == n)));
+    Some(chosen.map(energy).fold(0.0, f64::max))
+}
+
+/// Junta los avisos en un punto cada medio segundo y los suelta de a segundos enteros.
+#[derive(Default)]
+struct Meter {
+    half: i64,
+    sum: f64,
+    count: u32,
+    points: Vec<(f64, f64)>,
+}
+
+impl Meter {
+    fn add(&mut self, now: f64, energy: f64) -> Option<Vec<(f64, f64)>> {
+        let half = (now * 2.0).floor() as i64;
+        let mut out = None;
+        if half != self.half && self.count > 0 {
+            let db = 10.0 * (self.sum / f64::from(self.count)).max(1e-9).log10();
+            self.points.push((self.half as f64 / 2.0, db));
+            (self.sum, self.count) = (0.0, 0);
+            if half / 2 != self.half / 2 {
+                out = Some(std::mem::take(&mut self.points));
+            }
+        }
+        self.half = half;
+        self.sum += energy;
+        self.count += 1;
+        out
+    }
+}
+
+/// Escucha los micrófonos por una conexión aparte, hasta que la corten.
+async fn listen(host: String, port: u16, password: String, again: UnboundedSender<ObsCommand>) {
+    loop {
+        if let Ok(mut conn) = Conn::open_with(&host, port, &password, METERS).await {
+            let asked = conn.request("GetInputList", json!({ "inputKind": "wasapi_input_capture" })).await.unwrap_or_default();
+            let mics = names(&asked["inputs"], "inputName");
+            let mut meter = Meter::default();
+            while let Ok(event) = conn.receive().await {
+                let Some(energy) = mic_energy(&event, &mics) else { continue };
+                if let Some(points) = meter.add(crate::summary::now_secs(), energy) {
+                    if again.send(ObsCommand::Levels(points)).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 }
 
 fn names(list: &Value, key: &str) -> Vec<String> {
@@ -83,11 +151,15 @@ impl Conn {
     }
 
     async fn open(host: &str, port: u16, password: &str) -> Result<Conn, String> {
+        Self::open_with(host, port, password, 0).await
+    }
+
+    async fn open_with(host: &str, port: u16, password: &str, events: u64) -> Result<Conn, String> {
         let url = format!("ws://{host}:{port}");
         let (socket, _) = timeout(WAIT, tokio_tungstenite::connect_async(url.as_str())).await.map_err(|_| "OBS no contestó".to_string())?.map_err(|e| e.to_string())?;
         let mut conn = Conn { socket, next_id: 0 };
         let hello = conn.receive().await?;
-        let mut identify = json!({ "rpcVersion": 1, "eventSubscriptions": 0 });
+        let mut identify = json!({ "rpcVersion": 1, "eventSubscriptions": events });
         let challenge = &hello["d"]["authentication"];
         if challenge.is_object() {
             if password.is_empty() {
@@ -268,6 +340,9 @@ struct Worker<F: Fn(ObsEvent)> {
     revert_id: u64,
     /// Turno para guardar replays.
     replays: Arc<tokio::sync::Mutex<()>>,
+    /// Si hay que escuchar los micrófonos, y la tarea que lo hace mientras OBS está conectado.
+    listening: bool,
+    listener: Option<tokio::task::JoinHandle<()>>,
 }
 
 /// Qué deshace una orden: la escena es una sola; las fuentes, cada una por su lado.
@@ -279,6 +354,19 @@ fn revert_key(order: &Order) -> String {
 }
 
 impl<F: Fn(ObsEvent)> Worker<F> {
+    /// Prende o corta la escucha según lo pedido y si hay conexión.
+    fn update_listener(&mut self) {
+        let target = self.target.clone().filter(|_| self.listening && self.conn.is_some());
+        match (target, &self.listener) {
+            (Some((host, port, password)), None) => self.listener = Some(tokio::spawn(listen(host, port, password, self.again.clone()))),
+            (None, Some(task)) => {
+                task.abort();
+                self.listener = None;
+            }
+            _ => {}
+        }
+    }
+
     fn schedule_retry(&mut self) {
         if self.auto && self.target.is_some() {
             self.retry = Some(Instant::now() + Duration::from_secs_f64(self.backoff));
@@ -302,6 +390,7 @@ impl<F: Fn(ObsEvent)> Worker<F> {
                 self.conn = Some(conn);
                 self.backoff = BACKOFF_START;
                 self.last_error.clear();
+                self.update_listener();
                 (self.emit)(ObsEvent::Connection(true, "Conectado a OBS Studio".to_string()));
                 self.refresh().await;
             }
@@ -318,6 +407,7 @@ impl<F: Fn(ObsEvent)> Worker<F> {
 
     fn lost(&mut self) {
         self.conn = None;
+        self.update_listener();
         self.backoff = BACKOFF_START;
         (self.emit)(ObsEvent::Connection(false, "Se perdió la conexión con OBS".to_string()));
         self.schedule_retry();
@@ -354,6 +444,7 @@ impl<F: Fn(ObsEvent)> Worker<F> {
         match command {
             ObsCommand::Connect { host, port, password } => {
                 self.conn = None;
+                self.update_listener();
                 self.target = Some((host, port, password));
                 self.backoff = BACKOFF_START;
                 self.last_error.clear();
@@ -361,6 +452,7 @@ impl<F: Fn(ObsEvent)> Worker<F> {
             }
             ObsCommand::Disconnect => {
                 self.conn = None;
+                self.update_listener();
                 self.target = None;
                 self.retry = None;
                 (self.emit)(ObsEvent::Connection(false, "Desconectado a mano".to_string()));
@@ -388,6 +480,13 @@ impl<F: Fn(ObsEvent)> Worker<F> {
                 let active = conn.request("GetReplayBufferStatus", json!({})).await.ok().map(|r| r["outputActive"] == true);
                 (self.emit)(ObsEvent::Replay(active));
             }
+            ObsCommand::Listen(on) => {
+                self.listening = on;
+                self.update_listener();
+            }
+            // Puede quedar uno en camino después de apagar la escucha
+            ObsCommand::Levels(points) if self.listening => (self.emit)(ObsEvent::Levels(points)),
+            ObsCommand::Levels(_) => {}
             ObsCommand::StartReplay => {
                 let result = match self.conn.as_mut() {
                     Some(conn) => conn.simple("StartReplayBuffer", "Búfer de repetición encendido").await,
@@ -426,7 +525,7 @@ impl<F: Fn(ObsEvent)> Worker<F> {
 }
 
 async fn run(mut commands: UnboundedReceiver<ObsCommand>, again: UnboundedSender<ObsCommand>, emit: impl Fn(ObsEvent)) {
-    let mut worker = Worker { emit, conn: None, target: None, auto: true, backoff: BACKOFF_START, retry: None, last_error: String::new(), again, reverts: HashMap::new(), revert_id: 0, replays: Arc::default() };
+    let mut worker = Worker { emit, conn: None, target: None, auto: true, backoff: BACKOFF_START, retry: None, last_error: String::new(), again, reverts: HashMap::new(), revert_id: 0, replays: Arc::default(), listening: false, listener: None };
     let mut health = interval(HEALTH);
     health.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -486,6 +585,81 @@ mod tests {
             }
         });
         port
+    }
+
+    #[test]
+    fn el_volumen_sale_del_microfono_y_no_del_juego() {
+        let event = json!({ "op": 5, "d": { "eventType": "InputVolumeMeters", "eventData": { "inputs": [
+            { "inputName": "Juego", "inputLevelsMul": [[0.9, 1.0, 1.0], [0.9, 1.0, 1.0]] },
+            { "inputName": "Mic", "inputLevelsMul": [[0.1, 0.2, 0.2]] },
+            { "inputName": "Apagado", "inputLevelsMul": [] },
+        ] } } });
+        assert!((mic_energy(&event, &["Mic".into(), "Apagado".into()]).unwrap() - 0.01).abs() < 1e-9);
+        assert!((mic_energy(&event, &[]).unwrap() - 0.81).abs() < 1e-9);
+        assert_eq!(mic_energy(&json!({ "op": 7 }), &[]), None);
+    }
+
+    #[test]
+    fn el_medidor_suelta_segundos_enteros() {
+        let mut meter = Meter::default();
+        let sent: Vec<Vec<(f64, f64)>> = (0..50).filter_map(|i| meter.add(1000.0 + f64::from(i) * 0.05, 0.01)).collect();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].iter().map(|p| p.0).collect::<Vec<_>>(), [1000.0, 1000.5]);
+        assert!((sent[1][0].1 + 20.0).abs() < 1e-6);
+    }
+
+    /// Un OBS de mentira que, a quien pide los medidores, le manda el volumen del micrófono.
+    #[tokio::test]
+    async fn escucha_los_microfonos_solo_cuando_se_pide() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = server.accept().await {
+                tokio::spawn(async move {
+                    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    socket.send(Message::text(json!({ "op": 0, "d": {} }).to_string())).await.unwrap();
+                    let mut meters = false;
+                    loop {
+                        let next = tokio::select! {
+                            message = socket.next() => match message { Some(Ok(Message::Text(text))) => Some(text), _ => return },
+                            () = tokio::time::sleep(Duration::from_millis(50)), if meters => None,
+                        };
+                        let reply = match next.map(|t| serde_json::from_str::<Value>(t.as_str()).unwrap()) {
+                            None => json!({ "op": 5, "d": { "eventType": "InputVolumeMeters", "eventData": { "inputs": [{ "inputName": "Mic", "inputLevelsMul": [[0.1, 0.1, 0.1]] }] } } }),
+                            Some(asked) if asked["op"] == 1 => {
+                                meters = asked["d"]["eventSubscriptions"] == METERS;
+                                json!({ "op": 2, "d": {} })
+                            }
+                            Some(asked) => json!({ "op": 7, "d": { "requestId": asked["d"]["requestId"], "requestStatus": { "result": true, "code": 100 }, "responseData": { "inputs": [{ "inputName": "Mic" }] } } }),
+                        };
+                        if socket.send(Message::text(reply.to_string())).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let (events, mut seen) = unbounded_channel();
+        let obs = spawn(move |event| {
+            let _ = events.send(event);
+        });
+        // Se pide antes de conectar: arranca sola al conectarse
+        obs.send(ObsCommand::Listen(true)).unwrap();
+        obs.send(ObsCommand::Connect { host: "127.0.0.1".into(), port, password: String::new() }).unwrap();
+        let points = timeout(Duration::from_secs(6), async {
+            loop {
+                if let Some(ObsEvent::Levels(points)) = seen.recv().await {
+                    return points;
+                }
+            }
+        });
+        let points = points.await.expect("no llegó el volumen");
+        assert!(points.iter().all(|(_, db)| (db + 20.0).abs() < 0.1), "{points:?}");
+        obs.send(ObsCommand::Listen(false)).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        while seen.try_recv().is_ok() {}
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        assert!(seen.try_recv().is_err(), "siguió escuchando");
     }
 
     #[tokio::test]

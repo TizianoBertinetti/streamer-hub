@@ -17,7 +17,7 @@ const ZOOM_LENGTH: f64 = 1.8;
 
 /// Si alguien ya le metió mano al clip.
 pub fn touched(edit: &Value) -> bool {
-    ["cuts", "zooms", "speeds", "notes", "sounds"].iter().any(|k| edit[*k].as_array().is_some_and(|l| !l.is_empty())) || edit["in"].is_number() || edit["out"].is_number()
+    ["cuts", "zooms", "speeds", "notes", "sounds"].iter().any(|k| edit[*k].as_array().is_some_and(|l| !l.is_empty())) || (edit["range"] != "auto" && (edit["in"].is_number() || edit["out"].is_number()))
 }
 
 /// El grito más fuerte: cuándo arranca. `None` si nada se destaca.

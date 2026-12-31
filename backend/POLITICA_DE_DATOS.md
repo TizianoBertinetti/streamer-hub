@@ -18,6 +18,7 @@ quedan al lado, en `%APPDATA%\Streamer Hub`.
 | Puntos del canal de cada espectador (`plataforma:usuario` y su saldo) | `points.json` | Hasta que los pongas en cero | Puntos del chat → «Poner todo en cero», o borrando el archivo |
 | Follows que sumaron al Extensible | `subathon.json` | Hasta que empieces un extensible nuevo | Extensible → Empezar o Reiniciar |
 | Clips del Clipper, con los mensajes del chat de ese momento | Carpeta de clips (Clipper → Preferencias), índice `clips.json` | Hasta que borres el clip | Clipper → Clips → Borrar |
+| Lo que se dijo en un video que escuchaste para un video largo, pasado a texto | `guiones`, dentro de la carpeta de clips | Hasta que borres esa carpeta | A mano, desde la carpeta de clips |
 | Resumen del directo (quiénes escribieron más, eventos) | Solo en memoria; en un archivo si tocás «Guardar…» | Hasta cerrar la app | — |
 | Registro de la app (errores; puede incluir nombres de usuario) | `logs/streamer_hub.log` | Rota al pasar 1 MB (queda la sesión anterior en `.1`) | Borrando la carpeta `logs/` |
 | Rankings de Votaciones y metas: nombre de cada espectador y sus cantidades (mensajes, subs regaladas, donaciones, aciertos) | `hub_settings.json` (`community.stats`) | El histórico, hasta que lo borres | Votaciones y metas → «Borrar histórico» |
@@ -64,11 +65,12 @@ chat se lee directo de Kick.
 |---|---|---|
 | **Personajes IA** | Los mensajes del chat que van para un personaje (con el nombre de quien escribe), los de las donaciones y lo que digas por micrófono (pasado a texto en tu PC) | Google (Gemini) u OpenAI, según elijas. Con una clave gratis de Gemini, Google puede usar ese contenido para mejorar sus productos |
 | **Voces en línea** del Texto a voz | El texto de cada mensaje que se lee | Microsoft |
+| **Clipper → Buscar historias** | El texto de lo que se dijo en ese video, su título y el nombre del canal. El video no | Google (Gemini) u OpenAI, según elijas, con la misma salvedad de la clave gratis |
 | **Clipper → subir a YouTube** | El video del clip | Tu canal de YouTube |
 | **Donaciones de Streamlabs y StreamElements** | Tu token, para conectarse y recibir las donaciones | Streamlabs o StreamElements |
 | **Comandos y moderación** | Las respuestas de los comandos, los mensajes automáticos y los baneos | Kick, con la cuenta que conectes (por el relay, si la conectaste así) |
 | **Chat, alertas, emotes, Clipper** | El nombre del canal que leés | La app *lee* de Kick, Twitch, TikTok (la conexión la firma Euler Stream), YouTube y 7TV |
-| **Bajadas que pedís vos** (voces, whisper.cpp, motor de Live2D) | El pedido de descarga | GitHub, Hugging Face o Live2D |
+| **Bajadas que pedís vos** (voces, whisper.cpp, ffmpeg, motor de Live2D) | El pedido de descarga | GitHub, Hugging Face o Live2D |
 | **Aviso de versión nueva** (se apaga en Ajustes → Versión) | Una consulta al abrir la app, sin datos tuyos | GitHub |
 
 Para un canal con público conviene avisarlo en el panel del canal, por ejemplo: *«Este canal usa

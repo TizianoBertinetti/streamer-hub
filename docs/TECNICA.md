@@ -197,10 +197,31 @@ En el Clipper, cada clip guarda en `clips.json` su edición (`edit`) y su bandej
 `published` o `discarded`). Al lado queda `taste`: cuántos clips de cada motivo se guardaron y se descartaron por canal.
 Con eso `clip_learn.rs` mueve el umbral de cada detector hasta un 25 % para cada lado, y nada hasta juntar unos cuantos
 clips revisados. El primer armado (`clip_auto.rs`) corre una sola vez por clip (`armed`), nunca sobre uno ya editado, y es un
-paso más para Deshacer. Los tiempos de todo lo que se agrega son los del video original: `clip_timeline.rs` los pasa a los del
+paso más para Deshacer. En `talk` queda lo que se entendió de lo que se dice (`clip_talk.rs`): cuánto mueve el puntaje, la frase
+y el nombre propuesto. El recorte que evita partir una frase se guarda con `range: "auto"` y no cuenta como edición. Los tiempos de todo lo que se agrega son los del video original: `clip_timeline.rs` los pasa a los del
 resultado, después de los cortes y las velocidades.
 
-Las voces y whisper.cpp van al lado, en `%APPDATA%\Streamer Hub`. Los clips y su índice `clips.json` van a la carpeta
+**Qué es un momento.** `ChatDetector` compara el ritmo del chat con el normal del canal, y cuánta gente tiene que reaccionar
+sale de la que escribió en los últimos tres minutos (`people_needed`): dos en un canal de cuatro, cinco en uno grande. El
+audio se mide contra lo más fuerte de cada canal (`clip_audio.rs`); el del stream propio sale de los medidores de OBS, por
+una conexión aparte que solo existe mientras hace falta (`listen` en `obs.rs`). En un VOD con el reconocimiento instalado se
+corta un 50 % de más, se escucha cada clip y quedan los mejores (`keep_the_best` en `clip_vod.rs`).
+
+**Video largo.** `clip_story.rs` arma un guion con lo que pasó en un stream. De un VOD de Kick se leen los
+subtítulos automáticos que ya trae su lista HLS (`clip_captions.rs`), en el idioma del canal; si no hay, o es un archivo, se
+transcribe entero de a diez minutos con whisper. A eso se le suman los picos de chat, los gritos y los clips de la gente (`hear`); eso queda en `guiones/`, al lado de los clips. La IA
+recibe los renglones numerados y contesta con números de renglón, no con horas: así un corte no cae a mitad de una frase ni en
+un momento que no existe. `arrange` ordena las partes, saca lo repetido y pone los carteles de tiempo. Del VOD se baja solo
+el video de esas partes (`fetch_spans`), y si whisper está instalado se vuelve a escuchar cada una para que los bordes no caigan en
+medio de una frase (`snap`).
+
+**De dónde sale el video de un VOD.** La lista de Kick ya no trae la dirección del video: `master` la saca de la página
+pública del VOD (`page_source`) y solo acepta direcciones de `kick.com`. Con un link, el VOD se busca en la lista de su canal.
+
+**Unir partes.** `clip_long.rs` y `encode_long`, que usan el video largo y la recopilación, exportan cada parte con el mismo tamaño, cuadros por segundo y
+codificador, y después los pegan sin volver a comprimir. Los capítulos salen de lo que dura cada pedazo ya hecho.
+
+Las voces, whisper.cpp y ffmpeg (si no estaba en Windows) van al lado, en `%APPDATA%\Streamer Hub`. Los clips y su índice `clips.json` van a la carpeta
 elegida en el Clipper.
 
 - No hay base de datos. Los JSON se escriben en un temporal y después reemplazan al original.
@@ -333,7 +354,7 @@ eso.
 **Kick Plays.** Solo manda teclas si la ventana activa es la del juego configurado, y nunca a un navegador
 (`window_ok` en `crates/hub/src/kickplays.rs`).
 
-**Descargas.** El motor y los modelos de whisper se verifican por SHA-256. Las voces neuronales de Piper también se
+**Descargas.** El motor y los modelos de whisper, y ffmpeg (`ffmpeg.rs`), son versiones fijas y se verifican por SHA-256. Las voces neuronales de Piper también se
 bajan desde un commit fijo y se verifica el SHA-256 de cada modelo y su `.onnx.json` (`NEURAL_SHA256` y
 `download_checked` en `crates/hub/src/tts_external.rs`).
 
@@ -349,7 +370,7 @@ bajan desde un commit fijo y se verifica el SHA-256 de cada modelo y su `.onnx.j
 - El panel guarda la sesión en una cookie `HttpOnly`, `Secure` y `SameSite=Lax`, y abre el WebSocket con un ticket.
 
 **Privacidad.** No hay estadísticas de uso ni informes de errores. Según la herramienta, parte del chat sale a terceros:
-Gemini u OpenAI (Personajes IA), Microsoft (voces en línea) y Anthropic (resúmenes del relay, con la clave del
+Gemini u OpenAI (Personajes IA y el guion del video largo), Microsoft (voces en línea) y Anthropic (resúmenes del relay, con la clave del
 streamer). La consulta de versión nueva va a GitHub y se puede apagar.
 
 ## 8. Decisiones técnicas

@@ -9,7 +9,7 @@ pub const DEFAULT: [&str; 14] = ["puta*", "puto*", "mierda*", "pelotud*", "bolud
 const PAD: f64 = 0.04;
 
 /// Sin tildes, signos ni mayúsculas.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .filter_map(|c| match c {

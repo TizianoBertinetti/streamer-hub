@@ -38,6 +38,9 @@ type WaveMail = Mailbox<(String, Vec<(f64, f64)>)>;
 /// La búsqueda de la cara: cuánto va (0 a 1) y, al final, el camino o el error, con el clip.
 type TrackMail = Arc<Mutex<(Option<f64>, Option<(String, Result<Vec<(f64, f64)>, String>)>)>>;
 
+/// El recuadro de la cámara que se encontró: (clip, zona).
+type CamMail = Mailbox<(String, Result<Option<Zone>, String>)>;
+
 /// Un paso para deshacer.
 struct Step {
     clip: String,
@@ -72,6 +75,12 @@ pub(super) struct Editor {
     /// En qué clip se busca la cara y cuánto va (`None`: no se está buscando).
     tracking: Signal<Option<(String, f64)>>,
     track_note: Status,
+    cam_mail: CamMail,
+    /// En qué clip se busca la cámara.
+    cam_busy: Signal<Option<String>>,
+    /// La que se propone, hasta que digan sí o no.
+    cam_offer: Signal<Option<(String, Zone)>>,
+    cam_note: Status,
 }
 
 impl Editor {
@@ -96,6 +105,10 @@ impl Editor {
             track_mail: Arc::new(Mutex::new((None, None))),
             tracking: Signal::new(None),
             track_note: Signal::new(None),
+            cam_mail: Mailbox::default(),
+            cam_busy: Signal::new(None),
+            cam_offer: Signal::new(None),
+            cam_note: Signal::new(None),
         }
     }
 }
@@ -202,6 +215,8 @@ pub(super) fn open(clipper: &Clipper, clip: &Value) {
     editor.status.set(None);
     editor.clip_note.set(None);
     editor.track_note.set(None);
+    editor.cam_note.set(None);
+    editor.cam_offer.set(None);
     editor.preview_path.set(None);
     editor.preview_at.set(start);
     clipper.engine.borrow_mut().library.save_pending();
@@ -214,7 +229,53 @@ pub(super) fn open(clipper: &Clipper, clip: &Value) {
         let points = hub::clip_audio::loudness_fine(&path);
         mail.put((id, points));
     });
+    if wants_cam(clipper, clip) {
+        search_cam(clipper, clip);
+    }
     schedule_preview(clipper);
+}
+
+/// Si a este canal le falta marcar la cámara y nadie dijo que no tiene.
+fn wants_cam(clipper: &Clipper, clip: &Value) -> bool {
+    let regions = &clipper.form.values()["regions"][clip["source"].as_str().unwrap_or("")];
+    layout_of(clipper, clip) == "cam_top" && regions["cam"].is_null() && regions["sin_cam"] != true && clip["edit"].get("cam").is_none()
+}
+
+fn search_cam(clipper: &Clipper, clip: &Value) {
+    let editor = &clipper.editor;
+    let id = clip["id"].as_str().unwrap_or("").to_string();
+    if editor.cam_busy.get().as_deref() == Some(id.as_str()) {
+        return;
+    }
+    editor.cam_busy.set(Some(id.clone()));
+    editor.cam_note.set(None);
+    let (mail, path) = (editor.cam_mail.clone(), clipper.engine.borrow().library.file(clip));
+    std::thread::spawn(move || mail.put((id, hub::clip_track::find_cam(&path))));
+}
+
+fn find_cam(clipper: &Clipper) -> Result<Value, String> {
+    let clip = current(clipper).ok_or("No hay ningún clip abierto.")?;
+    search_cam(clipper, &clip);
+    Ok(Value::Null)
+}
+
+/// «Sí, es esa» la guarda para el canal; «No» deja de proponerla en los próximos clips.
+fn answer_cam(clipper: &Clipper, args: &Value) -> Result<Value, String> {
+    let (id, zone) = clipper.editor.cam_offer.get().ok_or("No hay ninguna cámara para confirmar.")?;
+    clipper.editor.cam_offer.set(None);
+    if clipper.current.get().as_deref() != Some(id.as_str()) {
+        return Ok(Value::Null);
+    }
+    if args["usar"] == true {
+        return save_zone(clipper, &json!({ "tipo": "cam", "zona": zone }));
+    }
+    let clip = current(clipper).ok_or("No hay ningún clip abierto.")?;
+    let source = clip["source"].as_str().unwrap_or("");
+    let mut regions = clipper.form.values()["regions"].clone();
+    regions[source]["sin_cam"] = json!(true);
+    clipper.form.set("regions", regions)?;
+    clipper.editor.cam_note.set(Some((true, "Listo, no se propone más en este canal. La podés marcar vos arrastrando.".to_string())));
+    Ok(Value::Null)
 }
 
 /// Guarda cambios pendientes, recoge resultados de hilos y dispara la vista previa de ffmpeg.
@@ -227,6 +288,18 @@ pub(super) fn tick(clipper: &Clipper) {
     if let Some((_, points)) = editor.wave_mail.take().filter(|(id, _)| clipper.current.get().as_deref() == Some(id.as_str())) {
         editor.wave.set(points);
         first_assembly(clipper);
+    }
+    if let Some((id, result)) = editor.cam_mail.take() {
+        if editor.cam_busy.get().as_deref() == Some(id.as_str()) {
+            editor.cam_busy.set(None);
+        }
+        if clipper.current.get().as_deref() == Some(id.as_str()) {
+            match result {
+                Ok(Some(zone)) => editor.cam_offer.set(Some((id, zone))),
+                Ok(None) => editor.cam_note.set(Some((true, "No se encontró una cámara en este clip. Si hay una, marcala arrastrando.".to_string()))),
+                Err(why) => editor.cam_note.set(Some((false, why))),
+            }
+        }
     }
     let (progress, found) = {
         let mut mail = editor.track_mail.locked();
@@ -357,6 +430,7 @@ pub(super) fn view(clipper: &Clipper) -> Value {
         "nota_clip": status(&editor.clip_note),
         "buscando_cara": tracking,
         "nota_cara": status(&editor.track_note),
+        "camara": json!({ "buscando": editor.cam_busy.get().is_some() && editor.cam_busy.get() == clipper.current.get(), "propuesta": editor.cam_offer.get().map(|(_, zone)| zone), "nota": status(&editor.cam_note) }),
         "subiendo": editor.uploading.get(),
         "musica_existe": music_exists,
         "puede_deshacer": can_undo,
@@ -378,6 +452,8 @@ pub(super) fn act(clipper: &Clipper, name: &str, args: &Value) -> Option<Result<
         "elegir_logo" => Some(pick_logo(clipper)),
         "cambiar_formato" => Some(change_layout(clipper, args)),
         "guardar_zona" => Some(save_zone(clipper, args)),
+        "buscar_camara" => Some(find_cam(clipper)),
+        "responder_camara" => Some(answer_cam(clipper, args)),
         "buscar_cara" => Some(find_face(clipper)),
         "alternar_seguir_cara" => Some(toggle_follow(clipper)),
         "agregar_nota" => Some(add_note(clipper, args)),
@@ -422,6 +498,7 @@ fn save_range(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     change_edit(clipper, |edit| {
         edit["in"] = json!(start);
         edit["out"] = json!(end);
+        edit.as_object_mut().map(|e| e.remove("range"));
     });
     Ok(Value::Null)
 }
@@ -829,7 +906,7 @@ fn first_assembly(clipper: &Clipper) {
     }
     let _ = assemble(clipper);
     let model = values["editor"]["model"].as_str().unwrap_or("small");
-    let ready = hub::whisper::engine_dir().is_some_and(|dir| hub::whisper::has_model(&dir, model));
+    let ready = hub::whisper::ready(model);
     // Solo si ya está instalado: nadie pidió bajar un modelo
     if ready && clip["edit"]["words"].is_null() && values["editor"]["subs"] != false {
         let _ = transcribe(clipper);
@@ -844,7 +921,7 @@ fn assemble(clipper: &Clipper) -> Result<Value, String> {
     }
     let note = &clipper.editor.clip_note;
     let Some((edit, done)) = hub::clip_auto::assemble(&clip["edit"], &wave, span(&clip).0) else {
-        note.set(Some((true, "No había silencios ni un grito que marcar: el clip quedó entero.".to_string())));
+        note.set(Some((true, "No había silencios para sacar ni un grito que marcar.".to_string())));
         return Ok(Value::Null);
     };
     change_edit(clipper, |old| *old = edit);

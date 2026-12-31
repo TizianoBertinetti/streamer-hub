@@ -63,7 +63,7 @@ La app no instala nada sola: en **Directo → Para revisar** dice qué falta. Lo
 
 | Para | Hace falta |
 |---|---|
-| Clipper | ffmpeg: `winget install Gyan.FFmpeg` |
+| Clipper | ffmpeg y el reconocimiento de voz: se bajan con el botón **Preparar el Clipper** |
 | Voces en línea | [Python](https://www.python.org/) y después `py -m pip install edge-tts` |
 | Voces neuronales, micrófono y subtítulos | Se bajan desde la app, cuando los pedís |
 | Personajes IA | Una clave tuya de Gemini u OpenAI |
@@ -128,6 +128,6 @@ cargo test --workspace
 
 ## Privacidad y licencia
 
-Tus datos quedan en tu PC y las claves se cifran con tu usuario de Windows. No hay estadísticas de uso. Con la cuenta de Kick conectada, tus eventos pasan por el relay; Personajes IA y las voces en línea mandan parte del chat a Gemini, OpenAI o Microsoft. El detalle está en [qué datos guarda y a dónde van](backend/POLITICA_DE_DATOS.md).
+Tus datos quedan en tu PC y las claves se cifran con tu usuario de Windows. No hay estadísticas de uso. Con la cuenta de Kick conectada, tus eventos pasan por el relay; Personajes IA y las voces en línea mandan parte del chat a Gemini, OpenAI o Microsoft. Si buscás historias para un video largo, el texto de lo que se dijo en ese stream va a la IA que elegiste. El detalle está en [qué datos guarda y a dónde van](backend/POLITICA_DE_DATOS.md).
 
 El código es [MIT](LICENSE) © Tiziano Bertinetti, con dos excepciones: el mod de RDR2 es GPL-3.0 (ver su [LEEME](backend/assets/mods/rdr2/LEEME.md)), y el `.exe` compilado se distribuye bajo GPL-3.0 porque incluye `espeak-ng`.

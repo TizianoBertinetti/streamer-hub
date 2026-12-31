@@ -4,8 +4,51 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 pub const PROVIDERS: [(&str, &str); 2] = [("gemini", "Gemini"), ("openai", "OpenAI")];
-pub const GEMINI_MODELS: [&str; 3] = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview"];
-pub const OPENAI_MODELS: [&str; 4] = ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-5-mini"];
+
+/// Un modelo y lo que cuesta, en dólares por millón de tokens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Model {
+    pub id: &'static str,
+    pub input: f64,
+    pub output: f64,
+    /// Google deja usarlo sin pagar, con un tope por día.
+    pub free: bool,
+    /// Desde cuántos tokens de pedido sale el doble la entrada y una vez y media la salida.
+    pub long_from: Option<usize>,
+}
+
+/// Cuándo se miraron los precios. Salen de aistudio.google.com/docs/pricing y developers.openai.com/api/docs/pricing.
+pub const PRICES_CHECKED: &str = "31/12/2026";
+/// Del más barato al más caro. `gemini-3.8-flash` lleva el precio que rige desde el 1/1/2027.
+pub const GEMINI_MODELS: [Model; 5] = [
+    Model { id: "gemini-3.1-flash-lite", input: 0.25, output: 1.5, free: true, long_from: None },
+    Model { id: "gemini-3.5-flash-lite", input: 0.3, output: 2.5, free: true, long_from: None },
+    Model { id: "gemini-3.8-flash", input: 1.5, output: 7.5, free: true, long_from: None },
+    Model { id: "gemini-4-hydrogen", input: 1.5, output: 7.5, free: true, long_from: None },
+    Model { id: "gemini-3.1-pro-preview", input: 2.0, output: 12.0, free: false, long_from: Some(200_000) },
+];
+pub const OPENAI_MODELS: [Model; 3] = [
+    Model { id: "gpt-6-luna", input: 0.1, output: 0.5, free: false, long_from: Some(272_000) },
+    Model { id: "gpt-6.1-terra", input: 1.0, output: 5.0, free: false, long_from: Some(272_000) },
+    Model { id: "gpt-6.2-sol", input: 2.0, output: 10.0, free: false, long_from: Some(272_000) },
+];
+pub const GEMINI_DEFAULT: &str = "gemini-3.8-flash";
+pub const OPENAI_DEFAULT: &str = "gpt-6-luna";
+/// OpenAI ya los apagó o los apaga el 14/1/2027.
+const OPENAI_RETIRED: [&str; 5] = ["gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini", "gpt-5-mini", "gpt-5-mini-2025-08-07"];
+
+impl Model {
+    /// Cuánto sale un pedido, en dólares.
+    pub fn cost(&self, input: usize, output: usize) -> f64 {
+        let (more_in, more_out) = if self.long_from.is_some_and(|from| input > from) { (2.0, 1.5) } else { (1.0, 1.0) };
+        (input as f64 * self.input * more_in + output as f64 * self.output * more_out) / 1e6
+    }
+}
+
+/// Los modelos del servicio elegido.
+pub fn models(cfg: &Value) -> &'static [Model] {
+    if cfg["provider"] == "openai" { &OPENAI_MODELS } else { &GEMINI_MODELS }
+}
 const OPENAI_URL: &str = "https://api.openai.com/v1";
 const TIMEOUT: Duration = Duration::from_secs(40);
 const MAX_TOKENS: u32 = 400;
@@ -24,13 +67,13 @@ pub struct Turn {
 fn openai_reasoning(model: &str) -> bool {
     let name = model.to_lowercase();
     let name = name.rsplit('/').next().unwrap_or("");
-    ["o1", "o3", "o4", "gpt-5"].iter().any(|prefix| name.starts_with(prefix))
+    ["o1", "o3", "o4", "gpt-5", "gpt-6"].iter().any(|prefix| name.starts_with(prefix))
 }
 
 pub fn build_gemini(system: &str, messages: &[Turn], model: &str, temperature: f64, moderate: bool) -> (String, Value) {
     let contents: Vec<Value> = messages.iter().map(|m| json!({ "role": if m.assistant { "model" } else { "user" }, "parts": [{ "text": m.text }] })).collect();
     let mut config = json!({ "temperature": temperature, "maxOutputTokens": LONG_MAX_TOKENS });
-    if model.starts_with("gemini-3") {
+    if ["gemini-3", "gemini-4", "gemini-helium"].iter().any(|family| model.starts_with(family)) {
         config["thinkingConfig"] = json!({ "thinkingLevel": "low" });
     }
     let mut body = json!({ "systemInstruction": { "parts": [{ "text": system }] }, "contents": contents, "generationConfig": config });
@@ -43,7 +86,14 @@ pub fn build_gemini(system: &str, messages: &[Turn], model: &str, temperature: f
 /// El modelo elegido, o el primero de la lista si quedó uno viejo.
 pub fn gemini_model(cfg: &Value) -> String {
     let model = cfg["gemini_model"].as_str().unwrap_or("").trim();
-    if model.is_empty() || model.starts_with("gemini-1") || model.starts_with("gemini-2") { GEMINI_MODELS[0].to_string() } else { model.to_string() }
+    if model.is_empty() || model.starts_with("gemini-1") || model.starts_with("gemini-2") { GEMINI_DEFAULT.to_string() } else { model.to_string() }
+}
+
+/// Lo mismo para OpenAI. Con una dirección propia el nombre lo decide ese servicio: no se toca.
+pub fn openai_model(cfg: &Value) -> String {
+    let model = cfg["openai_model"].as_str().unwrap_or("").trim();
+    let own = !cfg["openai_base"].as_str().unwrap_or("").trim().is_empty();
+    if model.is_empty() || (!own && OPENAI_RETIRED.contains(&model)) { OPENAI_DEFAULT.to_string() } else { model.to_string() }
 }
 
 fn error_text(error: &Value) -> Option<String> {
@@ -84,6 +134,10 @@ pub fn build_openai(system: &str, messages: &[Turn], model: &str, temperature: f
     let mut body = json!({ "model": model, "messages": list });
     if openai_reasoning(model) {
         body["max_completion_tokens"] = json!(LONG_MAX_TOKENS);
+        if model.starts_with("gpt-6") {
+            // En el chat importa contestar rápido
+            body["reasoning_effort"] = json!("low");
+        }
     } else {
         body["temperature"] = json!(temperature);
         body["max_completion_tokens"] = json!(MAX_TOKENS);
@@ -149,6 +203,41 @@ async fn post(client: &reqwest::Client, url: &str, body: &Value, header: (&str, 
     Err(http_error_text(status.as_u16(), &error_text(&data["error"]).unwrap_or_default()))
 }
 
+/// Un pedido largo que se contesta con JSON (el guion de un video). `cfg` son los ajustes de los Personajes IA,
+/// con las claves todavía cifradas: se descifran recién acá.
+pub async fn complete_json(cfg: &Value, system: &str, text: &str) -> Result<String, String> {
+    const LONG_TIMEOUT: Duration = Duration::from_secs(300);
+    const ANSWER_TOKENS: u32 = 32_768;
+    let client = reqwest::Client::builder().timeout(LONG_TIMEOUT).build().map_err(|e| e.to_string())?;
+    let turns = [Turn { assistant: false, text: text.to_string() }];
+    let field = |key: &str| cfg[key].as_str().unwrap_or("").trim();
+    if cfg["provider"] == "openai" {
+        let key = crate::secret::reveal(field("openai_key"));
+        let (url, mut body) = build_openai(system, &turns, &openai_model(cfg), 0.6, field("openai_base"));
+        body["max_completion_tokens"] = json!(ANSWER_TOKENS);
+        if body["reasoning_effort"].is_string() {
+            body["reasoning_effort"] = json!("medium");
+        }
+        body["response_format"] = json!({ "type": "json_object" });
+        return parse_openai(&post(&client, &url, &body, ("Authorization", format!("Bearer {key}"))).await?);
+    }
+    let (url, mut body) = build_gemini(system, &turns, &gemini_model(cfg), 0.6, false);
+    let config = &mut body["generationConfig"];
+    config["maxOutputTokens"] = json!(ANSWER_TOKENS);
+    config["responseMimeType"] = json!("application/json");
+    if config["thinkingConfig"].is_object() {
+        // Encontrar una historia en horas de charla necesita pensar un poco más que una respuesta de chat
+        config["thinkingConfig"]["thinkingLevel"] = json!("medium");
+    }
+    parse_gemini(&post(&client, &url, &body, ("x-goog-api-key", crate::secret::reveal(field("gemini_key")))).await?)
+}
+
+/// Si ya hay una clave cargada para la IA elegida, su nombre.
+pub fn ready_provider(cfg: &Value) -> Option<&'static str> {
+    let (field, name) = if cfg["provider"] == "openai" { ("openai_key", "OpenAI") } else { ("gemini_key", "Gemini") };
+    cfg[field].as_str().filter(|k| !k.trim().is_empty()).map(|_| name)
+}
+
 /// La respuesta de la IA según los ajustes, con las claves ya descifradas.
 pub async fn complete(cfg: &Value, system: &str, messages: &[Turn]) -> Result<String, String> {
     let client = reqwest::Client::builder().timeout(TIMEOUT).build().map_err(|e| e.to_string())?;
@@ -160,10 +249,9 @@ pub async fn complete(cfg: &Value, system: &str, messages: &[Turn]) -> Result<St
         if key.is_empty() {
             return Err("falta la clave de OpenAI (IA y chat)".to_string());
         }
-        let model = text_of("openai_model");
         let base = text_of("openai_base");
         let auth = || ("Authorization", format!("Bearer {key}"));
-        let (url, body) = build_openai(system, messages, if model.is_empty() { OPENAI_MODELS[0] } else { &model }, temperature, &base);
+        let (url, body) = build_openai(system, messages, &openai_model(cfg), temperature, &base);
         let text = parse_openai(&post(&client, &url, &body, auth()).await?)?;
         if moderate {
             // Si la moderación no anda, no se dice nada: falla cerrado
@@ -222,9 +310,34 @@ mod tests {
     }
 
     #[test]
+    fn sabe_si_hay_una_clave_cargada() {
+        assert_eq!(ready_provider(&json!({ "provider": "gemini", "gemini_key": "x" })), Some("Gemini"));
+        assert_eq!(ready_provider(&json!({ "provider": "openai", "gemini_key": "x", "openai_key": " " })), None);
+    }
+
+    #[test]
     fn explica_los_errores() {
         assert!(http_error_text(401, "").starts_with("la clave no sirve"));
         assert!(http_error_text(429, "quota").contains("(429: quota)"));
-        assert_eq!(gemini_model(&json!({ "gemini_model": "gemini-2.5-flash" })), GEMINI_MODELS[0]);
+        assert_eq!(gemini_model(&json!({ "gemini_model": "gemini-2.5-flash" })), GEMINI_DEFAULT);
+    }
+
+    #[test]
+    fn los_modelos_apagados_pasan_al_que_los_reemplaza() {
+        assert_eq!(openai_model(&json!({ "openai_model": "gpt-4.1-mini" })), OPENAI_DEFAULT);
+        assert_eq!(openai_model(&json!({ "openai_model": "gpt-4.1-mini", "openai_base": "https://otro.test/v1" })), "gpt-4.1-mini");
+        assert_eq!(openai_model(&json!({ "openai_model": "gpt-6.2-sol" })), "gpt-6.2-sol");
+        let body = build_openai("s", &turns(), OPENAI_DEFAULT, 1.0, "").1;
+        assert!(body.get("temperature").is_none() && body["reasoning_effort"] == "low");
+    }
+
+    #[test]
+    fn calcula_lo_que_sale_un_pedido() {
+        for list in [&GEMINI_MODELS[..], &OPENAI_MODELS[..]] {
+            assert!(list.windows(2).all(|m| m[0].cost(1000, 200) <= m[1].cost(1000, 200)), "van del más barato al más caro");
+        }
+        let luna = OPENAI_MODELS[0];
+        assert!((luna.cost(1_000_000, 0) - 0.2).abs() < 1e-9 && (luna.cost(100_000, 10_000) - 0.015).abs() < 1e-9);
+        assert!(GEMINI_MODELS.iter().any(|m| m.id == GEMINI_DEFAULT) && OPENAI_MODELS.iter().any(|m| m.id == OPENAI_DEFAULT));
     }
 }

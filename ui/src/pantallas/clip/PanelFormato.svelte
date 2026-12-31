@@ -23,6 +23,8 @@
   let plantillaIndice = $state(0);
   let nombrePlantilla = $state("");
 
+  const propuesta = $derived(formato === "cam_top" ? ed.camara?.propuesta : null);
+
   $effect(() => {
     if (tiposActivos.length && !tiposActivos.includes(tipoZona)) tipoZona = tiposActivos[0];
   });
@@ -89,6 +91,18 @@
       }
     }
 
+    if (propuesta) {
+      const a = place(propuesta);
+      ctx.save();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#000";
+      ctx.strokeRect(a.x, a.y, a.w, a.h);
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = "#fff";
+      ctx.strokeRect(a.x, a.y, a.w, a.h);
+      ctx.restore();
+    }
+
     const cs = getComputedStyle(canvasZonas);
     const vivo = cs.getPropertyValue("--vivo").trim() || "#e5484d";
     const bien = cs.getPropertyValue("--bien").trim() || "#3b82f6";
@@ -127,6 +141,7 @@
     formato;
     tipoZona;
     zonaViva;
+    propuesta;
     d?.ajustes?.regions;
     dibujarZonas();
   });
@@ -193,6 +208,16 @@
   </select>
 </Campo>
 
+{#if propuesta}
+  <div class="pregunta">
+    <p>¿Lo marcado con rayas es tu cámara?</p>
+    <div class="fila">
+      <button class="principal chico" onclick={() => pedir("responder_camara", { usar: true }, "Cámara guardada para este canal")}>Sí, usarla</button>
+      <button class="chico" onclick={() => pedir("responder_camara", { usar: false })}>No</button>
+    </div>
+  </div>
+{/if}
+
 {#if tiposActivos.length}
   {#if tiposActivos.length > 1}
     <div class="fila">
@@ -205,7 +230,9 @@
   <div class="fila">
     <button class="chico" onclick={capturarCuadro}>Usar el cuadro actual</button>
     <button class="chico" disabled={!zona(tipoZona)} onclick={() => pedir("guardar_zona", { tipo: tipoZona, zona: null })}>Borrar zona</button>
+    {#if formato === "cam_top" && !propuesta}<button class="chico" disabled={ed.camara?.buscando} onclick={() => pedir("buscar_camara")}>{ed.camara?.buscando ? "Buscando la cámara…" : "Buscar mi cámara"}</button>{/if}
   </div>
+  {#if formato === "cam_top" && ed.camara?.nota}<p class={ed.camara.nota.bien ? "nota" : "alerta"}>{ed.camara.nota.texto}</p>{/if}
 {/if}
 <p class="nota">{notaZona(formato)}</p>
 
@@ -237,5 +264,7 @@
 
 <style>
   .zonas { display: block; width: 100%; aspect-ratio: 16 / 9; background: #111; cursor: crosshair; touch-action: none; }
+  .pregunta { display: grid; gap: 8px; padding: 10px; background: var(--cabeza); border: 1px solid var(--linea-fuerte); }
+  .pregunta p { margin: 0; font-weight: 600; }
   form { padding: 0 !important; background: none; border: 0; }
 </style>

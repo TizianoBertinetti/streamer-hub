@@ -9,6 +9,7 @@ use crate::clip_audio::{self, VoicePeak};
 use crate::clip_sources::{clean_slug, cut_segments, finish_clip, parse_master, parse_media, parse_time, pick_variant, Segment};
 use crate::clipper::{clip_id, message_weight, thresholds, ClipEvent, Moment, REACTION};
 use crate::summary::now_secs;
+use crate::whisper::Whisper;
 use futures_util::future::BoxFuture;
 use futures_util::{stream, FutureExt as _, StreamExt as _};
 use regex::Regex;
@@ -50,7 +51,7 @@ const CLIP_LAG: f64 = 15.0;
 const PEOPLE_BONUS: f64 = 0.8;
 /// Páginas de clips que se miran como mucho (20 por página).
 const CLIP_PAGES: usize = 15;
-pub const MODES: [(&str, &str); 5] = [("fuertes", "Todos los momentos fuertes"), ("muy_fuertes", "Solo los muy fuertes"), ("10", "Los 10 mejores"), ("20", "Los 20 mejores"), ("30", "Los 30 mejores")];
+pub const MODES: [(&str, &str); 8] = [("auto", "Los mejores, según el largo"), ("recopilacion_10", "Una recopilación de unos 10 minutos"), ("recopilacion_20", "Una recopilación de unos 20 minutos"), ("fuertes", "Todos los momentos fuertes"), ("muy_fuertes", "Solo los muy fuertes"), ("10", "Los 10 mejores"), ("20", "Los 20 mejores"), ("30", "Los 30 mejores")];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Vod {
@@ -59,6 +60,8 @@ pub struct Vod {
     pub start: f64,
     pub duration: f64,
     pub source: String,
+    /// El idioma que el canal le puso al directo, como lo escribe Kick («Spanish»).
+    pub language: String,
     pub thumb: String,
     pub live: bool,
     pub views: i64,
@@ -84,6 +87,8 @@ pub struct VodScan {
     pub people: bool,
     /// Lo aprendido del canal: cuánto valen el chat y la voz (1 es neutro).
     pub taste: (f64, f64),
+    /// El modelo y el idioma para escuchar lo que se dice (`None`: no usarlo).
+    pub talk: Option<(String, String)>,
 }
 
 /// Link de un VOD -> (canal o "", uuid). Si es solo un canal -> (canal, "").
@@ -125,6 +130,7 @@ pub fn parse_vod(item: &Value, channel: Option<&Value>) -> Vod {
         start: live["start_time"].as_str().or(live["created_at"].as_str()).and_then(start_time).unwrap_or(0.0),
         duration: live["duration"].as_f64().unwrap_or(0.0) / 1000.0,
         source: text(&item["source"]),
+        language: text(&live["language"]),
         thumb: thumb["src"].as_str().or(thumb.as_str()).unwrap_or("").to_string(),
         live: live["is_live"].as_bool().unwrap_or(false),
         views: video["views"].as_i64().or(item["views"].as_i64()).unwrap_or(0),
@@ -154,6 +160,24 @@ fn floor_of(sensitivity: &str) -> f64 {
         "alta" => 1.4,
         _ => 1.8,
     }
+}
+
+/// «Según el largo»: unos cuatro clips por hora, nunca menos de 5 ni más de 20. Lo demás queda como está.
+pub fn resolve_mode(mode: &str, seconds: f64) -> String {
+    if let Some(minutes) = crate::clip_long::minutes_of(mode) {
+        return ((minutes as f64 * 60.0 / crate::clip_long::MOMENT_SECONDS).round() as usize).to_string();
+    }
+    if mode == "auto" { ((seconds / 900.0).round() as usize).clamp(5, 20).to_string() } else { mode.to_string() }
+}
+
+/// Qué tan chico es el chat de este stream (de 0,4 a 1): la vara se mide con la gente que junta en sus mejores momentos.
+fn crowd_scale(samples: &[(f64, f64, usize)], sensitivity: &str) -> (usize, f64) {
+    let most = thresholds(sensitivity).2;
+    let mut people: Vec<usize> = samples.iter().map(|s| s.2).collect();
+    people.sort_unstable();
+    let busy = people.get(people.len() * 98 / 100).copied().unwrap_or(0);
+    let wanted = busy.clamp(2.min(most), most);
+    (wanted, wanted as f64 / most as f64)
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -194,20 +218,23 @@ pub fn voice_series(seconds: &BTreeMap<i64, f64>, start: f64, end: f64) -> Vec<O
 
 /// `samples`: (hora, ritmo, personas) ordenadas.
 pub fn find_peaks(samples: &[(f64, f64, usize)], sensitivity: &str) -> Vec<ChatPeak> {
+    peaks_with(samples, sensitivity, crowd_scale(samples, sensitivity))
+}
+
+fn peaks_with(samples: &[(f64, f64, usize)], sensitivity: &str, (min_people, scale): (usize, f64)) -> Vec<ChatPeak> {
     if samples.len() < 5 {
         return Vec::new();
     }
     let times: Vec<f64> = samples.iter().map(|s| s.0).collect();
     let rates: Vec<f64> = samples.iter().map(|s| s.1).collect();
     let floor = floor_of(sensitivity);
-    let (_, min_weight, min_people) = thresholds(sensitivity);
-    let min_rate = min_weight / 6.0;
+    let (min_rate, lowest) = (thresholds(sensitivity).1 / 6.0 * scale, MIN_RATE * scale);
     let step = (times[times.len() - 1] - times[0]) / (times.len() - 1) as f64;
     let mut groups: Vec<(f64, ChatPeak)> = Vec::new();
     for (t, rate, people) in samples.iter().copied() {
         let low = times.partition_point(|x| *x < t - LOCAL);
         let high = times.partition_point(|x| *x <= t + LOCAL);
-        let base = median(&rates[low..high]).max(MIN_RATE);
+        let base = median(&rates[low..high]).max(lowest);
         let ratio = rate / base;
         if ratio < floor || rate < min_rate || people < min_people {
             continue;
@@ -363,14 +390,58 @@ fn combine_all(chat: &[ChatPeak], voices: &[VoicePeak], extra: &[Picked]) -> Vec
     candidates
 }
 
-/// Elige según `mode`: los fuertes, los muy fuertes o los N mejores, sin dos que muestren lo mismo.
-fn choose(mut candidates: Vec<Picked>, mode: &str) -> Vec<Picked> {
-    let count = mode.parse::<usize>().ok();
-    let minimum = match mode {
+fn minimum_of(mode: &str) -> f64 {
+    match mode {
         "fuertes" => STRONG,
         "muy_fuertes" => VERY_STRONG,
         _ => f64::MIN,
-    };
+    }
+}
+
+/// Un clip ya cortado, antes de decidir si queda.
+pub(crate) struct Cut {
+    pub moment: Moment,
+    pub path: PathBuf,
+    pub duration: f64,
+    pub words: Option<Vec<crate::whisper::Word>>,
+}
+
+/// Cuántos cortar para después quedarse con los mejores por lo que se dice.
+pub(crate) fn pool(mode: &str) -> String {
+    mode.parse::<usize>().map_or_else(|_| mode.to_string(), |n| (n + n.div_ceil(2)).to_string())
+}
+
+/// Escucha cada clip y se queda con los mejores según `mode`. Los que no entran se borran del disco: se acaban de cortar.
+pub(crate) async fn keep_the_best(mut cuts: Vec<Cut>, mode: &str, whisper: &Whisper, talk: &(String, String), cancel: &AtomicBool, status: &(dyn Fn(String, Option<f64>) + Sync)) -> Vec<Cut> {
+    let total = cuts.len();
+    let mut scored = Vec::with_capacity(total);
+    for (done, mut cut) in cuts.drain(..).enumerate() {
+        status(format!("Escuchando lo que se dice… {done} de {total}"), Some(done as f64 / total as f64));
+        if !cancel.load(Ordering::Relaxed) {
+            cut.words = crate::clip_sources::transcribe(whisper, &cut.path, &talk.0, &talk.1, true).await.ok();
+        }
+        let shout = !cut.moment.reasons.iter().any(|r| r == "chat" || r == "people");
+        let boost = cut.words.as_ref().map_or(1.0, |words| crate::clip_talk::study(words, cut.duration, cut.moment.before, shout).boost);
+        scored.push((cut.moment.score * boost, cut));
+    }
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let count = mode.parse::<usize>().unwrap_or(usize::MAX);
+    let (mut kept, mut gone) = (Vec::new(), Vec::new());
+    for (score, cut) in scored {
+        if kept.len() < count && score >= minimum_of(mode) { kept.push(cut) } else { gone.push(cut) }
+    }
+    for cut in gone {
+        let _ = tokio::fs::remove_file(&cut.path).await;
+        let _ = tokio::fs::remove_file(cut.path.with_extension("jpg")).await;
+    }
+    kept.sort_by(|a, b| a.moment.t.total_cmp(&b.moment.t));
+    kept
+}
+
+/// Elige según `mode`: los fuertes, los muy fuertes o los N mejores, sin dos que muestren lo mismo.
+fn choose(mut candidates: Vec<Picked>, mode: &str) -> Vec<Picked> {
+    let count = mode.parse::<usize>().ok();
+    let minimum = minimum_of(mode);
     candidates.retain(|c| c.score >= minimum);
     candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut chosen: Vec<Picked> = Vec::new();
@@ -445,26 +516,89 @@ pub async fn find_vods(text: &str) -> Result<Vec<Vod>, String> {
     }
     let http = client()?;
     let fail = |code: Option<u16>| if code == Some(404) { "No existe ese canal o VOD.".to_string() } else { "No se pudo leer Kick.".to_string() };
-    if !uuid.is_empty() {
-        return Ok(vec![parse_vod(&get_json(&http, &format!("https://kick.com/api/v1/video/{uuid}")).await.map_err(fail)?, None)]);
+    if slug.is_empty() {
+        // Kick ya no deja pedir un video suelto solo por su id: hace falta saber de qué canal es
+        let found = get_json(&http, &format!("https://kick.com/api/v1/video/{uuid}")).await;
+        return found.map(|v| vec![parse_vod(&v, None)]).map_err(|_| "Ese link no dice de qué canal es. Copialo desde la página del canal (kick.com/canal/videos/…).".to_string());
     }
     let info = get_json(&http, &format!("https://kick.com/api/v2/channels/{slug}")).await.map_err(fail)?;
     let channel = json!({ "id": info["id"], "slug": slug, "user": { "username": info["user"]["username"].as_str().unwrap_or(&slug) } });
     let items = get_json(&http, &format!("https://kick.com/api/v2/channels/{slug}/videos")).await.map_err(fail)?;
-    Ok(items.as_array().into_iter().flatten().map(|item| parse_vod(item, Some(&channel))).filter(|v| !v.source.is_empty() && !v.live && v.duration > 0.0).collect())
+    Ok(items.as_array().into_iter().flatten().map(|item| parse_vod(item, Some(&channel))).filter(|v| !v.uuid.is_empty() && !v.live && v.duration > 0.0).collect::<Vec<_>>()).and_then(|list| only(list, &uuid))
+}
+
+/// De los VODs del canal, el del link (o todos, si se escribió solo el canal).
+fn only(list: Vec<Vod>, uuid: &str) -> Result<Vec<Vod>, String> {
+    if uuid.is_empty() {
+        return Ok(list);
+    }
+    let one: Vec<Vod> = list.into_iter().filter(|v| v.uuid.eq_ignore_ascii_case(uuid)).collect();
+    if one.is_empty() { Err("Ese VOD no está entre los últimos del canal: puede que Kick ya lo haya borrado.".to_string()) } else { Ok(one) }
+}
+
+/// La dirección del video, sacada de la página pública del VOD: Kick dejó de mandarla en su lista.
+fn page_source(html: &str) -> Option<String> {
+    static VIDEO: OnceLock<Regex> = OnceLock::new();
+    let re = VIDEO.get_or_init(|| Regex::new(r#"property="og:video" content="(https://[a-z0-9.\-]+\.kick\.com/[^"]+\.m3u8[^"]*)""#).expect("expresión fija"));
+    Some(re.captures(html)?[1].replace("&amp;", "&"))
 }
 
 type Emit = Arc<dyn Fn(ClipEvent) + Send + Sync>;
 
 struct Job {
     scan: VodScan,
+    whisper: Whisper,
     http: reqwest::Client,
     cancel: Arc<AtomicBool>,
     emit: Emit,
     progress: Mutex<BTreeMap<&'static str, f64>>,
+    source: tokio::sync::OnceCell<String>,
 }
 
 impl Job {
+    /// La lista maestra del video y su dirección.
+    async fn master(&self) -> Result<(String, &str), String> {
+        let vod = &self.scan.vod;
+        let find = || async {
+            if !vod.source.is_empty() {
+                return Ok(vod.source.clone());
+            }
+            let page = get_bytes(&self.http, &format!("https://kick.com/{}/videos/{}", vod.slug, vod.uuid)).await.map_err(|code| if code == Some(404) { "Kick ya borró este VOD." } else { "No se pudo abrir la página del VOD." })?;
+            page_source(&String::from_utf8_lossy(&page)).ok_or_else(|| "Kick no deja ver este VOD: puede ser solo para suscriptores.".to_string())
+        };
+        let url = self.source.get_or_try_init(find).await?;
+        let text = get_bytes(&self.http, url).await.map_err(|_| "No se pudo abrir el VOD.")?;
+        Ok((String::from_utf8_lossy(&text).into_owned(), url))
+    }
+
+    /// Lo que se dijo, según los subtítulos que publica Kick. `None` si no están en ese idioma o no coinciden con el video.
+    async fn captions(&self, language: &str, start: f64, end: f64) -> Option<Vec<crate::whisper::Word>> {
+        use crate::clip_captions::{cues, track, words, Cue};
+        let (master, url) = self.master().await.ok()?;
+        let segments = self.segments(&crate::clip_sources::join_url(url, &track(&master, language)?)).await;
+        let total = segments.len();
+        let tasks: Vec<BoxFuture<'_, Option<Vec<Cue>>>> = segments.into_iter().map(|segment| async move {
+            for attempt in 0..3u64 {
+                if self.cancelled() {
+                    return None;
+                }
+                if let Ok(data) = get_bytes(&self.http, &segment.uri).await {
+                    let found = cues(&String::from_utf8_lossy(&data));
+                    // Si el directo se cortó y volvió, el reloj de los textos puede no ser el del video
+                    let expected = segment.at? - start;
+                    return found.iter().all(|(at, _)| (at - expected).abs() < 90.0).then_some(found);
+                }
+                tokio::time::sleep(Duration::from_secs(1 + attempt)).await;
+            }
+            None
+        }.boxed()).collect();
+        let found: Vec<Option<Vec<Cue>>> = stream::iter(tasks).buffered(WORKERS).collect().await;
+        let read = found.iter().flatten().count();
+        let words = words(&found.into_iter().flatten().flatten().collect::<Vec<_>>());
+        // Con huecos, o casi sin palabras, conviene transcribir
+        (read * 100 >= total * 97 && words.len() as f64 > (end - start) / 60.0 * 5.0).then_some(words)
+    }
+
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
@@ -687,8 +821,8 @@ impl Job {
     async fn work(&self) -> Result<String, String> {
         let vod = &self.scan.vod;
         self.status("Abriendo el VOD…", None);
-        let master = get_bytes(&self.http, &vod.source).await.map_err(|_| "No se pudo abrir el VOD.")?;
-        let variants = parse_master(&String::from_utf8_lossy(&master), &vod.source);
+        let (master, url) = self.master().await?;
+        let variants = parse_master(&master, url);
         let variant = pick_variant(&variants, &self.scan.quality).ok_or("El VOD no trae video.")?;
         let segments = self.segments(&variant.url).await;
         let (first, last) = (segments.first().ok_or("El VOD no trae la hora de cada pedazo de video.")?, segments.last().ok_or("El VOD no trae video.")?);
@@ -718,15 +852,19 @@ impl Job {
         self.status("Buscando los mejores momentos…", None);
         let chat_peaks = if chat_ok { find_peaks(&samples, &self.scan.sensitivity) } else { Vec::new() };
         let voice_peaks = clip_audio::find_voice_peaks(&seconds, &self.scan.sensitivity);
-        let picked = combine_with(&chat_peaks, &voice_peaks, &people, &self.scan.mode, self.scan.taste);
+        let mode = resolve_mode(&self.scan.mode, end - start);
+        // Con el reconocimiento instalado se cortan algunos de más y decide lo que se dice
+        let talk = self.scan.talk.as_ref().filter(|(model, _)| crate::whisper::ready(model));
+        let picked = combine_with(&chat_peaks, &voice_peaks, &people, &if talk.is_some() { pool(&mode) } else { mode.clone() }, self.scan.taste);
         if picked.is_empty() {
             return Ok("No se encontraron momentos fuertes en este VOD.".to_string());
         }
         self.status(format!("Leyendo el chat de {} momento(s)…", picked.len()), Some(0.0));
         let tasks: Vec<BoxFuture<'_, Moment>> = picked.iter().map(|p| self.refine(*p, start, end).boxed()).collect();
         let moments: Vec<Moment> = stream::iter(tasks).buffered(WORKERS).collect().await;
-        for moment in &moments {
-            (self.emit)(ClipEvent::VodMoment { at: moment.t - start, label: moment.label.clone() });
+        let found = |moment: &Moment| (self.emit)(ClipEvent::VodMoment { at: moment.t - start, label: moment.label.clone() });
+        if talk.is_none() {
+            moments.iter().for_each(found);
         }
         if self.cancelled() {
             return Err("Cancelado.".to_string());
@@ -735,7 +873,8 @@ impl Job {
         tokio::fs::create_dir_all(&self.scan.folder).await.map_err(|e| e.to_string())?;
         let total = moments.len();
         self.status(format!("Cortando clips… 0 de {total}"), Some(0.0));
-        let (mut cut, mut done) = (0, 0);
+        let (mut cuts, mut cut, mut done) = (Vec::new(), 0, 0);
+        let ready = |c: Cut| (self.emit)(ClipEvent::VodClip { vod: json!({ "uuid": vod.uuid, "at": ((c.moment.t - start) * 10.0).round() / 10.0, "title": vod.title }), moment: Box::new(c.moment), path: c.path, duration: c.duration, name: vod.name.clone(), words: c.words });
         let tasks: Vec<CutTask<'_>> = moments
             .iter()
             .map(|m| {
@@ -750,24 +889,165 @@ impl Job {
             self.status(format!("Cortando clips… {done} de {total}"), Some(done as f64 / total as f64));
             if let Some((path, duration)) = result {
                 cut += 1;
-                (self.emit)(ClipEvent::VodClip { moment: Box::new(moment.clone()), path, duration, name: vod.name.clone(), vod: json!({ "uuid": vod.uuid, "at": ((moment.t - start) * 10.0).round() / 10.0, "title": vod.title }) });
+                let clip = Cut { moment: moment.clone(), path, duration, words: None };
+                if talk.is_some() { cuts.push(clip) } else { ready(clip) }
             }
         }
         let _ = tokio::fs::remove_dir_all(&temp).await;
+        let mut total = total;
+        if let Some(talk) = talk {
+            let best = keep_the_best(cuts, &mode, &self.whisper, talk, &self.cancel, &|text, fraction| self.status(text, fraction)).await;
+            (cut, total) = (best.len(), best.len());
+            best.iter().for_each(|c| found(&c.moment));
+            best.into_iter().for_each(ready);
+        }
         if self.cancelled() {
             return Err("Cancelado.".to_string());
         }
         let both = picked.iter().filter(|p| p.chat.is_some() && p.voice.is_some()).count();
         let alone = picked.iter().filter(|p| p.voice.is_some() && p.chat.is_none()).count();
-        let detail = if self.scan.voice && !seconds.is_empty() { format!(" ({both} con chat y voz, {alone} solo por la voz)") } else { String::new() };
+        let detail = match talk {
+            Some(_) => format!(" (elegidos entre {done} por el chat, la voz y lo que se dijo)"),
+            None if self.scan.voice && !seconds.is_empty() => format!(" ({both} con chat y voz, {alone} solo por la voz)"),
+            None => String::new(),
+        };
         Ok(format!("Listo: {cut} clip(s) de {total} momento(s){detail}."))
     }
 }
 
+/// Cuánto audio se transcribe por vez.
+const HEAR_CHUNK: f64 = 600.0;
+
+impl Job {
+    /// Baja esos pedazos a un archivo. Devuelve la hora real en la que arranca.
+    async fn download(&self, segments: &[Segment], dest: &std::path::Path) -> Result<f64, String> {
+        let tasks: Vec<BoxFuture<'_, Option<Vec<u8>>>> = segments.iter().map(|segment| async move {
+            for attempt in 0..4u64 {
+                if self.cancelled() {
+                    return None;
+                }
+                if let Ok(data) = get_bytes(&self.http, &segment.uri).await {
+                    return Some(data);
+                }
+                tokio::time::sleep(Duration::from_secs(1 + attempt)).await;
+            }
+            None
+        }.boxed()).collect();
+        let mut parts = stream::iter(tasks).buffered(WORKERS);
+        let mut file = tokio::fs::File::create(dest).await.map_err(|e| e.to_string())?;
+        while let Some(data) = parts.next().await {
+            let data = data.ok_or_else(|| if self.cancelled() { "Cancelado." } else { "Kick cortó la descarga del video." })?;
+            tokio::io::AsyncWriteExt::write_all(&mut file, &data).await.map_err(|e| e.to_string())?;
+        }
+        tokio::io::AsyncWriteExt::flush(&mut file).await.map_err(|e| e.to_string())?;
+        Ok(segments.first().and_then(|s| s.at).unwrap_or(0.0))
+    }
+
+    /// Todo lo que se dijo en el VOD, y el volumen de cada segundo.
+    async fn hear_all(&self, segments: &[Segment], start: f64, folder: &std::path::Path) -> Result<(Vec<crate::whisper::Word>, BTreeMap<i64, f64>), String> {
+        let end = segments.last().map_or(start, |s| s.at.unwrap_or(start) + s.duration);
+        let (mut words, mut points, mut index) = (Vec::new(), Vec::new(), 0);
+        while index < segments.len() {
+            let from = segments[index].at.unwrap_or(start);
+            let next = segments[index..].iter().position(|s| s.at.unwrap_or(start) - from >= HEAR_CHUNK).map_or(segments.len(), |n| index + n);
+            self.report("escuchado", (from - start) / (end - start).max(1.0));
+            let path = folder.join("tramo.ts");
+            let at = self.download(&segments[index..next], &path).await?;
+            let sound = path.clone();
+            let loud = tokio::task::spawn_blocking(move || clip_audio::loudness_file(&sound));
+            if let Some((model, language)) = &self.scan.talk {
+                let heard = crate::clip_sources::transcribe(&self.whisper, &path, model, language, true).await?;
+                words.extend(heard.into_iter().map(|w| crate::whisper::Word { s: w.s + at - start, e: w.e + at - start, ..w }));
+            }
+            points.extend(loud.await.map_err(|e| e.to_string())?.into_iter().map(|(offset, db)| (at + offset, db)));
+            if self.cancelled() {
+                return Err("Cancelado.".to_string());
+            }
+            index = next;
+        }
+        Ok((words, clip_audio::per_second(&points)))
+    }
+
+    async fn open(&self, quality: &str) -> Result<Vec<Segment>, String> {
+        let (master, url) = self.master().await?;
+        let variants = parse_master(&master, url);
+        let variant = if quality.is_empty() { variants.last() } else { pick_variant(&variants, quality) };
+        let segments = self.segments(&variant.ok_or("El VOD no trae video.")?.url).await;
+        if segments.is_empty() { Err("El VOD no trae la hora de cada pedazo de video.".to_string()) } else { Ok(segments) }
+    }
+}
+
+fn story_job(vod: &Vod, talk: Option<(String, String)>, whisper: Whisper, cancel: Arc<AtomicBool>, emit: Emit) -> Result<Job, String> {
+    let scan = VodScan { vod: vod.clone(), mode: String::new(), sensitivity: "normal".into(), quality: String::new(), duration: 0.0, after: 0.0, voice: true, folder: PathBuf::new(), people: true, taste: (1.0, 1.0), talk };
+    Ok(Job { scan, whisper, http: client()?, cancel, emit, progress: Mutex::new(BTreeMap::new()), source: tokio::sync::OnceCell::new() })
+}
+
+/// Escucha un VOD entero y anota dónde explotó el chat, dónde hubo gritos y qué clipeó la gente.
+pub(crate) async fn hear(vod: &Vod, talk: Option<(String, String)>, whisper: Whisper, cancel: Arc<AtomicBool>, emit: Emit, folder: &std::path::Path) -> Result<crate::clip_story::Heard, String> {
+    use crate::clip_story::{lines, Heard};
+    // Para saber qué se dijo alcanzan los subtítulos de Kick: tardan segundos y no minutos
+    let language = crate::clip_captions::language(talk.as_ref().map_or("", |t| t.1.as_str()), &vod.language).to_string();
+    let job = story_job(vod, talk, whisper, cancel, emit)?;
+    job.status("Abriendo el VOD…", None);
+    let segments = job.open("").await?;
+    let last = &segments[segments.len() - 1];
+    let (start, end) = (segments[0].at.unwrap_or(0.0), last.at.unwrap_or(0.0) + last.duration);
+    let listen = async {
+        match job.captions(&language, start, end).await {
+            Some(words) => Ok((words, job.listen(segments.clone()).await)),
+            None => job.hear_all(&segments, start, folder).await,
+        }
+    };
+    let (samples, heard, people) = tokio::join!(job.sample(start, end), listen, job.people_clips(start, end));
+    let (words, seconds) = heard?;
+    if job.cancelled() {
+        return Err("Cancelado.".to_string());
+    }
+    let picked = combine_with(&find_peaks(&samples, "normal"), &clip_audio::find_voice_peaks(&seconds, "normal"), &people, "todos", (1.0, 1.0));
+    let marks = picked.iter().map(|p| mark_of(p, start)).collect();
+    Ok(Heard { title: vod.title.clone(), channel: vod.name.clone(), seconds: end - start, lines: lines(&words, end - start), words, marks })
+}
+
+/// Un momento contado en palabras, para quien lee la transcripción.
+pub(crate) fn mark_of(p: &Picked, start: f64) -> crate::clip_story::Mark {
+    let mut text = Vec::new();
+    if let Some(chat) = p.chat {
+        text.push(format!("el chat se acelera {:.0} veces", chat.ratio));
+    }
+    if p.voice.is_some() {
+        text.push("grito o carcajada".to_string());
+    }
+    if p.people > 0 {
+        text.push(format!("{} de la gente", if p.people == 1 { "1 clip".to_string() } else { format!("{} clips", p.people) }));
+    }
+    crate::clip_story::Mark { t: ((p.t - start) * 10.0).round() / 10.0, strength: p.score, text: text.join(" y ") }
+}
+
+/// Baja solo los tramos pedidos (segundos del VOD). Devuelve cada archivo y el segundo en el que arranca.
+pub(crate) async fn fetch_spans(vod: &Vod, quality: &str, spans: &[(f64, f64)], cancel: Arc<AtomicBool>, folder: &std::path::Path, progress: &(dyn Fn(usize) + Sync)) -> Result<Vec<(PathBuf, f64)>, String> {
+    let job = story_job(vod, None, Whisper::default(), cancel, Arc::new(|_| ()))?;
+    // El comienzo es el de la versión liviana, que fue la que se escuchó
+    let start = job.open("").await?[0].at.unwrap_or(0.0);
+    let segments = job.open(if quality.is_empty() { "best" } else { quality }).await?;
+    let mut out = Vec::new();
+    for (i, (from, until)) in spans.iter().enumerate() {
+        progress(i);
+        // Un pedazo de más de cada lado: el corte fino se hace al exportar
+        let need: Vec<Segment> = segments.iter().filter(|s| s.at.is_some_and(|at| at + s.duration > start + from - 2.0 && at < start + until + 2.0)).cloned().collect();
+        if need.is_empty() {
+            return Err("El VOD ya no tiene una de las partes del guion.".to_string());
+        }
+        let path = folder.join(format!("parte_{i}.ts"));
+        let at = job.download(&need, &path).await?;
+        out.push((path, at - start));
+    }
+    Ok(out)
+}
+
 /// Analiza un VOD y corta sus mejores momentos.
-pub async fn run(scan: VodScan, cancel: Arc<AtomicBool>, emit: Emit) {
+pub async fn run(scan: VodScan, whisper: Whisper, cancel: Arc<AtomicBool>, emit: Emit) {
     let result = match client() {
-        Ok(http) => Job { scan, http, cancel, emit: emit.clone(), progress: Mutex::new(BTreeMap::new()) }.work().await,
+        Ok(http) => Job { scan, whisper, http, cancel, emit: emit.clone(), progress: Mutex::new(BTreeMap::new()), source: tokio::sync::OnceCell::new() }.work().await,
         Err(e) => Err(e),
     };
     emit(ClipEvent::VodDone(result));
@@ -788,6 +1068,87 @@ mod tests {
         assert!(series[1].unwrap() > 15.0, "{series:?}");
         assert!(series[3].unwrap() < 1.0, "{series:?}");
         assert!(voice_series(&BTreeMap::new(), 0.0, 60.0).is_empty());
+    }
+
+    #[test]
+    fn la_cantidad_sale_del_largo_del_stream() {
+        assert_eq!([600.0, 3600.0, 3.0 * 3600.0, 12.0 * 3600.0].map(|s| resolve_mode("auto", s)), ["5", "5", "12", "20"]);
+        assert_eq!(resolve_mode("recopilacion_20", 3600.0), "20");
+        assert_eq!((resolve_mode("fuertes", 3600.0), pool("5"), pool("fuertes")), ("fuertes".into(), "8".into(), "fuertes".into()));
+    }
+
+    #[test]
+    fn un_canal_chico_tambien_tiene_picos() {
+        // Dos personas hablando de a ratos y, en un momento, las tres que hay a la vez
+        let small: Vec<(f64, f64, usize)> = (0..400).map(|i| {
+            let t = 1000.0 + f64::from(i) * 10.0;
+            if (100..105).contains(&i) || (300..305).contains(&i) { (t, 1.4, 3) } else if i % 5 == 0 { (t, 0.2, 1) } else { (t, 0.0, 0) }
+        }).collect();
+        let found = find_peaks(&small, "normal");
+        assert_eq!(found.iter().map(|p| p.first).collect::<Vec<_>>(), [2000.0, 4000.0]);
+        // El mismo ritmo en un canal con mucha gente no es nada
+        let big: Vec<(f64, f64, usize)> = small.iter().enumerate().map(|(i, s)| (s.0, s.1.max(1.0), if i % 20 == 0 { 9 } else { s.2.max(3) })).collect();
+        assert!(find_peaks(&big, "normal").is_empty());
+    }
+
+    /// A mano, con un VOD público: `HUB_VOD=<link> HUB_VOD_OUT=<carpeta> [HUB_VOD_MODE=auto] [HUB_VOD_MODEL=small] cargo test -p hub mide_un_vod -- --ignored --nocapture`.
+    /// Sin carpeta solo compara cuántos picos de chat salen con la vara fija y con la que depende del canal.
+    #[tokio::test]
+    #[ignore = "usa la red y un VOD de verdad"]
+    async fn mide_un_vod() {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        for link in var("HUB_VOD").expect("HUB_VOD").split(';') {
+            let vod = find_vods(link).await.unwrap().into_iter().next().unwrap();
+            println!("{} | {} | {:.0} min", vod.slug, vod.title, vod.duration / 60.0);
+            let scan = VodScan {
+                vod: vod.clone(),
+                mode: var("HUB_VOD_MODE").unwrap_or("auto".into()),
+                sensitivity: "normal".into(),
+                quality: "480".into(),
+                duration: 45.0,
+                after: 10.0,
+                voice: true,
+                people: true,
+                taste: (1.0, 1.0),
+                talk: var("HUB_VOD_MODEL").map(|m| (m, "es".to_string())),
+                folder: PathBuf::from(var("HUB_VOD_OUT").unwrap_or_default()),
+            };
+            if scan.folder.as_os_str().is_empty() {
+                let job = Job { scan, whisper: Whisper::default(), http: client().unwrap(), cancel: Arc::default(), emit: Arc::new(|_| ()), progress: Mutex::new(BTreeMap::new()), source: tokio::sync::OnceCell::new() };
+                let samples = job.sample(vod.start, vod.start + vod.duration).await;
+                let strong = |peaks: Vec<ChatPeak>| (peaks.len(), peaks.iter().filter(|p| p.ratio >= STRONG).count());
+                let crowd = crowd_scale(&samples, "normal");
+                println!("  muestras {} | gente {crowd:?} | (picos, fuertes) antes {:?} ahora {:?}", samples.len(), strong(peaks_with(&samples, "normal", (5, 1.0))), strong(peaks_with(&samples, "normal", crowd)));
+                continue;
+            }
+            let start = std::time::Instant::now();
+            let print: Emit = Arc::new(move |event| match event {
+                ClipEvent::VodClip { moment, path, words, vod, .. } => {
+                    let found = crate::clip_talk::study(&words.unwrap_or_default(), moment.before + moment.after, moment.before, !moment.reasons.iter().any(|r| r == "chat"));
+                    println!("  {:>6} | {:.1} x{:.2} | {} | {} | «{}» | {:?}", vod["at"], moment.score, found.boost, path.file_name().unwrap().to_string_lossy(), moment.label, found.title, found.range);
+                }
+                ClipEvent::VodDone(result) => println!("  {:.0} s | {result:?}", start.elapsed().as_secs_f64()),
+                _ => {}
+            });
+            run(scan, Whisper::default(), Arc::default(), print).await;
+        }
+    }
+
+    #[test]
+    fn saca_la_direccion_de_la_pagina() {
+        let page = |url: &str| format!(r#"<meta property="og:video" content="{url}"/>"#);
+        assert_eq!(page_source(&page("https://stream.kick.com/a/master.m3u8?x=1&amp;y=2")).as_deref(), Some("https://stream.kick.com/a/master.m3u8?x=1&y=2"));
+        assert_eq!(page_source(&page("https://otro.test/stream.kick.com/a.m3u8")), None);
+        assert_eq!(page_source(&page("https://kick.com.otro.test/a.m3u8")), None);
+        assert_eq!(page_source("<html></html>"), None);
+    }
+
+    #[test]
+    fn del_canal_queda_solo_el_vod_del_link() {
+        let list = || ["aa", "bb"].map(|id| parse_vod(&json!({ "video": { "uuid": id } }), None)).to_vec();
+        assert_eq!(only(list(), "").unwrap().len(), 2);
+        assert_eq!(only(list(), "BB").unwrap()[0].uuid, "bb");
+        assert!(only(list(), "cc").unwrap_err().contains("borrado"));
     }
 
     #[test]

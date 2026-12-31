@@ -1,10 +1,10 @@
 //! Picos en la voz: qué tan fuerte suena el stream entre 250 y 3500 Hz, segundo a segundo
 //! (`app/clip_audio.py`). Un pico es un tramo bastante por encima de la mediana de todo lo escuchado.
 
+use crate::ffmpeg::tool;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write as _;
-use std::os::windows::process::CommandExt as _;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Cada medición cubre medio segundo.
 const FLOOR_DB: f64 = -90.0;
@@ -16,7 +16,6 @@ const SMOOTH: i64 = 2;
 const BIAS_DB: f64 = 8.0;
 /// Dos picos de voz quedan al menos así de separados.
 const APART: f64 = 45.0;
-const NO_WINDOW: u32 = 0x0800_0000;
 
 /// Cuántos dB por encima de lo normal para que cuente (6 dB es el doble de fuerte).
 pub fn excess_needed(sensitivity: &str) -> f64 {
@@ -53,12 +52,11 @@ pub const FILTER: &str = "aresample=8000,pan=mono|c0=0.5*c0+0.5*c1,highpass=f=25
 /// Video o audio (los bytes de un .ts) -> `[(segundos, dB)]` cada medio segundo.
 pub fn loudness(data: Vec<u8>) -> Vec<(f64, f64)> {
     let filter = FILTER;
-    let child = Command::new("ffmpeg")
+    let child = tool("ffmpeg")
         .args(["-v", "error", "-i", "pipe:0", "-vn", "-af", filter, "-f", "null", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
         .spawn();
     let Ok(mut child) = child else { return Vec::new() };
     let Some(mut stdin) = child.stdin.take() else { return Vec::new() };
@@ -79,13 +77,12 @@ pub fn loudness_file(path: &std::path::Path) -> Vec<(f64, f64)> {
 }
 
 fn loudness_with(path: &std::path::Path, filter: &str) -> Vec<(f64, f64)> {
-    Command::new("ffmpeg")
+    tool("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
         .args(["-vn", "-af", filter, "-f", "null", "-"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
         .output()
         .map_or_else(|_| Vec::new(), |output| parse_astats(&String::from_utf8_lossy(&output.stdout)))
 }

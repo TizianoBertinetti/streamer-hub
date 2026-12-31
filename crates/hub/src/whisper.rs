@@ -15,6 +15,8 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Solo usa el procesador que nadie más está usando: no le saca cuadros al juego ni al stream.
+const IDLE_PRIORITY: u32 = 0x0000_0040;
 /// Marca las respuestas: las librerías de Python también escriben en la salida.
 const MARK: &str = "@@hub@@";
 const SCRIPT: &str = r#"
@@ -113,6 +115,14 @@ pub fn model_mb(model: &str) -> u32 {
 /// Lo que pesa el programa (whisper-cli y sus bibliotecas), en MB.
 pub const ENGINE_MB: u32 = 12;
 
+/// Con qué arranca el reconocimiento en castellano: le muestra el voseo, que si no «corrige» a «haces» o «puedes».
+const PROMPT_ES: &str = "Che, ¿vos qué hacés? Mirá, no podés, boludo. Dale, vení que tenés que ver esto.";
+
+/// El reconocimiento está instalado y ese modelo ya se bajó: se puede usar sin esperar una descarga.
+pub fn ready(model: &str) -> bool {
+    engine_dir().is_some_and(|dir| has_model(&dir, model))
+}
+
 /// Si ese modelo ya está bajado en la carpeta.
 pub fn has_model(dir: &Path, model: &str) -> bool {
     dir.join("models").join(model_file(model)).is_file()
@@ -157,28 +167,7 @@ async fn download_engine(dir: &Path, progress: &impl Fn(f64)) -> Result<(), Stri
     let zip = dir.join("whisper.zip");
     crate::tts_external::download_checked(ENGINE_URL, &zip, Some(ENGINE_SHA256), &|f| progress(f * 0.05)).await?;
     let (from, to) = (zip.clone(), dir.to_path_buf());
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let file = std::fs::File::open(&from).map_err(|e| e.to_string())?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
-        let mut names = Vec::new();
-        for index in 0..archive.len() {
-            let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-            let name = entry.name().map_err(|e| e.to_string())?.rsplit('/').next().unwrap_or("").to_string();
-            if wanted(&name) {
-                let mut out = std::fs::File::create(to.join(format!("{name}.part"))).map_err(|e| e.to_string())?;
-                std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
-                names.push(name);
-            }
-        }
-        // El programa va al final: si está, está todo. Un corte a la mitad se vuelve a bajar
-        names.sort_by_key(|name| name == CLI);
-        for name in names {
-            crate::store::replace_file(&to.join(format!("{name}.part")), &to.join(&name)).map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    tokio::task::spawn_blocking(move || crate::ffmpeg::unpack(&from, &to, wanted, CLI)).await.map_err(|e| e.to_string())??;
     let _ = tokio::fs::remove_file(&zip).await;
     if !dir.join(CLI).is_file() {
         return Err("El paquete de whisper.cpp no trae whisper-cli.exe.".to_string());
@@ -245,7 +234,7 @@ pub fn parse_cli(raw: &str, words: bool) -> Result<Transcript, String> {
     Ok(Transcript { text: text.join(" "), words: found })
 }
 
-async fn transcribe_cpp(dir: &Path, audio: &Path, model: &str, language: &str, words: bool) -> Result<Transcript, String> {
+async fn transcribe_cpp(dir: &Path, audio: &Path, model: &str, language: &str, words: bool, gentle: bool) -> Result<Transcript, String> {
     let model = ensure_model(dir, model, &|_| {}).await?;
     let samples = tokio::fs::read(audio).await.map_err(|e| e.to_string())?;
     let wav = audio.with_extension("wav");
@@ -258,7 +247,11 @@ async fn transcribe_cpp(dir: &Path, audio: &Path, model: &str, language: &str, w
     if words {
         command.args(["-ml", "1", "-sow"]);
     }
-    let output = command.current_dir(dir).creation_flags(CREATE_NO_WINDOW).kill_on_drop(true).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output().await;
+    if language == "es" {
+        command.args(["--prompt", PROMPT_ES]);
+    }
+    let priority = if gentle { IDLE_PRIORITY } else { 0 };
+    let output = command.current_dir(dir).creation_flags(CREATE_NO_WINDOW | priority).kill_on_drop(true).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output().await;
     let _ = tokio::fs::remove_file(&wav).await;
     // whisper-cli le agrega «.json» al nombre que le pasamos
     let json = PathBuf::from(format!("{}.json", base.display()));
@@ -315,9 +308,14 @@ impl Whisper {
 
     /// Pasa a texto un archivo de muestras, de a uno por vez. Tarda: con un modelo nuevo, además, lo baja.
     pub async fn transcribe(&self, audio: &Path, model: &str, language: &str, words: bool) -> Result<Transcript, String> {
+        self.transcribe_as(audio, model, language, words, false).await
+    }
+
+    /// Igual, pero `gentle` lo hace sin apuro, con lo que le sobra a la compu.
+    pub async fn transcribe_as(&self, audio: &Path, model: &str, language: &str, words: bool, gentle: bool) -> Result<Transcript, String> {
         let mut slot = self.worker.lock().await;
         if let Some(dir) = engine_dir() {
-            return transcribe_cpp(&dir, audio, model, language, words).await;
+            return transcribe_cpp(&dir, audio, model, language, words, gentle).await;
         }
         if slot.is_none() {
             *slot = Some(Self::start().await?);

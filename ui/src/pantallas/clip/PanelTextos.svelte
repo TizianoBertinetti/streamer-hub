@@ -23,6 +23,9 @@
 <Campo nombre="Título">
   <input value={clip.edit?.title ?? ""} placeholder="Arriba de todo (opcional)" onchange={(e) => pedir("editar_clip", { title: e.target.value })} />
 </Campo>
+{#if clip.propuesto && clip.edit?.title !== clip.propuesto}
+  <div class="fila"><button class="chico" onclick={() => pedir("editar_clip", { title: clip.propuesto })}>Usar «{clip.propuesto}»</button></div>
+{/if}
 {#if clip.edit?.title}
   <div class="fila"><button class="chico" onclick={() => pedir("editar_clip", { title_size: 100, title_pos: null, title_x: null })}>Tamaño y lugar normales</button></div>
 {/if}

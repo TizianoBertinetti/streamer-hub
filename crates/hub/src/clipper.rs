@@ -17,20 +17,30 @@ const INDEX: &str = "clips.json";
 const EXPORTS: &str = "exportados";
 pub const OWN: &str = "obs";
 pub const SENSITIVITIES: [(&str, &str); 3] = [("baja", "Baja"), ("normal", "Normal"), ("alta", "Alta")];
-pub const REASONS: [(&str, &str); 10] = [("chat", "Pico de chat"), ("echo", "Todos lo mismo"), ("people", "Clips de la gente"), ("voice", "Pico en la voz"), ("manual", "A mano"), ("command", "!clip"), ("gift", "Regalo de subs"), ("donation", "Donación"), ("raid", "Raid"), ("vod", "VOD")];
+pub const REASONS: [(&str, &str); 11] = [("chat", "Pico de chat"), ("echo", "Todos lo mismo"), ("people", "Clips de la gente"), ("voice", "Pico en la voz"), ("talk", "Lo que se dijo"), ("manual", "A mano"), ("command", "!clip"), ("gift", "Regalo de subs"), ("donation", "Donación"), ("raid", "Raid"), ("vod", "VOD")];
 
 pub fn default_settings() -> Value {
     json!({
-        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "learn": true, "vod_count": "fuertes", "sensitivity": "normal", "echo": true, "people_clips": true, "cooldown": 45, "keep_days": 0,
+        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "talk": true, "learn": true, "vod_count": "auto", "sensitivity": "normal", "echo": true, "people_clips": true, "cooldown": 45, "keep_days": 0,
         "own": { "enabled": false, "delay": 5, "command": "!clip", "permission": "mods", "cooldown": 30, "alerts": true, "min_gift": 5, "min_donation": 0, "raid": true, "delete_replay": true },
-        "regions": {}, "editor": { "layout": "cam_top", "quality": "alta", "norm": true, "fade": false, "subs": true, "style": "karaoke", "upper": false, "model": "small", "language": "", "words": "4", "color": "amarillo", "font": "Arial Black", "pop": false, "auto": true, "censor": false, "bad_words": crate::clip_censor::DEFAULT },
+        "regions": {}, "editor": { "layout": "cam_top", "quality": "alta", "norm": true, "fade": false, "subs": true, "style": "karaoke", "upper": false, "model": "small", "language": "es", "words": "4", "color": "amarillo", "font": "Arial Black", "pop": false, "auto": true, "censor": false, "bad_words": crate::clip_censor::DEFAULT },
         "brand": { "logo": "", "logo_on": true, "logo_x": 0.86, "logo_y": 0.07, "logo_size": 0.18, "logo_opacity": 0.9, "outro": false, "outro_seconds": 2.5, "outro_title": "", "outro_lines": [] },
         "youtube": { "privacy": "private", "description": "", "shorts_tag": true }
     })
 }
 
-/// El eco: cuántas personas distintas, en cuántos segundos, y cuánto esperar para buscar otro.
+/// Qué parte de los que están escribiendo tiene que reaccionar junta. En un canal de cuatro personas,
+/// dos riéndose a la vez es un momento; en uno de cien hacen falta cinco.
+const REACTING: f64 = 0.35;
+
+/// Cuántas personas hacen falta con `active` escribiendo en el canal, sin pasar de `most`.
+pub fn people_needed(active: usize, most: usize) -> usize {
+    ((active as f64 * REACTING).ceil() as usize).clamp(2.min(most), most)
+}
+
+/// El eco: cuántas personas distintas (en un canal grande y en uno chico), en cuántos segundos, y cuánto esperar para buscar otro.
 const ECHO_MIN_PEOPLE: usize = 6;
+const ECHO_SMALL: usize = 3;
 const ECHO_WINDOW: f64 = 12.0;
 const ECHO_COOLDOWN: f64 = 60.0;
 
@@ -80,6 +90,8 @@ pub struct ChatDetector {
     pub cooldown: f64,
     buckets: HashMap<i64, f64>,
     users: HashMap<i64, HashSet<String>>,
+    /// Quién escribió en los últimos minutos y cuándo: dice qué tan grande es el chat.
+    active: HashMap<String, f64>,
     first: Option<f64>,
     pub baseline: Option<f64>,
     pub ratio: f64,
@@ -96,9 +108,16 @@ impl ChatDetector {
     pub const MIN_BASE: f64 = 3.0;
     const WARMUP: f64 = 25.0;
     const MAX_SPIKE: f64 = 14.0;
+    /// Cuánto se recuerda a alguien que escribió.
+    const ACTIVE: f64 = 180.0;
+    /// Lo mínimo que tienen que pesar los mensajes de un pico, por chico que sea el canal: cuatro personas
+    /// saludando seguido no llegan, dos riéndose sí.
+    const MIN_WEIGHT: f64 = 5.0;
+    /// Hasta dónde baja el ritmo normal en un canal chico.
+    const MIN_SCALE: f64 = 0.7;
 
     pub fn new(sensitivity: &str, cooldown: f64) -> Self {
-        ChatDetector { sensitivity: sensitivity.to_string(), cooldown, buckets: HashMap::new(), users: HashMap::new(), first: None, baseline: None, ratio: 0.0, spike: None, quiet_since: None, cool_until: 0.0, bias: 1.0, history: VecDeque::new() }
+        ChatDetector { sensitivity: sensitivity.to_string(), cooldown, buckets: HashMap::new(), users: HashMap::new(), active: HashMap::new(), first: None, baseline: None, ratio: 0.0, spike: None, quiet_since: None, cool_until: 0.0, bias: 1.0, history: VecDeque::new() }
     }
 
     pub fn add(&mut self, text: &str, t: f64, user: &str) {
@@ -110,6 +129,27 @@ impl ChatDetector {
         let second = t as i64;
         *self.buckets.entry(second).or_insert(0.0) += weight;
         self.users.entry(second).or_default().insert(user.to_string());
+        self.active.insert(user.to_string(), t);
+    }
+
+    /// Cuánta gente está escribiendo en el canal.
+    pub fn active(&self) -> usize {
+        self.active.len()
+    }
+
+    /// Cuántas personas tienen que reaccionar juntas en este canal.
+    pub fn people_wanted(&self) -> usize {
+        people_needed(self.active(), thresholds(&self.sensitivity).2)
+    }
+
+    /// Qué tan chico es el canal para lo que pide la sensibilidad: 1 es uno con gente de sobra.
+    fn scale(&self) -> f64 {
+        self.people_wanted() as f64 / thresholds(&self.sensitivity).2 as f64
+    }
+
+    /// El ritmo normal con el que se compara (nunca tan bajo que cualquier mensaje sea un pico).
+    pub fn normal(&self) -> f64 {
+        self.baseline.unwrap_or(0.0).max(Self::MIN_BASE * self.scale().max(Self::MIN_SCALE))
     }
 
     fn seconds(now: f64) -> std::ops::RangeInclusive<i64> {
@@ -137,6 +177,7 @@ impl ChatDetector {
         let second = now as i64;
         self.buckets.retain(|s, _| *s >= second - 60);
         self.users.retain(|s, _| *s >= second - 60);
+        self.active.retain(|_, t| now - *t <= Self::ACTIVE);
         self.push_history(self.buckets.get(&(second - 1)).copied().unwrap_or(0.0));
         let rate: f64 = Self::seconds(now).filter_map(|s| self.buckets.get(&s)).sum();
         let Some(first) = self.first else {
@@ -144,9 +185,9 @@ impl ChatDetector {
             return None;
         };
         let baseline = *self.baseline.get_or_insert(rate);
-        let (threshold, min_rate, min_people) = thresholds(&self.sensitivity);
-        let threshold = threshold / self.bias;
-        self.ratio = rate / baseline.max(Self::MIN_BASE);
+        let (threshold, min_rate, _) = thresholds(&self.sensitivity);
+        let (threshold, min_rate, min_people) = (threshold / self.bias, (min_rate * self.scale()).max(Self::MIN_WEIGHT), self.people_wanted());
+        self.ratio = rate / self.normal();
         let warm = now - first >= Self::WARMUP;
         if let Some((start, mut peak_at, mut peak)) = self.spike {
             if self.ratio > peak {
@@ -266,6 +307,17 @@ pub fn review_of(clip: &Value) -> &str {
 
 pub const REVIEWS: [&str; 4] = ["", "keep", "published", "discarded"];
 
+/// Cómo se llama un clip: lo que se escribió, lo que se propuso por lo que se dice, o el canal y la hora.
+pub fn name_of(clip: &Value) -> &str {
+    [&clip["title"], &clip["talk"]["title"], &clip["name"], &clip["id"]].into_iter().filter_map(Value::as_str).find(|n| !n.trim().is_empty()).unwrap_or("clip")
+}
+
+/// Cómo se llama su capítulo en una recopilación: sin el canal ni la hora, que ahí no dicen nada.
+fn chapter_of(clip: &Value) -> String {
+    let reason = reasons_of(clip).first().map_or("Momento".into(), |r| reason_name(r));
+    [&clip["title"], &clip["talk"]["title"], &clip["label"]].into_iter().filter_map(Value::as_str).find(|n| !n.trim().is_empty()).unwrap_or(&reason).trim().to_string()
+}
+
 fn reasons_of(clip: &Value) -> Vec<&str> {
     clip["reasons"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
 }
@@ -369,7 +421,7 @@ impl Library {
         let entry = json!({
             "id": base, "file": path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string()), "thumb": if self.folder.join(&thumb).is_file() { thumb } else { String::new() },
             "source": source, "source_name": source_name, "created": now, "t": moment.t, "duration": (duration * 10.0).round() / 10.0, "reasons": moment.reasons,
-            "label": moment.label, "score": moment.score, "chat": chat, "name": format!("{source_name} · {} · {what}", local_time(moment.t, "%H:%M")),
+            "label": moment.label, "score": moment.score, "peak": ((moment.t - moment.start()) * 10.0).round() / 10.0, "chat": chat, "name": format!("{source_name} · {} · {what}", local_time(moment.t, "%H:%M")),
             "title": "", "favorite": false, "edit": {}, "exports": [],
         });
         self.clips.insert(0, entry.clone());
@@ -444,12 +496,24 @@ pub enum Order {
     SetKeep(f64),
     Cut { moment: String, source: String, start: f64, end: f64, dest: PathBuf, thumb_at: f64, delete_replay: bool },
     Export(Box<ExportJob>),
+    /// Escuchar un video entero para después contar algo que pasó. `folder`: dónde se guarda lo escuchado.
+    Hear { source: crate::clip_story::Source, talk: Option<(String, String)>, folder: PathBuf },
+    /// Pedirle historias a la IA (`ai`: los ajustes de los Personajes IA, con la clave cifrada).
+    Tell { heard: std::sync::Arc<crate::clip_story::Heard>, minutes: usize, wish: String, ai: Box<Value> },
+    /// Bajar las partes de un guion y armar el video.
+    Story(Box<crate::clip_story::Build>),
+    /// Unir varios momentos en un solo video.
+    Long(Box<crate::clip_long::LongJob>),
     CancelExports,
     /// Si se escucha el audio para encontrar picos de voz.
     SetVoice(bool),
     /// Armar la vista previa de cómo va a salir el clip.
     Preview { job: Box<ExportJob>, at: f64 },
     Transcribe { clip: String, src: PathBuf, model: String, language: String },
+    /// Escuchar un clip recién cortado, sin apuro y solo si ya está instalado el reconocimiento.
+    Study { clip: String, src: PathBuf, model: String, language: String },
+    /// Bajar lo que falte para usar el Clipper: ffmpeg y el reconocimiento con ese modelo.
+    Prepare { model: String },
     FindVods(String),
     ScanVod(Box<crate::clip_vod::VodScan>),
     /// Buscar gritos en un video de la compu y cortarlos.
@@ -477,11 +541,21 @@ pub enum ClipEvent {
     Progress { clip: String, fraction: f64, text: String },
     Exported { clip: String, dest: String, layout: String },
     ExportFailed { clip: String, why: String },
+    /// Lo que se escuchó de un video entero.
+    Heard(Result<std::sync::Arc<crate::clip_story::Heard>, String>),
+    /// Las historias que propuso la IA.
+    Told(Result<Vec<crate::clip_story::Story>, String>),
+    LongDone(Result<crate::clip_long::LongVideo, String>),
     ExportsIdle { done: usize, errors: usize },
     /// El volumen de un pedazo nuevo del stream: (hora, dB).
     Loudness { source: String, points: Vec<(f64, f64)> },
     Preview { clip: String, path: Option<PathBuf> },
     Transcribed { clip: String, result: Result<Vec<crate::whisper::Word>, String> },
+    /// Lo que se dijo en un clip que nadie pidió transcribir.
+    Studied { clip: String, words: Vec<crate::whisper::Word> },
+    /// Cómo va la bajada de ffmpeg y del reconocimiento.
+    Preparing { text: String, fraction: f64 },
+    Prepared(Result<(), String>),
     VodList(Result<Vec<crate::clip_vod::Vod>, String>),
     VodStatus { text: String, fraction: Option<f64> },
     VodMoment { at: f64, label: String },
@@ -489,7 +563,7 @@ pub enum ClipEvent {
     VodSeries(Vec<Option<f64>>),
     /// Cuánto más fuerte que lo normal suena cada tramo del VOD.
     VodVoice(Vec<Option<f64>>),
-    VodClip { moment: Box<Moment>, path: PathBuf, duration: f64, name: String, vod: Value },
+    VodClip { moment: Box<Moment>, path: PathBuf, duration: f64, name: String, vod: Value, words: Option<Vec<crate::whisper::Word>> },
     VodDone(Result<String, String>),
     YouTube(crate::youtube_upload::YouTubeState),
     YouTubeDone(Result<String, String>),
@@ -548,6 +622,8 @@ pub struct ExportJob {
     pub src: PathBuf,
     pub folder: PathBuf,
     pub layout: String,
+    /// Tamaño y cuadros por segundo obligados (ancho, alto, fps): los de un video de varias partes.
+    pub frame: Option<(i64, i64, i64)>,
     pub start: f64,
     pub end: f64,
     pub cam: Option<[f64; 4]>,
@@ -724,11 +800,17 @@ impl Clipper {
 
     /// El puntaje de un clip con lo aprendido del canal.
     pub fn score_of(&self, clip: &Value) -> f64 {
-        let score = clip["score"].as_f64().unwrap_or(0.0);
+        let score = clip["score"].as_f64().unwrap_or(0.0) * clip["talk"]["boost"].as_f64().unwrap_or(1.0);
         if self.settings["learn"] == false {
             return score;
         }
         crate::clip_learn::adjusted(&self.library.taste, clip["source"].as_str().unwrap_or(""), &reasons_of(clip), score)
+    }
+
+    /// El modelo y el idioma elegidos para el reconocimiento de voz.
+    pub fn speech(&self) -> (String, String) {
+        let editor = &self.settings["editor"];
+        (editor["model"].as_str().unwrap_or("small").to_string(), editor["language"].as_str().unwrap_or("").to_string())
     }
 
     pub fn review(&mut self, id: &str, state: &str) -> Result<(), String> {
@@ -816,10 +898,15 @@ impl Clipper {
             ClipEvent::CutDone { moment, result } => self.cut_done(&moment, result, now),
             ClipEvent::Loudness { source, points } => self.add_loudness(&source, &points, now),
             ClipEvent::Transcribed { clip, result: Ok(words) } => self.set_words(&clip, &words),
-            ClipEvent::VodClip { moment, path, duration, name, vod } => {
+            ClipEvent::Studied { clip, words } => self.studied(&clip, &words),
+            ClipEvent::VodClip { moment, path, duration, name, vod, words } => {
                 let entry = self.library.add_clip(&path, &moment.source, &name, &moment, duration, now);
                 let id = entry["id"].as_str().unwrap_or("").to_string();
                 self.library.update(&id, "vod", vod);
+                match words {
+                    Some(words) => self.studied(&id, &words),
+                    None => self.listen_to(&id),
+                }
                 self.changed = true;
             }
             ClipEvent::Uploaded { clip, file, video } => {
@@ -842,6 +929,10 @@ impl Clipper {
         }
         let Some(detector) = self.voices.get_mut(source) else { return };
         detector.add(points);
+        // Sin replay prendido no hay de dónde cortar: se sigue aprendiendo qué es lo normal, sin avisar
+        if source == OWN && !self.sources.iter().any(|s| s.id == OWN && s.live) {
+            return;
+        }
         if let Some((_, excess, first)) = detector.check() {
             let score = crate::clip_audio::voice_score(excess);
             self.add_moment(source, first + 1.0, "voice", &format!("voz +{excess:.0} dB"), score, 0.0, now);
@@ -857,7 +948,46 @@ impl Clipper {
         }
         edit["words"] = json!(words);
         edit.as_object_mut().map(|e| (e.remove("subs_text"), e.remove("subs_lines")));
+        let found = Self::study_of(clip, words);
         self.library.update(id, "edit", edit);
+        self.library.update(id, "talk", found.saved());
+        self.changed = true;
+    }
+
+    fn study_of(clip: &Value, words: &[crate::whisper::Word]) -> crate::clip_talk::Study {
+        let duration = clip["duration"].as_f64().unwrap_or(0.0);
+        let shout = reasons_of(clip).iter().all(|r| matches!(*r, "voice" | "vod" | "file"));
+        crate::clip_talk::study(words, duration, clip["peak"].as_f64().unwrap_or(duration * 0.75), shout)
+    }
+
+    /// Pide escuchar un clip nuevo para puntuarlo, nombrarlo y no partir frases.
+    fn listen_to(&mut self, id: &str) {
+        if self.settings["talk"] == false {
+            return;
+        }
+        let Some(src) = self.library.get(id).map(|clip| self.library.file(clip)) else { return };
+        let (model, language) = self.speech();
+        self.orders.push(Order::Study { clip: id.to_string(), src, model, language });
+    }
+
+    /// Lo que se entendió de un clip nuevo. Si alguien ya lo editó, solo se guardan el puntaje y el nombre.
+    fn studied(&mut self, id: &str, words: &[crate::whisper::Word]) {
+        let Some(clip) = self.library.get(id) else { return };
+        let found = Self::study_of(clip, words);
+        let mut edit = if clip["edit"].is_object() { clip["edit"].clone() } else { json!({}) };
+        let mut reasons: Vec<String> = reasons_of(clip).iter().map(ToString::to_string).collect();
+        if !words.is_empty() && edit["words"].is_null() {
+            edit["words"] = json!(words);
+        }
+        if let Some((from, until)) = found.range.filter(|_| !crate::clip_auto::touched(&edit)) {
+            (edit["in"], edit["out"], edit["range"]) = (json!(from), json!(until), json!("auto"));
+        }
+        self.library.update(id, "edit", edit);
+        self.library.update(id, "talk", found.saved());
+        if found.boost >= 1.2 && !reasons.iter().any(|r| r == "talk") {
+            reasons.push("talk".to_string());
+            self.library.update(id, "reasons", json!(reasons));
+        }
         self.changed = true;
     }
 
@@ -968,13 +1098,15 @@ impl Clipper {
         let recent: Vec<&(f64, String, String)> = self.chat.get(source).into_iter().flatten().filter(|(t, _, _)| now - ECHO_WINDOW <= *t && *t <= now).collect();
         let Some((text, people)) = crate::chat_mood::echo_of(recent.iter().map(|(_, u, x)| (u.as_str(), x.as_str()))) else { return };
         let bias = if self.settings["learn"] == false { 1.0 } else { crate::clip_learn::bias(&self.library.taste, source, "echo") };
-        if (people as f64) < (ECHO_MIN_PEOPLE as f64 / bias).round() {
+        let active = self.detectors.get(source).map_or(0, ChatDetector::active);
+        let wanted = people_needed(active, ECHO_MIN_PEOPLE).max(ECHO_SMALL);
+        if (people as f64) < (wanted as f64 / bias).round() {
             return;
         }
         let key = crate::chat_mood::echo_key(&text);
         let first = recent.iter().find(|(_, _, x)| crate::chat_mood::echo_key(x) == key).map_or(now, |m| m.0);
         self.echo_cool.insert(source.to_string(), now + ECHO_COOLDOWN);
-        let score = (2.0 + 0.25 * people.saturating_sub(ECHO_MIN_PEOPLE) as f64).min(5.0);
+        let score = (2.0 + 0.25 * people.saturating_sub(wanted) as f64).min(5.0);
         let shown: String = text.chars().take(24).collect();
         self.add_moment(source, first - state.delay - REACTION + 3.0, "echo", &format!("{people} ponen «{shown}»"), score, 0.0, now);
     }
@@ -1042,6 +1174,7 @@ impl Clipper {
             Ok((path, duration)) => {
                 let entry = self.library.add_clip(&path, &moment.source, &name, &moment, duration, now);
                 self.log(format!("○ Clip listo: {}", entry["name"].as_str().unwrap_or("")));
+                self.listen_to(entry["id"].as_str().unwrap_or(""));
             }
         }
     }
@@ -1051,6 +1184,63 @@ impl Clipper {
         let Some(job) = self.export_job(id, upload) else { return false };
         self.orders.push(Order::Export(Box::new(job)));
         true
+    }
+
+    /// Con qué ajustes se exporta un guion: los del editor, sin nada de un clip.
+    pub fn story_base(&self, subs: bool) -> ExportJob {
+        let editor = &self.settings["editor"];
+        ExportJob {
+            clip: "guion".to_string(),
+            layout: "original".to_string(),
+            quality: editor["quality"].as_str().unwrap_or("alta").to_string(),
+            norm: editor["norm"].as_bool().unwrap_or(true),
+            fade: true,
+            subs,
+            style: editor["style"].as_str().unwrap_or("karaoke").to_string(),
+            upper: editor["upper"].as_bool().unwrap_or(false),
+            texts: json!({ "words": editor["words"], "color": editor["color"], "font": editor["font"], "pop": editor["pop"] }),
+            censor: crate::clip_censor::list_of(&self.settings["editor"]),
+            brand: Brand::read(&self.settings["brand"]),
+            ..ExportJob::default()
+        }
+    }
+
+    /// Une esos clips en un solo video, en el orden en que pasaron y sin repetir lo que se pisa. Devuelve cuántos entraron.
+    pub fn long_video(&mut self, ids: &[String], name: &str, subs: bool) -> Result<usize, String> {
+        let mut clips: Vec<(f64, Value, ExportJob)> = ids.iter().filter_map(|id| Some((self.library.get(id)?["t"].as_f64().unwrap_or(0.0), self.library.get(id)?.clone(), self.export_job(id, false)?))).collect();
+        clips.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // La hora real del segundo 0 de cada clip; uno viejo no la guardó y se toma como si no pisara a nadie
+        let spans: Vec<(String, f64, f64, f64)> = clips
+            .iter()
+            .enumerate()
+            .map(|(i, (t, clip, job))| match clip["peak"].as_f64() {
+                Some(peak) => (clip["vod"]["file"].as_str().or(clip["source"].as_str()).unwrap_or("").to_string(), t - peak, job.start, job.end),
+                None => (format!("suelto {i}"), 0.0, job.start, job.end),
+            })
+            .collect();
+        let starts = crate::clip_long::without_overlap(&spans);
+        let last = starts.iter().rposition(Option::is_some);
+        let mut parts = Vec::new();
+        for (i, ((_, clip, mut job), start)) in clips.into_iter().zip(starts).enumerate() {
+            let Some(start) = start else { continue };
+            job.start = start;
+            job.cuts.retain(|(_, end)| *end > start);
+            job.cuts.iter_mut().for_each(|cut| cut.0 = cut.0.max(start));
+            (job.layout, job.fade, job.subs) = ("original".to_string(), true, subs);
+            (job.cam, job.game, job.crop) = (None, None, None);
+            job.follow.clear();
+            if Some(i) != last {
+                job.brand.outro = None;
+            }
+            parts.push((chapter_of(&clip), job));
+        }
+        if parts.len() < 2 {
+            return Err("Elegí al menos dos clips de momentos distintos.".into());
+        }
+        let count = parts.len();
+        let name = if name.trim().is_empty() { "Recopilación" } else { name.trim() }.to_string();
+        self.orders.push(Order::Long(Box::new(crate::clip_long::LongJob { name, folder: self.library.exports_dir(), parts, temp: None })));
+        Ok(count)
     }
 
     /// Lo que hace falta para exportar un clip, con lo que tenga guardado.
@@ -1072,7 +1262,7 @@ impl Clipper {
         let duration = clip["duration"].as_f64().unwrap_or(0.0);
         let start = edit["in"].as_f64().unwrap_or(0.0).clamp(0.0, (duration - 0.5).max(0.0));
         let end = edit["out"].as_f64().filter(|o| *o > start).unwrap_or(duration).min(duration);
-        let name = [clip["title"].as_str(), clip["name"].as_str(), clip["id"].as_str()].into_iter().flatten().find(|n| !n.trim().is_empty()).unwrap_or("clip").to_string();
+        let name = name_of(&clip).to_string();
         let cuts = clean_cuts(edit["cuts"].as_array().map_or(&[][..], Vec::as_slice), start, end);
         let upload = upload.then(|| {
             let settings = &self.settings["youtube"];
@@ -1086,6 +1276,7 @@ impl Clipper {
             src: self.library.file(&clip),
             folder: self.library.exports_dir(),
             layout,
+            frame: None,
             start,
             end,
             cam,
@@ -1227,9 +1418,7 @@ mod tests {
         e.apply_settings();
         for second in 0..90 {
             let now = 2000.0 + f64::from(second);
-            if second % 2 == 0 {
-                say(&mut e, "ana", "hola", now);
-            }
+            say(&mut e, "ana", "hola", now);
             // Seis personas, una cada dos segundos: el chat casi no se acelera
             if (70..82).contains(&second) && second % 2 == 1 {
                 say(&mut e, &format!("u{second}"), "GOLAZOOOO", now);
@@ -1238,7 +1427,8 @@ mod tests {
         }
         let echo: Vec<&Moment> = e.pending.iter().chain(&e.cutting).filter(|m| m.reasons == ["echo"]).collect();
         assert_eq!(echo.len(), 1, "{:?}", e.cutting);
-        assert!(echo[0].label.starts_with("6 ponen «GOLAZOOOO»"), "{}", echo[0].label);
+        // Con cinco escribiendo no hace falta esperar a los seis
+        assert!(echo[0].label.starts_with("4 ponen «GOLAZOOOO»"), "{}", echo[0].label);
         // Con el eco apagado, nada
         let mut off = engine();
         off.settings["echo"] = json!(false);
@@ -1247,6 +1437,75 @@ mod tests {
             off.tick(3000.0 + f64::from(second));
         }
         assert!(off.pending.iter().chain(&off.cutting).all(|m| m.reasons != ["echo"]));
+    }
+
+    #[test]
+    fn la_vara_depende_de_cuanta_gente_escribe() {
+        assert_eq!([0, 4, 8, 12, 200].map(|n| people_needed(n, 5)), [2, 2, 3, 5, 5]);
+        // El mismo par de risas: en un canal de cuatro es un momento, en uno de cuarenta no
+        let spikes = |crowd: i64| {
+            let mut d = ChatDetector::new("normal", 45.0);
+            (0..150).filter(|second| {
+                let now = 1000.0 + *second as f64;
+                // Cada uno escribe cada doce segundos, repartidos
+                (0..crowd).filter(|user| user % 12 == second % 12).for_each(|user| d.add("hola", now, &format!("u{user}")));
+                if (136..139).contains(second) {
+                    (0..2).for_each(|user| d.add("JAJAJA", now, &format!("u{user}")));
+                }
+                d.tick(now).is_some()
+            }).count()
+        };
+        assert_eq!((spikes(4), spikes(40)), (1, 0));
+    }
+
+    #[test]
+    fn una_sola_persona_nunca_hace_un_pico() {
+        let mut d = ChatDetector::new("alta", 45.0);
+        for second in 0..120 {
+            let now = 1000.0 + f64::from(second);
+            if second % 10 == 0 || second > 90 {
+                d.add("JAJAJA CLIP", now, "ana");
+            }
+            assert!(d.tick(now).is_none());
+        }
+    }
+
+    #[test]
+    fn lo_que_se_dice_ordena_nombra_y_recorta() {
+        use crate::whisper::Word;
+        let folder = std::env::temp_dir().join(format!("clipper_dicho_{}", short_id()));
+        let mut e = engine();
+        e.library.set_folder(folder.clone());
+        let clip = |id: &str, edit: Value| json!({ "id": id, "file": "a.mp4", "source": "kick:ana", "reasons": ["voice"], "score": 4.0, "duration": 45.0, "peak": 35.0, "name": "ana · 20:00", "edit": edit });
+        e.library.clips = vec![clip("a", json!({})), clip("b", json!({ "in": 3.0 })), clip("c", json!({}))];
+        // Arranca a mitad de una frase, después una pausa y lo bueno
+        let words: Vec<Word> = [(0.0, "que"), (0.3, "era"), (2.0, "Bueno."), (34.0, "No"), (34.3, "puede"), (34.6, "ser!")].map(|(s, w)| Word { s, e: s + 0.25, w: w.into(), ..Word::default() }).to_vec();
+        for id in ["a", "b"] {
+            e.on_event(ClipEvent::Studied { clip: id.into(), words: words.clone() }, 0.0);
+        }
+        e.on_event(ClipEvent::Studied { clip: "c".into(), words: Vec::new() }, 0.0);
+        let get = |id: &str| e.library.get(id).unwrap();
+        assert_eq!((name_of(get("a")), get("a")["edit"]["in"].as_f64()), ("No puede ser!", Some(1.75)));
+        assert_eq!(get("a")["reasons"], json!(["voice", "talk"]));
+        assert_eq!(get("b")["edit"]["in"], 3.0, "lo que recortó una persona no se toca");
+        // El grito sin nadie hablando queda atrás
+        assert!(e.score_of(get("a")) > 4.5 && e.score_of(get("c")) < 3.0);
+        assert!(!crate::clip_auto::touched(&get("a")["edit"]), "el recorte automático no cuenta como edición");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn un_grito_propio_solo_corta_con_el_replay_prendido() {
+        let mut e = engine();
+        e.set_own(true);
+        let calm: Vec<(f64, f64)> = (0..400).map(|s| (f64::from(s), -30.0)).collect();
+        let loud = |from: i32| -> Vec<(f64, f64)> { (from..from + 4).map(|s| (f64::from(s), -5.0)).chain((from + 4..from + 60).map(|s| (f64::from(s), -30.0))).collect() };
+        e.on_event(ClipEvent::Loudness { source: OWN.into(), points: calm }, 400.0);
+        e.on_event(ClipEvent::Loudness { source: OWN.into(), points: loud(400) }, 460.0);
+        assert!(e.pending.is_empty());
+        e.on_replay(true, Some(true), 460.0);
+        e.on_event(ClipEvent::Loudness { source: OWN.into(), points: loud(460)[..8].to_vec() }, 468.0);
+        assert_eq!(e.pending[0].reasons, ["voice"]);
     }
 
     #[test]
@@ -1297,6 +1556,22 @@ mod tests {
         assert!(e.export("c1", false));
         let Order::Export(job) = e.take_orders().remove(0) else { panic!("exportación") };
         assert_eq!((job.layout.as_str(), job.start, job.end), ("crop", 5.0, 20.0));
+    }
+
+    #[test]
+    fn una_recopilacion_va_en_orden_y_sin_repetir() {
+        let mut e = engine();
+        let clip = |id: &str, t: f64, title: &str| json!({ "id": id, "file": "a.mp4", "source": "kick:ana", "t": t, "peak": 50.0, "duration": 60.0, "title": title, "label": "Risas", "edit": { "cam": [0.0, 0.0, 0.2, 0.2], "cuts": [[5.0, 9.0], [18.0, 30.0]] } });
+        e.library.clips = vec![clip("b", 1040.0, ""), clip("a", 1000.0, "El arranque"), clip("c", 5000.0, "")];
+        e.settings["brand"] = json!({ "outro": true, "outro_title": "Chau" });
+        let ids = ["b", "a", "c"].map(String::from);
+        assert_eq!(e.long_video(&ids, " Mi video ", false), Ok(3));
+        let Order::Long(job) = e.take_orders().remove(0) else { panic!("recopilación") };
+        assert_eq!((job.name.as_str(), job.parts.iter().map(|p| p.0.as_str()).collect::<Vec<_>>()), ("Mi video", vec!["El arranque", "Risas", "Risas"]));
+        let second = &job.parts[1].1;
+        assert_eq!((second.start, second.cuts.clone(), second.layout.as_str(), second.cam), (20.0, vec![(20.0, 30.0)], "original", None));
+        assert_eq!(job.parts.iter().map(|p| p.1.brand.outro.is_some()).collect::<Vec<_>>(), [false, false, true]);
+        assert!(e.long_video(&ids[..1], "", false).is_err());
     }
 
     #[test]

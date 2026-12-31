@@ -17,7 +17,7 @@ use hub::summary::{local_time, now_secs};
 use hub::youtube_upload::PRIVACY;
 use hub::ChatMessage;
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -40,7 +40,9 @@ pub struct Clipper {
     pub(super) export_status: Signal<Option<(bool, String)>>,
     pub(super) export_progress: Signal<Option<f64>>,
     folder_pick: Mailbox<PathBuf>,
-    ffmpeg: bool,
+    pub(super) ffmpeg: Signal<bool>,
+    /// Lo último que se le pidió a OBS: escuchar los micrófonos o no.
+    listening: Rc<Cell<bool>>,
 }
 
 pub(super) fn open_path(path: &Path) {
@@ -48,12 +50,7 @@ pub(super) fn open_path(path: &Path) {
 }
 
 pub(super) fn clip_title(clip: &Value) -> String {
-    [clip["title"].as_str(), clip["name"].as_str(), clip["id"].as_str()]
-        .into_iter()
-        .flatten()
-        .find(|t| !t.is_empty())
-        .unwrap_or("clip")
-        .to_string()
+    hub::clipper::name_of(clip).to_string()
 }
 
 /// Lo aprendido, para mostrarlo: de cada canal, cuántos clips de cada motivo se guardaron.
@@ -110,7 +107,8 @@ impl Clipper {
             export_status: Signal::new(None),
             export_progress: Signal::new(None),
             folder_pick: Mailbox::default(),
-            ffmpeg: has_ffmpeg(),
+            ffmpeg: Signal::new(has_ffmpeg()),
+            listening: Rc::new(Cell::new(false)),
         }
     }
 
@@ -127,6 +125,12 @@ impl Clipper {
         if own {
             let _ = self.net.send(NetCommand::Obs(ObsCommand::ReplayStatus));
         }
+        // Los gritos propios salen del micrófono de OBS
+        let settings = self.form.values();
+        let listen = own && settings["voice"] != false && settings["auto"] != false;
+        if self.listening.replace(listen) != listen {
+            let _ = self.net.send(NetCommand::Obs(ObsCommand::Listen(listen)));
+        }
         self.engine.borrow_mut().tick(now_secs());
     }
 
@@ -141,6 +145,7 @@ impl Clipper {
                 self.engine.borrow_mut().on_replay(*ok, None, now_secs());
             }
             ObsEvent::Replay(active) => self.engine.borrow_mut().on_replay(self.obs_connected.get(), *active, now_secs()),
+            ObsEvent::Levels(points) => self.engine.borrow_mut().on_event(ClipEvent::Loudness { source: OWN.to_string(), points: points.clone() }, now_secs()),
             ObsEvent::ReplayClip(moment, result) => self.engine.borrow_mut().on_event(ClipEvent::CutDone { moment: moment.clone(), result: result.clone() }, now_secs()),
             _ => {}
         }
@@ -164,6 +169,13 @@ impl Clipper {
                 self.add_log(&format!("{name}: {why}"));
                 self.export_progress.set(None);
                 self.export_status.set(Some((false, why.clone())));
+            }
+            ClipEvent::LongDone(result) => {
+                self.export_progress.set(None);
+                self.export_status.set(Some(match result {
+                    Ok(video) => (true, format!("Listo: «{}», de {} minutos.", video.name, (video.seconds / 60.0).ceil())),
+                    Err(why) => (false, why.clone()),
+                }));
             }
             // Una subida a mano termina acá; si hay cola, el próximo avance vuelve a mostrar la barra
             ClipEvent::Uploaded { .. } => {
@@ -241,12 +253,15 @@ impl Clipper {
 
         json!({
             "ajustes": self.form.values(),
-            "ffmpeg": self.ffmpeg,
+            "ffmpeg": self.ffmpeg.get(),
+            "preparar": clipper_herramientas::view_prepare(self),
             "carpeta": folder.display().to_string(),
             "fuentes": sources,
             "registro": self.log.get(),
             "clips": clips,
             "gustos": tastes,
+            "largo": clipper_herramientas::view_long(self),
+            "guion": clipper_herramientas::view_story(self),
             "exportacion": {
                 "progreso": self.export_progress.get(),
                 "estado": export_status,
@@ -275,7 +290,8 @@ impl Clipper {
 
     fn source_view(&self, engine: &Engine, source: &SourceState) -> Value {
         let pending = engine.pending.iter().chain(engine.cutting.iter()).filter(|m| m.source == source.id).count();
-        let baseline = engine.detectors.get(&source.id).and_then(|d| d.baseline).unwrap_or(0.0).max(ChatDetector::MIN_BASE);
+        let baseline = engine.detectors.get(&source.id).map_or(ChatDetector::MIN_BASE, ChatDetector::normal);
+        let (active, wanted) = engine.detectors.get(&source.id).map_or((0, 0), |d| (d.active(), d.people_wanted()));
         let (history, level) = engine
             .detectors
             .get(&source.id)
@@ -294,6 +310,8 @@ impl Clipper {
             "guardado": saved,
             "pendientes": pending,
             "ritmo_normal": baseline,
+            "escribiendo": active,
+            "hacen_falta": wanted,
             "historial": history,
             "umbral": level,
         })
@@ -312,6 +330,8 @@ impl Clipper {
             "duracion": clip["duration"].as_f64().unwrap_or(0.0),
             "motivos": clip["reasons"],
             "etiqueta": clip["label"].as_str().unwrap_or(""),
+            "propuesto": clip["talk"]["title"].as_str().unwrap_or(""),
+            "frase": clip["talk"]["quote"].as_str().unwrap_or(""),
             "puntaje": engine.score_of(clip),
             "revision": review_of(clip),
             "favorito": clip["favorite"] == true,
@@ -409,6 +429,10 @@ impl Clipper {
                 let upload = args["subir"].as_bool().unwrap_or(false);
                 self.export_with(ids, upload)?;
                 Ok(Value::Null)
+            }
+            "video_largo" => {
+                let ids: Vec<String> = args["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+                self.make_long(&ids, args["nombre"].as_str().unwrap_or(""), args["subtitulos"] == true).map(|count| json!(count))
             }
             "cancelar_exportacion" => {
                 let _ = self.net.send(NetCommand::Clipper(Order::CancelExports));
@@ -518,6 +542,11 @@ impl Clipper {
         if !edit.is_object() {
             edit = json!({});
         }
+        let (old_start, old_end) = (edit["in"].as_f64().unwrap_or(0.0), edit["out"].as_f64().unwrap_or(duration));
+        if (old_start - start).abs() > 0.01 || (old_end - end).abs() > 0.01 {
+            // Desde acá el recorte es de una persona, no el automático
+            edit.as_object_mut().map(|e| e.remove("range"));
+        }
         edit["in"] = json!(start);
         edit["out"] = json!(end);
         edit["layout"] = json!(layout);
@@ -526,6 +555,20 @@ impl Clipper {
         drop(engine);
         mark();
         Ok(Value::Null)
+    }
+
+    pub(super) fn export_started(&self, text: &str) {
+        self.export_progress.set(Some(0.0));
+        self.export_status.set(Some((true, text.to_string())));
+    }
+
+    pub(super) fn make_long(&self, ids: &[String], name: &str, subs: bool) -> Result<usize, String> {
+        let mut engine = self.engine.borrow_mut();
+        engine.library.save_pending();
+        let count = engine.long_video(ids, name, subs)?;
+        drop(engine);
+        self.export_started(&format!("Uniendo {count} momentos…"));
+        Ok(count)
     }
 
     pub(super) fn export_with(&self, ids: Vec<String>, upload: bool) -> Result<(), String> {

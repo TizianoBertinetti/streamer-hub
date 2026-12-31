@@ -5,6 +5,7 @@
   import Campo from "../kit/Campo.svelte";
   import Llave from "../kit/Llave.svelte";
   import Pestanas from "../kit/Pestanas.svelte";
+  import ElegirModelo from "./ElegirModelo.svelte";
   import Registro from "../kit/Registro.svelte";
 
   const MODOS_MIC = [["off", "Apagado"], ["push", "Pulsar para hablar"], ["always", "Siempre escuchando"]];
@@ -379,7 +380,7 @@
           {#if d.claves.openai}<Borrar chico nombre="Quitar" seguro="Sí, quitar la clave" borrar={quitarClave} />{/if}
         </div>
       </Campo>
-      <Ajuste clave="openai_model" nombre="Modelo" ejemplo={d.modelos_ia.openai[0]} sugerencias={d.modelos_ia.openai} ayuda="Elegí uno de la lista o escribí otro." />
+      <ElegirModelo servicio="openai" clave="openai_model" />
       <Ajuste clave="openai_base" nombre="Dirección" ejemplo="vacío = api.openai.com" />
     {:else}
       <Campo nombre="Clave (API key)" ayuda="La sacás de aistudio.google.com/apikey">
@@ -389,7 +390,7 @@
           {#if d.claves.gemini}<Borrar chico nombre="Quitar" seguro="Sí, quitar la clave" borrar={quitarClave} />{/if}
         </div>
       </Campo>
-      <Ajuste clave="gemini_model" nombre="Modelo" ejemplo={d.modelos_ia.gemini[0]} sugerencias={d.modelos_ia.gemini} ayuda="Elegí uno de la lista o escribí otro." />
+      <ElegirModelo servicio="gemini" clave="gemini_model" />
     {/if}
 
     <Campo nombre="Creatividad" ayuda="De 0 (más serio) a 2 (más creativo).">

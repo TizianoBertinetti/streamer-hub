@@ -6,7 +6,7 @@ use crate::mailbox::Mailbox;
 use crate::orders::{Net, NetCommand};
 use crate::signal::{mark, push_lines, Signal};
 use hub::aichar::{self, default_settings, public_dir, AiChar, AiEvent, Job, CUBISM_LICENSE_URL};
-use hub::aichar_llm::{GEMINI_MODELS, OPENAI_MODELS, PROVIDERS};
+use hub::aichar_llm::{self, Model, GEMINI_MODELS, OPENAI_MODELS, PRICES_CHECKED, PROVIDERS};
 use hub::config::Config;
 use hub::mic::{MicConfig, MicEvent, MicMode, MicOrder};
 use hub::secret;
@@ -75,6 +75,11 @@ fn masked(values: &Value) -> Value {
         safe[key] = json!("");
     }
     safe
+}
+
+/// Un modelo con su precio, y lo que saldrían mil respuestas cortas de un personaje.
+fn model_json(model: &Model) -> Value {
+    json!({ "id": model.id, "entrada": model.input, "salida": model.output, "gratis": model.free, "mil": model.cost(1000, 200) * 1000.0 })
 }
 
 fn notice_json(notice: &Notice) -> Value {
@@ -363,7 +368,11 @@ impl Personajes {
             "aviso": notice_json(&self.notice),
             "prueba": notice_json(&self.test),
             "proveedores": PROVIDERS,
-            "modelos_ia": { "gemini": GEMINI_MODELS, "openai": OPENAI_MODELS },
+            "modelos_ia": {
+                "gemini": { "elegido": aichar_llm::gemini_model(&values), "opciones": GEMINI_MODELS.iter().map(model_json).collect::<Vec<_>>() },
+                "openai": { "elegido": aichar_llm::openai_model(&values), "opciones": OPENAI_MODELS.iter().map(model_json).collect::<Vec<_>>() },
+                "fecha": PRICES_CHECKED,
+            },
             "conversacion": self.talk.get(),
             "registro": self.log.get(),
         })

@@ -164,7 +164,13 @@ impl App {
             HubEvent::KickAccount(event) => self.chat.on_event(event),
             HubEvent::AlertSource(event) => self.alertas.on_source(event),
             HubEvent::ProfilePic(url) => self.avatar.set(url),
-            HubEvent::Clip(event) => self.clipper.on_event(event),
+            HubEvent::Clip(event) => {
+                let prepared = matches!(event, hub::clipper::ClipEvent::Prepared(Ok(_)));
+                self.clipper.on_event(event);
+                if prepared {
+                    self.found.set(requirements::detect());
+                }
+            }
             HubEvent::Obs(event) => {
                 self.clipper.on_obs(&event);
                 self.deck.on_obs(event);

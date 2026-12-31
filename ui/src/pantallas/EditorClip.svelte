@@ -275,6 +275,9 @@
         {#each PANELES as [k, n] (k)}<button role="tab" aria-selected={panel === k} onclick={() => (panel = k)}>{n}</button>{/each}
       </div>
       <div class="panel">
+        {#if ed.camara?.propuesta && formato === "cam_top" && panel !== "formato"}
+          <p class="encontrada">Se encontró una cámara en este clip. <button class="chico" onclick={() => (panel = "formato")}>Ver si es la tuya</button></p>
+        {/if}
         {#key `${clip.id} ${panel}`}
           {#if panel === "formato"}<PanelFormato {clip} {video} {formato} {formatoEfectivo} {zona} bind:zonaViva />
           {:else if panel === "subtitulos"}<PanelSubtitulos {clip} {posicion} {buscar} />
@@ -326,6 +329,7 @@
   [role="tab"], [role="tab"]:active:not(:disabled) { flex: 1 1 auto; min-height: 34px; padding: 0 6px; border: 0; border-right: 1px solid var(--linea); border-radius: 0; background: none; box-shadow: none; color: var(--suave); font-size: 13px; }
   [role="tab"][aria-selected="true"] { margin-bottom: -1px; background: var(--bloque) !important; box-shadow: inset 0 2px var(--vivo) !important; color: var(--tinta); font-weight: 700; }
   .panel { display: grid; grid-auto-rows: max-content; gap: 10px; align-content: start; padding: 14px; overflow-y: auto; }
+  .encontrada { margin: 0; padding: 8px 10px; background: var(--cabeza); border: 1px solid var(--linea-fuerte); }
   .abajo { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 250px; min-width: 0; border-top: 1px solid var(--linea-fuerte); background: var(--bloque); }
   .controles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 14px; background: var(--cabeza); border-bottom: 1px solid var(--linea); }
   .ancho { min-width: 100px; }

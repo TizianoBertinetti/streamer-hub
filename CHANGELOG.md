@@ -17,6 +17,12 @@ todavía no se probaron en un directo real y la app las marca como «Experimenta
   Control Deck y Chaos Mod.
 - Clipper: bandejas para revisar los clips con el teclado y un editor en una sola pantalla, con línea de tiempo por pistas,
   subtítulos palabra por palabra, efectos de sonido, pitido para las malas palabras, logo propio y placa con tus redes.
+- Clipper: elige los momentos según el tamaño del canal y lo que se dice, propone el nombre y dónde está la cámara, y baja
+  con un botón lo que le falte.
+- Clipper: video largo, que escucha un stream entero, propone historias con principio y final y deja retocar el guion antes de
+  armarlo. Con los subtítulos de Kick, escuchar un VOD tarda menos de un minuto. Usa tu clave de Gemini u OpenAI.
+- Clipper: recopilaciones, que unen los mejores momentos en un video horizontal con capítulos para YouTube.
+- El precio de cada modelo de IA, al elegirlo.
 - Instalador por usuario (no pide permisos de administrador), con el motor de las voces neuronales.
 - Pantalla Directo, para tener a mano durante la transmisión: el chat, tus botones y lo que está en juego.
 - Primeros pasos al abrirla por primera vez: cargar el canal y llevar el chat y las alertas a OBS.
