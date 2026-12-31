@@ -1,5 +1,6 @@
 <script>
   /** Video largo: escucha todo el video, propone historias y deja retocar el guion antes de armarlo. */
+  import { untrack } from "svelte";
   import { irA, pantalla, pedir } from "../../estado.svelte.js";
   import Borrar from "../../kit/Borrar.svelte";
   import Campo from "../../kit/Campo.svelte";
@@ -34,25 +35,32 @@
   const papel = (clave) => g.papeles.find(([k]) => k === clave)?.[1] ?? "Parte";
   const dichos = $derived(abierta < 0 || !guion ? [] : renglones.filter((l) => l.e > guion.parts[abierta].s && l.s < guion.parts[abierta].e));
 
-  // Si solo hay una, no hace falta elegir
+  // Al llegar otras se suelta el guion anterior; si solo hay una, no hace falta elegir
+  const llegaron = $derived(JSON.stringify(historias));
   $effect(() => {
-    if (historias.length === 1 && !guion) usar(historias[0]);
-    if (!historias.length) guion = null;
+    llegaron;
+    untrack(() => {
+      guion = null;
+      abierta = -1;
+      if (historias.length === 1) usar(historias[0]);
+    });
   });
 
   function usar(historia) {
     guion = $state.snapshot(historia);
     abierta = -1;
   }
-  const proponer = () => {
-    guion = null;
-    pedir("proponer_historias", { minutos, tema, modelo: elegido });
-  };
+  const proponer = () => pedir("proponer_historias", { minutos, tema, modelo: elegido });
+  /** Lo que se dice alrededor de la parte abierta. Si mientras tanto se abrió otra, no va. */
+  async function leer() {
+    const p = guion.parts[abierta];
+    const texto = await pedir("texto_guion", { desde: p.s, hasta: p.e });
+    if (texto && guion?.parts[abierta] === p) renglones = texto;
+  }
   async function abrir(i) {
     abierta = abierta === i ? -1 : i;
-    if (abierta < 0) return;
-    const p = guion.parts[i];
-    renglones = (await pedir("texto_guion", { desde: p.s, hasta: p.e })) ?? [];
+    renglones = [];
+    if (abierta >= 0) await leer();
   }
   function mover(i, hacia) {
     const [parte] = guion.parts.splice(i, 1);
@@ -73,7 +81,7 @@
       const nuevo = suma ? renglones.find((l) => l.e > p.e) : dichos.at(-2);
       if (nuevo) p.e = nuevo.e + 0.5;
     }
-    renglones = (await pedir("texto_guion", { desde: p.s, hasta: p.e })) ?? renglones;
+    await leer();
   }
 </script>
 
@@ -94,7 +102,7 @@
   {/if}
   <div class="fila">
     {#if g.ia}<button class={{ principal: !historias.length }} disabled={g.pensando} onclick={proponer}>{g.pensando ? "Buscando historias…" : historias.length ? "Buscar de nuevo" : "Buscar historias"}</button>{/if}
-    <button disabled={g.pensando} onclick={() => { guion = null; pedir("tramo_intenso", { minutos }); }}>Usar el tramo más intenso</button>
+    <button disabled={g.pensando} onclick={() => pedir("tramo_intenso", { minutos })}>Usar el tramo más intenso</button>
   </div>
 {/snippet}
 
@@ -145,7 +153,7 @@
               <Campo nombre="Capítulo"><input bind:value={p.title} maxlength="80" /></Campo>
               <Campo nombre="Cartel al empezar"><input bind:value={p.card} maxlength="60" placeholder="Sin cartel" /></Campo>
               <div class="fila"><span class="borde">Empieza en {hora(p.s)}</span><button class="chico" onclick={() => borde("s", true)}>Empezar antes</button><button class="chico" disabled={dichos.length < 2} onclick={() => borde("s", false)}>Empezar después</button></div>
-              <div class="dicho">{#each dichos as l (l.s)}<p>{l.text}</p>{:else}<p class="nota">Acá no se dice nada.</p>{/each}</div>
+              <div class="dicho">{#each dichos as l, n (n)}<p>{l.text}</p>{:else}<p class="nota">Acá no se dice nada.</p>{/each}</div>
               <div class="fila"><span class="borde">Termina en {hora(p.e)}</span><button class="chico" disabled={dichos.length < 2} onclick={() => borde("e", false)}>Terminar antes</button><button class="chico" onclick={() => borde("e", true)}>Terminar después</button></div>
               <div class="fila">
                 <button class="chico" disabled={i === 0} onclick={() => mover(i, -1)}>Poner antes</button>

@@ -147,7 +147,9 @@ pub(super) fn on_event(clipper: &Clipper, event: &ClipEvent) {
                 Err(why) => extra.story_status.set(Some((false, why.clone()))),
             }
         }
-        ClipEvent::Told(result) => {
+        // La respuesta de un video que ya se cerró no va al nuevo
+        ClipEvent::Told(heard, _) if !extra.heard.get().is_some_and(|now| Arc::ptr_eq(&now, heard)) => {}
+        ClipEvent::Told(_, result) => {
             extra.story_busy.set(false);
             match result {
                 Ok(list) if list.is_empty() => {
@@ -264,11 +266,14 @@ fn source_of(clipper: &Clipper, args: &Value) -> Result<(Source, f64), String> {
     Ok((Source::Vod(Box::new(vod)), length))
 }
 
+/// De a un video: comparten la carpeta temporal y el botón de cancelar.
+fn free(extra: &Extra) -> Result<(), String> {
+    if extra.scanning.get() { Err("Ya hay un video analizándose.".into()) } else { Ok(()) }
+}
+
 fn hear(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     let extra = &clipper.extra;
-    if extra.scanning.get() {
-        return Err("Ya hay un video analizándose.".into());
-    }
+    free(extra)?;
     let (source, length) = source_of(clipper, args)?;
     let (model, language) = clipper.engine.borrow().speech();
     let talk = hub::whisper::ready(&model).then_some((model, language));
@@ -276,6 +281,7 @@ fn hear(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     extra.heard.set(None);
     extra.stories.set(None);
     extra.story_status.set(None);
+    extra.story_busy.set(false);
     *extra.heard_from.borrow_mut() = Some(source.clone());
     let folder = clipper.engine.borrow().library.folder.join("guiones");
     order(clipper, Order::Hear { source, talk, folder });
@@ -305,6 +311,7 @@ fn tell(clipper: &Clipper, args: &Value) -> Result<Value, String> {
         ai[key] = json!(model.id);
     }
     extra.story_busy.set(true);
+    extra.stories.set(None);
     extra.story_status.set(None);
     order(clipper, Order::Tell { heard, minutes: minutes_of(args), wish: args["tema"].as_str().unwrap_or("").chars().take(300).collect(), ai: Box::new(ai) });
     Ok(Value::Null)
@@ -412,6 +419,7 @@ pub(super) fn act(clipper: &Clipper, name: &str, args: &Value) -> Option<Result<
             clipper.extra.heard.set(None);
             clipper.extra.stories.set(None);
             clipper.extra.story_status.set(None);
+            clipper.extra.story_busy.set(false);
             Some(Ok(Value::Null))
         }
         "subir_largo" => Some(upload_long(clipper)),
@@ -496,6 +504,7 @@ fn reset_scan(extra: &Extra, length: f64, message: &str) {
 
 fn scan_vod(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     let extra = &clipper.extra;
+    free(extra)?;
     let index = args["indice"].as_u64().ok_or("Elegí un VOD de la lista.")? as usize;
     let vod = extra.vods.get().get(index).cloned().ok_or("Ese VOD ya no está en la lista.")?;
     let values = clipper.form.values();
@@ -525,6 +534,7 @@ fn scan_vod(clipper: &Clipper, args: &Value) -> Result<Value, String> {
 
 fn scan_file(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     let extra = &clipper.extra;
+    free(extra)?;
     let (path, length) = extra.file_chosen.get().ok_or("Elegí un video de tu compu primero.")?;
     let values = clipper.form.values();
     let mode = valid_mode(args);

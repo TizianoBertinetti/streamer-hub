@@ -214,11 +214,12 @@ fn arrange(mut parts: Vec<Part>, seconds: f64) -> Option<Vec<Part>> {
 
 /// Lee la respuesta de la IA. Lo que no apunta a renglones de verdad se descarta.
 pub fn parse(answer: &str, heard: &Heard) -> Result<Vec<Story>, String> {
-    let body = answer.find('{').zip(answer.rfind('}')).filter(|(a, b)| a < b).map_or("", |(a, b)| &answer[a..=b]);
-    let data: Value = serde_json::from_str(body).map_err(|_| "La IA no respondió con un guion. Probá de nuevo.".to_string())?;
+    // Puede venir con texto alrededor: vale el primer JSON que traiga historias
+    let first = |at: usize| serde_json::Deserializer::from_str(&answer[at..]).into_iter::<Value>().next()?.ok().filter(|v| v["historias"].is_array());
+    let data = answer.match_indices('{').find_map(|(at, _)| first(at)).ok_or("La IA no respondió con un guion. Probá de nuevo.")?;
     let list = data["historias"].as_array().ok_or("La IA no respondió con un guion. Probá de nuevo.")?;
     let text = |value: &Value, most: usize| value.as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(most).collect::<String>();
-    let line = |value: &Value| value.as_u64().or_else(|| value.as_str()?.trim().parse().ok()).and_then(|n| heard.lines.get(n as usize));
+    let line = |value: &Value| value.as_f64().or_else(|| value.as_str()?.trim().parse().ok()).filter(|n| *n >= 0.0).and_then(|n| heard.lines.get(n as usize));
     Ok(list
         .iter()
         .filter_map(|story| {
@@ -385,6 +386,8 @@ mod tests {
     fn sin_historia_no_inventa() {
         assert_eq!(parse("{\"historias\":[]}", &heard()), Ok(vec![]));
         assert_eq!(parse(&answer(r#"{"papel":"planteo","desde":2,"hasta":3}"#), &heard()), Ok(vec![]), "una sola parte no es una historia");
+        let around = format!("Usé el formato {{historias}}:\n```json\n{}\n``` ¡Suerte {{!}}", answer(r#"{"papel":"planteo","desde":2.0,"hasta":3}"#));
+        assert_eq!(parse(&around, &heard()), Ok(vec![]), "el texto alrededor no molesta");
         assert!(parse("No puedo ayudar con eso", &heard()).is_err() && parse("} {", &heard()).is_err());
     }
 

@@ -544,7 +544,8 @@ pub enum ClipEvent {
     /// Lo que se escuchó de un video entero.
     Heard(Result<std::sync::Arc<crate::clip_story::Heard>, String>),
     /// Las historias que propuso la IA.
-    Told(Result<Vec<crate::clip_story::Story>, String>),
+    /// Con lo escuchado de ese pedido: si ya se abrió otro video, no va.
+    Told(std::sync::Arc<crate::clip_story::Heard>, Result<Vec<crate::clip_story::Story>, String>),
     LongDone(Result<crate::clip_long::LongVideo, String>),
     ExportsIdle { done: usize, errors: usize },
     /// El volumen de un pedazo nuevo del stream: (hora, dB).

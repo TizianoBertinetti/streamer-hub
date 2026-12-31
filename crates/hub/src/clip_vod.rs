@@ -205,7 +205,7 @@ pub fn voice_series(seconds: &BTreeMap<i64, f64>, start: f64, end: f64) -> Vec<O
     if series.is_empty() {
         return Vec::new();
     }
-    let mut out = vec![None; ((end - start) / 30.0).max(0.0) as usize + 1];
+    let mut out = vec![None; ((end - start) / 30.0).clamp(0.0, 12_000.0) as usize + 1];
     for (t, excess) in series {
         let index = ((t as f64 - start) / 30.0).floor();
         if index >= 0.0 && (index as usize) < out.len() {
@@ -417,9 +417,11 @@ pub(crate) async fn keep_the_best(mut cuts: Vec<Cut>, mode: &str, whisper: &Whis
     let mut scored = Vec::with_capacity(total);
     for (done, mut cut) in cuts.drain(..).enumerate() {
         status(format!("Escuchando lo que se dice… {done} de {total}"), Some(done as f64 / total as f64));
-        if !cancel.load(Ordering::Relaxed) {
-            cut.words = crate::clip_sources::transcribe(whisper, &cut.path, &talk.0, &talk.1, true).await.ok();
+        if cancel.load(Ordering::Relaxed) {
+            scored.push((0.0, cut));
+            continue;
         }
+        cut.words = crate::clip_sources::transcribe(whisper, &cut.path, &talk.0, &talk.1, true).await.ok();
         let shout = !cut.moment.reasons.iter().any(|r| r == "chat" || r == "people");
         let boost = cut.words.as_ref().map_or(1.0, |words| crate::clip_talk::study(words, cut.duration, cut.moment.before, shout).boost);
         scored.push((cut.moment.score * boost, cut));
@@ -427,8 +429,10 @@ pub(crate) async fn keep_the_best(mut cuts: Vec<Cut>, mode: &str, whisper: &Whis
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     let count = mode.parse::<usize>().unwrap_or(usize::MAX);
     let (mut kept, mut gone) = (Vec::new(), Vec::new());
+    // Cancelado a la mitad no hay con qué elegir
+    let stopped = cancel.load(Ordering::Relaxed);
     for (score, cut) in scored {
-        if kept.len() < count && score >= minimum_of(mode) { kept.push(cut) } else { gone.push(cut) }
+        if !stopped && kept.len() < count && score >= minimum_of(mode) { kept.push(cut) } else { gone.push(cut) }
     }
     for cut in gone {
         let _ = tokio::fs::remove_file(&cut.path).await;
@@ -466,7 +470,8 @@ pub fn reaction_start(messages: &[(f64, String, String)], peak: f64, base: f64) 
     }
     let (low, high) = (*buckets.keys().min()?, *buckets.keys().max()?);
     let window = |s: i64| ((s - 5)..=s).filter_map(|k| buckets.get(&k)).sum::<f64>();
-    let top = (low..=high).filter(|s| (*s as f64 - peak).abs() <= 15.0).max_by(|a, b| window(*a).total_cmp(&window(*b)))?;
+    // Un mensaje con la hora rota no tiene que hacer recorrer años
+    let top = (low.max(peak as i64 - 16)..=high.min(peak as i64 + 16)).filter(|s| (*s as f64 - peak).abs() <= 15.0).max_by(|a, b| window(*a).total_cmp(&window(*b)))?;
     let quiet = base * 6.0 * 1.4;
     let mut second = top;
     while second > top - 20 && window(second - 1) >= quiet {
@@ -772,6 +777,8 @@ impl Job {
             reasons.push("people".to_string());
             label.push(if picked.people == 1 { "1 clip de la gente".to_string() } else { format!("{} clips de la gente", picked.people) });
         }
+        // En los primeros segundos la cuenta puede caer antes del comienzo
+        let at = at.clamp(start, end.max(start));
         // Qué hizo el chat justo ahí: le pone nombre
         let from = at + VOD_DELAY - 2.0;
         let around = messages.iter().filter(|(t, _, _)| from <= *t && *t <= from + REACTION + 14.0);
@@ -955,11 +962,14 @@ impl Job {
             let at = self.download(&segments[index..next], &path).await?;
             let sound = path.clone();
             let loud = tokio::task::spawn_blocking(move || clip_audio::loudness_file(&sound));
-            if let Some((model, language)) = &self.scan.talk {
-                let heard = crate::clip_sources::transcribe(&self.whisper, &path, model, language, true).await?;
-                words.extend(heard.into_iter().map(|w| crate::whisper::Word { s: w.s + at - start, e: w.e + at - start, ..w }));
-            }
-            points.extend(loud.await.map_err(|e| e.to_string())?.into_iter().map(|(offset, db)| (at + offset, db)));
+            let heard = match &self.scan.talk {
+                Some((model, language)) => crate::clip_sources::transcribe(&self.whisper, &path, model, language, true).await,
+                None => Ok(Vec::new()),
+            };
+            // Antes de salir por un error hay que soltar el archivo: si no, no se puede borrar
+            let loud = loud.await;
+            words.extend(heard?.into_iter().map(|w| crate::whisper::Word { s: w.s + at - start, e: w.e + at - start, ..w }));
+            points.extend(loud.map_err(|e| e.to_string())?.into_iter().map(|(offset, db)| (at + offset, db)));
             if self.cancelled() {
                 return Err("Cancelado.".to_string());
             }
@@ -995,6 +1005,7 @@ pub(crate) async fn hear(vod: &Vod, talk: Option<(String, String)>, whisper: Whi
     let listen = async {
         match job.captions(&language, start, end).await {
             Some(words) => Ok((words, job.listen(segments.clone()).await)),
+            None if job.cancelled() => Err("Cancelado.".to_string()),
             None => job.hear_all(&segments, start, folder).await,
         }
     };
@@ -1056,6 +1067,16 @@ pub async fn run(scan: VodScan, whisper: Whisper, cancel: Arc<AtomicBool>, emit:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_mensaje_con_la_hora_rota_no_cuelga() {
+        let mut chat: Vec<(f64, String, String)> = (0..12).map(|i| (1000.0 + f64::from(i % 4), format!("u{i}"), "jaja".to_string())).collect();
+        let normal = reaction_start(&chat, 1002.0, 0.1);
+        chat.push((-3e14, "x".into(), "jaja".into()));
+        chat.push((3e14, "x".into(), "jaja".into()));
+        assert!(normal.is_some());
+        assert_eq!(reaction_start(&chat, 1002.0, 0.1), normal);
+    }
 
     #[test]
     fn la_voz_del_grafico_guarda_lo_mas_fuerte_de_cada_tramo() {

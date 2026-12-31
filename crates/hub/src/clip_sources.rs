@@ -19,7 +19,7 @@ use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::task::JoinHandle;
@@ -43,8 +43,8 @@ pub(crate) fn parse_time(text: &str) -> Option<f64> {
 }
 
 pub(crate) fn join_url(base: &str, uri: &str) -> String {
-    if uri.starts_with("http") {
-        return uri.to_string();
+    if let Ok(full) = reqwest::Url::parse(base).and_then(|b| b.join(uri)) {
+        return full.into();
     }
     let path = base.split('?').next().unwrap_or(base);
     format!("{}/{uri}", path.rsplit_once('/').map_or(path, |(head, _)| head))
@@ -94,8 +94,8 @@ pub struct Segment {
 
 /// Lista de un stream HLS -> (pedazos, duración objetivo, terminó).
 pub fn parse_media(text: &str, base: &str) -> (Vec<Segment>, f64, bool) {
-    // Con «inf» o un negativo no se puede calcular cuánto esperar
-    let seconds = |text: &str| text.trim().parse::<f64>().ok().filter(|d| d.is_finite() && *d >= 0.0);
+    // Con «inf», un negativo o un número enorme no se puede calcular cuánto esperar
+    let seconds = |text: &str| text.trim().parse::<f64>().ok().filter(|d| (0.0..=600.0).contains(d));
     let (mut seq, mut target, mut ended) = (0, 2.0, false);
     let (mut duration, mut at) = (None, None);
     let mut segments: Vec<Segment> = Vec::new();
@@ -467,6 +467,17 @@ pub fn work_folder() -> PathBuf {
     std::env::temp_dir().join("streamer_hub_clipper_rs").join("trabajo")
 }
 
+/// Borra lo que haya quedado de otro día: un corte de luz puede dejar videos a medio armar.
+fn sweep(folder: &Path) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > Duration::from_secs(86_400)));
+        if old {
+            let path = entry.path();
+            let _ = if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+        }
+    }
+}
+
 /// Escribe el .ass del clip. Devuelve su nombre, o `None` si no lleva textos. La vista previa y la
 /// exportación usan otro `prefix`: corren a la vez.
 fn write_ass(job: &ExportJob, info: Probe, folder: &Path, prefix: &str) -> Result<Option<String>, String> {
@@ -488,6 +499,7 @@ fn write_ass(job: &ExportJob, info: Probe, folder: &Path, prefix: &str) -> Resul
 
 /// Corre ffmpeg avisando cómo va (`total`: lo que dura el resultado). Si falla o lo cancelan, borra lo que haya quedado.
 fn run_ffmpeg(args: &[String], dest: &Path, total: f64, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Result<(), String> {
+    let total = total.max(0.1);
     let mut child = tool("ffmpeg").current_dir(work_folder()).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| "falta ffmpeg: bajalo desde el Clipper".to_string())?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -513,7 +525,12 @@ fn run_ffmpeg(args: &[String], dest: &Path, total: f64, cancel: &AtomicBool, pro
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(dest);
+                return Err(e.to_string());
+            }
         }
     };
     if status.success() && dest.is_file() {
@@ -535,13 +552,26 @@ fn encode(job: &ExportJob, cancel: &AtomicBool, progress: &dyn Fn(f64, String)) 
     let folder = work_folder();
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let ass = write_ass(job, info, &folder, "subs")?;
+    let result = encode_with(job, info, &dest, ass.as_deref(), cancel, progress);
+    drop_ass(ass);
+    result.map(|()| dest)
+}
+
+/// Los textos ya usados no quedan en la carpeta temporal.
+fn drop_ass(name: Option<String>) {
+    if let Some(name) = name {
+        let _ = std::fs::remove_file(work_folder().join(name));
+    }
+}
+
+fn encode_with(job: &ExportJob, info: Probe, dest: &Path, ass: Option<&str>, cancel: &AtomicBool, progress: &dyn Fn(f64, String)) -> Result<(), String> {
     let mut last = String::new();
     for encoder in encoders() {
         if cancel.load(Ordering::Relaxed) {
             return Err("Cancelado.".to_string());
         }
-        match run_ffmpeg(&export_args(job, info, &dest, &encoder, ass.as_deref()), &dest, full_length(job), cancel, &|f| progress(f, format!("Exportando con {encoder}…"))) {
-            Ok(()) => return Ok(dest),
+        match run_ffmpeg(&export_args(job, info, dest, &encoder, ass), dest, full_length(job), cancel, &|f| progress(f, format!("Exportando con {encoder}…"))) {
+            Ok(()) => return Ok(()),
             Err(why) => last = why,
         }
     }
@@ -575,6 +605,7 @@ fn encode_parts(job: &LongJob, infos: &[Probe], frame: (i64, i64, i64), folder: 
             let ass = write_ass(part, *info, &work_folder(), "largo")?;
             let args = export_args(part, *info, &dest, &encoder, ass.as_deref());
             let run = run_ffmpeg(&args, &dest, length, cancel, &|f| progress((done + f * length) / total * 0.97, format!("Parte {} de {}…", i + 1, parts.len())));
+            drop_ass(ass);
             if let Err(why) = run {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(why);
@@ -625,7 +656,9 @@ fn preview_png(job: &ExportJob, at: f64) -> Option<PathBuf> {
     let filter = format!("{},scale={shown}:-2[v]", filter.trim_end_matches("[v]"));
     let name: String = job.clip.chars().filter(char::is_ascii_alphanumeric).collect();
     let dest = folder.join(format!("vista_{name}.png"));
-    let done = tool("ffmpeg").current_dir(&folder).args(["-y", "-v", "error", "-ss", &format!("{:.3}", at.max(0.0)), "-i"]).arg(&job.src).args(part.brand.logo.iter().flat_map(|l| ["-i".into(), l.file.clone().into_os_string()])).args(["-filter_complex", &filter, "-map", "[v]", "-frames:v", "1"]).arg(&dest).output().ok()?;
+    let done = tool("ffmpeg").current_dir(&folder).args(["-y", "-v", "error", "-ss", &format!("{:.3}", at.max(0.0)), "-i"]).arg(&job.src).args(part.brand.logo.iter().flat_map(|l| ["-i".into(), l.file.clone().into_os_string()])).args(["-filter_complex", &filter, "-map", "[v]", "-frames:v", "1"]).arg(&dest).output();
+    drop_ass(ass);
+    let done = done.ok()?;
     (done.status.success() && dest.is_file()).then_some(dest)
 }
 
@@ -639,6 +672,7 @@ pub(crate) async fn transcribe(whisper: &Whisper, src: &Path, model: &str, langu
     let (input, output) = (src.to_path_buf(), audio.clone());
     let done = tokio::task::spawn_blocking(move || tool("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(input).args(["-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le"]).arg(output).output()).await.map_err(|e| e.to_string())?.map_err(|_| "falta ffmpeg".to_string())?;
     if !done.status.success() {
+        let _ = tokio::fs::remove_file(&audio).await;
         return Err("El clip no tiene audio.".to_string());
     }
     let result = whisper.transcribe_as(&audio, model, language, true, gentle).await.map(|t| t.words);
@@ -837,6 +871,8 @@ impl Kick {
                     continue;
                 }
                 let Ok(response) = self.client.get(&segment.uri).send().await else { continue };
+                // Un error del servidor trae una página, no video
+                let Ok(response) = response.error_for_status() else { continue };
                 let Ok(data) = response.bytes().await else { continue };
                 let now = crate::summary::now_secs();
                 let delay = self.state.locked().delay;
@@ -931,7 +967,8 @@ pub struct Links {
     obs: UnboundedSender<ObsCommand>,
     watched: HashMap<String, Watched>,
     exports: UnboundedSender<Export>,
-    cancel: Arc<AtomicBool>,
+    /// Una marca por trabajo: cancelar frena los que ya estaban, no el que se pida después.
+    cancels: Vec<Weak<AtomicBool>>,
     /// La de las subidas a mano, que no pasan por la cola de exportar.
     upload_cancel: Arc<AtomicBool>,
     voice: Arc<AtomicBool>,
@@ -1031,8 +1068,8 @@ pub(crate) async fn make_story(build: &Build) -> Result<LongVideo, String> {
 
 /// Lo que espera su turno para exportarse, de a uno.
 enum Export {
-    Clip(Box<ExportJob>),
-    Long(LongJob),
+    Clip(Box<ExportJob>, Arc<AtomicBool>),
+    Long(LongJob, Arc<AtomicBool>),
 }
 
 /// Sube un video y avisa cómo va.
@@ -1045,20 +1082,20 @@ async fn upload_video(youtube: &YouTube, clip: &str, file: &Path, plan: &UploadP
 impl Links {
     pub fn new(emit: impl Fn(ClipEvent) + Send + Sync + 'static, obs: UnboundedSender<ObsCommand>, whisper: Whisper, youtube: YouTube) -> Self {
         let emit: Emit = Arc::new(emit);
+        tokio::task::spawn_blocking(|| sweep(&work_folder()));
         {
             let (emit, youtube) = (emit.clone(), youtube.clone());
             tokio::spawn(async move { emit(ClipEvent::YouTube(youtube.state().await)) });
         }
         let (exports, mut jobs) = unbounded_channel::<Export>();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (worker, flag, listener, account) = (emit.clone(), cancel.clone(), whisper.clone(), youtube.clone());
+        let (worker, listener, account) = (emit.clone(), whisper.clone(), youtube.clone());
         tokio::spawn(async move {
             let (mut done, mut errors) = (0, 0);
             while let Some(next) = jobs.recv().await {
-                let (emit, stop) = (worker.clone(), flag.clone());
-                let mut job = match next {
-                    Export::Clip(job) => job,
-                    Export::Long(job) => {
+                let emit = worker.clone();
+                let (mut job, flag) = match next {
+                    Export::Clip(job, flag) => (job, flag),
+                    Export::Long(job, stop) => {
                         let (name, temp) = (job.name.clone(), job.temp.clone());
                         let work = move || encode_long(&job, &stop, &|fraction, text| emit(ClipEvent::Progress { clip: name.clone(), fraction, text }));
                         let result = tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| Err(e.to_string()));
@@ -1071,15 +1108,15 @@ impl Links {
                                 worker(ClipEvent::ExportsIdle { done, errors });
                             }
                             (done, errors) = (0, 0);
-                            flag.store(false, Ordering::Relaxed);
                         }
                         continue;
                     }
                 };
+                let stop = flag.clone();
                 let clip = job.clip.clone();
                 let layout = job.layout.clone();
                 let upload = job.upload.take();
-                if job.subs && job.words.is_empty() && crate::whisper::available().await {
+                if job.subs && job.words.is_empty() && !flag.load(Ordering::Relaxed) && crate::whisper::available().await {
                     worker(ClipEvent::Progress { clip: clip.clone(), fraction: 0.0, text: "Transcribiendo…".to_string() });
                     let result = transcribe(&listener, &job.src, &job.model, &job.language, false).await;
                     if let Ok(words) = &result {
@@ -1112,11 +1149,17 @@ impl Links {
                 if jobs.is_empty() {
                     worker(ClipEvent::ExportsIdle { done, errors });
                     (done, errors) = (0, 0);
-                    flag.store(false, Ordering::Relaxed);
                 }
             }
         });
-        Links { emit, obs, watched: HashMap::new(), exports, cancel, upload_cancel: Arc::default(), voice: Arc::new(AtomicBool::new(true)), vod_cancel: Arc::new(AtomicBool::new(false)), whisper, youtube }
+        Links { emit, obs, watched: HashMap::new(), exports, cancels: Vec::new(), upload_cancel: Arc::default(), voice: Arc::new(AtomicBool::new(true)), vod_cancel: Arc::new(AtomicBool::new(false)), whisper, youtube }
+    }
+
+    fn ticket(&mut self) -> Arc<AtomicBool> {
+        self.cancels.retain(|c| c.strong_count() > 0);
+        let flag = Arc::default();
+        self.cancels.push(Arc::downgrade(&flag));
+        flag
     }
 
     pub fn handle(&mut self, order: Order) {
@@ -1131,8 +1174,8 @@ impl Links {
             Order::SetKeep(keep) => self.watched.values().for_each(|item| item.buffer.locked().keep = keep),
             Order::Cut { moment, source, start, end, dest, thumb_at, delete_replay } => self.cut(moment, source, start, end, dest, thumb_at, delete_replay),
             Order::Export(job) => {
-                self.cancel.store(false, Ordering::Relaxed);
-                let _ = self.exports.send(Export::Clip(job));
+                let flag = self.ticket();
+                let _ = self.exports.send(Export::Clip(job, flag));
             }
             Order::Hear { source, talk, folder } => {
                 self.vod_cancel.store(false, Ordering::Relaxed);
@@ -1147,27 +1190,28 @@ impl Links {
                 tokio::spawn(async move {
                     let (system, text) = clip_story::prompt(&heard, minutes, &wish);
                     let answer = crate::aichar_llm::complete_json(&ai, &system, &text).await;
-                    emit(ClipEvent::Told(answer.and_then(|a| clip_story::parse(&a, &heard))));
+                    let stories = answer.and_then(|a| clip_story::parse(&a, &heard));
+                    emit(ClipEvent::Told(heard, stories));
                 });
             }
             Order::Story(build) => {
-                self.cancel.store(false, Ordering::Relaxed);
-                let (emit, whisper, cancel, exports) = (self.emit.clone(), self.whisper.clone(), self.cancel.clone(), self.exports.clone());
+                let cancel = self.ticket();
+                let (emit, whisper, exports) = (self.emit.clone(), self.whisper.clone(), self.exports.clone());
                 tokio::spawn(async move {
-                    match gather(&build, &whisper, cancel, &emit).await {
+                    match gather(&build, &whisper, cancel.clone(), &emit).await {
                         Ok(job) => {
-                            let _ = exports.send(Export::Long(job));
+                            let _ = exports.send(Export::Long(job, cancel));
                         }
                         Err(why) => emit(ClipEvent::LongDone(Err(why))),
                     }
                 });
             }
             Order::Long(job) => {
-                self.cancel.store(false, Ordering::Relaxed);
-                let _ = self.exports.send(Export::Long(*job));
+                let flag = self.ticket();
+                let _ = self.exports.send(Export::Long(*job, flag));
             }
             Order::CancelExports => {
-                self.cancel.store(true, Ordering::Relaxed);
+                self.cancels.drain(..).filter_map(|c| c.upgrade()).for_each(|c| c.store(true, Ordering::Relaxed));
                 self.upload_cancel.store(true, Ordering::Relaxed);
             }
             Order::SetVoice(on) => self.voice.store(on, Ordering::Relaxed),
@@ -1326,6 +1370,26 @@ mod tests {
         assert_eq!((variants[0].height, variants[1].url.as_str()), (1080, "https://cdn.test/480/i.m3u8"));
         assert_eq!(pick_variant(&variants, "720").unwrap().height, 480);
         assert_eq!(pick_variant(&variants, "best").unwrap().height, 1080);
+    }
+
+    #[test]
+    fn limpia_solo_lo_de_otro_dia() {
+        let folder = std::env::temp_dir().join(format!("hub_limpieza_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let yesterday = std::time::SystemTime::now() - Duration::from_secs(90_000);
+        std::fs::File::create(folder.join("viejo.ts")).unwrap().set_modified(yesterday).unwrap();
+        std::fs::write(folder.join("nuevo.ts"), "x").unwrap();
+        sweep(&folder);
+        assert_eq!((folder.join("viejo.ts").exists(), folder.join("nuevo.ts").exists()), (false, true));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn arma_las_direcciones_de_la_lista() {
+        let base = "https://a.kick.com/x/y/master.m3u8?t=1";
+        assert_eq!(["720p/l.m3u8", "/z/l.m3u8", "//b.kick.com/l.m3u8", "https://c.com/l.ts", "http_1.ts"].map(|u| join_url(base, u)), ["https://a.kick.com/x/y/720p/l.m3u8", "https://a.kick.com/z/l.m3u8", "https://b.kick.com/l.m3u8", "https://c.com/l.ts", "https://a.kick.com/x/y/http_1.ts"]);
+        // Una espera imposible tiraba abajo la grabación del canal
+        assert_eq!(parse_media("#EXT-X-TARGETDURATION:1e30", base).1, 2.0);
     }
 
     #[test]

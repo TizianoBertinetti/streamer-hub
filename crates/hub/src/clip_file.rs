@@ -100,10 +100,13 @@ pub(crate) async fn hear(path: &Path, talk: Option<(String, String)>, whisper: &
         }
         let sound = dest.clone();
         let loud = tokio::task::spawn_blocking(move || clip_audio::loudness_file(&sound));
-        if let Some((model, language)) = &talk {
-            words.extend(crate::clip_sources::transcribe(whisper, &dest, model, language, true).await?.into_iter().map(|w| crate::whisper::Word { s: w.s + at, e: w.e + at, ..w }));
-        }
-        points.extend(loud.await.map_err(|e| e.to_string())?.into_iter().map(|(t, db)| (at + t, db)));
+        let heard = match &talk {
+            Some((model, language)) => crate::clip_sources::transcribe(whisper, &dest, model, language, true).await,
+            None => Ok(Vec::new()),
+        };
+        let loud = loud.await;
+        words.extend(heard?.into_iter().map(|w| crate::whisper::Word { s: w.s + at, e: w.e + at, ..w }));
+        points.extend(loud.map_err(|e| e.to_string())?.into_iter().map(|(t, db)| (at + t, db)));
         if cancel.load(Ordering::Relaxed) {
             return Err("Cancelado.".into());
         }

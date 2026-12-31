@@ -39,8 +39,8 @@ pub(crate) fn unpack(zip: &Path, to: &Path, wanted: impl Fn(&str) -> bool, last:
     let mut names = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry.name().map_err(|e| e.to_string())?.rsplit('/').next().unwrap_or("").to_string();
-        if wanted(&name) {
+        let name = entry.name().map_err(|e| e.to_string())?.rsplit(['/', '\\']).next().unwrap_or("").to_string();
+        if wanted(&name) && !names.contains(&name) {
             let mut out = std::fs::File::create(to.join(format!("{name}.part"))).map_err(|e| e.to_string())?;
             std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
             names.push(name);
