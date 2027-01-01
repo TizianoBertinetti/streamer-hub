@@ -16,7 +16,7 @@
         videoshare: tool('VideoShare', 480, 270, 960, 540, 'VideoShare'),
         emotes: tool('Emotes', 0, 0, 1920, 1080, 'Emotes'),
         nowplaying: tool('Ahora suena', 0, 880, 540, 200, 'Ahora suena'),
-        community: tool('Encuestas y predicciones', 560, 0, 800, 480, 'Votaciones y metas'),
+        community: tool('Encuestas y predicciones', 560, 0, 800, 580, 'Votaciones y metas'),
         goals: tool('Metas', 0, 0, 520, 360, 'Votaciones y metas'),
         leaderboard: tool('Ranking', 1480, 0, 440, 460, 'Votaciones y metas'),
         subathon: tool('Extensible', 1500, 460, 420, 240, 'Extensible'),

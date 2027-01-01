@@ -26,9 +26,10 @@ body.editing .item:not(.item-text, .item-image)::after,
 body.editing .item-image:not(:has(img[src]))::after {
     content: attr(data-label);
     position: absolute;
-    left: 8px;
-    top: 8px;
-    padding: 3px 8px;
+    left: 0;
+    top: 0;
+    padding: 0 8px;
+    line-height: 1.1;
     background: rgba(0, 0, 0, 0.55);
     color: var(--kinari);
     font: 600 28px var(--f-ui);

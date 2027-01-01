@@ -458,7 +458,9 @@ window.HubChat = {
 
         const configReady = loadConfig();
         loadEmotes();
-        applyLook();
+        // En el lienzo el chat se monta después de que el servidor ya mandó esto
+        applyLook(initial.chat_look);
+        if (initial.platform_status) applyStatus(initial.platform_status);
 
         return {
             destroy() {

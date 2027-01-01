@@ -25,7 +25,7 @@
         emotes: { nw: 1920, nh: 1080 },
         aichar: { nw: 1920, nh: 1080 },
         nowplaying: { nw: 540, nh: 200 },
-        community: { nw: 800, nh: 480 },
+        community: { nw: 800, nh: 580 },
         goals: { tool: 'community', page: 'goals.html', nw: 520, nh: 360 },
         leaderboard: { tool: 'community', page: 'leaderboard.html', nw: 440, nh: 460 },
         subathon: { nw: 420, nh: 240 },
