@@ -8,6 +8,8 @@ pub mod chaos;
 pub mod chat_look;
 pub mod clip_audio;
 pub mod clip_auto;
+#[cfg(test)]
+mod clip_bench;
 pub mod clip_blocks;
 pub mod clip_captions;
 pub mod clip_censor;
@@ -23,6 +25,8 @@ pub mod clip_talk;
 pub mod clip_timeline;
 pub mod clip_track;
 pub mod clip_vod;
+pub mod clip_web;
+pub mod clip_ytdlp;
 pub mod clip_sources;
 pub mod ffmpeg;
 pub mod clipper;

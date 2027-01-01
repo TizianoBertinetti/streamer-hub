@@ -481,6 +481,9 @@ impl Clipper {
     fn watch(&self, args: &Value) -> Result<Value, String> {
         let slug = clean_slug(args["canal"].as_str().unwrap_or(""));
         if slug.is_empty() {
+            if args["canal"].as_str().and_then(hub::clip_web::parse_link).is_some() {
+                return Err("En vivo se vigilan canales de Kick. Un video de YouTube o Twitch ya terminado se pega en la pestaña VODs.".into());
+            }
             return Err("Escribí el nombre del canal o su link de Kick.".into());
         }
         let confirmed = args["confirmado"].as_bool().unwrap_or(false);

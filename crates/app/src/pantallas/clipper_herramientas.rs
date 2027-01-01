@@ -39,6 +39,8 @@ pub(super) struct Extra {
     youtube: Signal<YouTubeState>,
     youtube_status: Status,
     youtube_pick: Mailbox<PathBuf>,
+    /// La versión de yt-dlp bajada, si está.
+    ytdlp: Signal<Option<String>>,
     /// Un video de la compu: (archivo, duración).
     file_pick: Mailbox<(PathBuf, f64)>,
     file_chosen: Signal<Option<(PathBuf, f64)>>,
@@ -72,6 +74,7 @@ impl Extra {
             youtube: Signal::new(YouTubeState::default()),
             youtube_status: Signal::new(None),
             youtube_pick: Mailbox::default(),
+            ytdlp: Signal::new(hub::clip_ytdlp::version()),
             file_pick: Mailbox::default(),
             file_chosen: Signal::new(None),
             preparing: Signal::new(None),
@@ -102,7 +105,9 @@ pub(super) fn on_event(clipper: &Clipper, event: &ClipEvent) {
         ClipEvent::VodList(result) => match result {
             Ok(list) => {
                 extra.vods.set(list.clone());
-                extra.vod_status.set(Some(if list.is_empty() {
+                extra.vod_status.set(Some(if list.first().is_some_and(|v| !v.page.is_empty()) {
+                    (true, "Video encontrado.".to_string())
+                } else if list.is_empty() {
                     (false, "Ese canal no tiene VODs guardados.".to_string())
                 } else {
                     (true, format!("{} VOD(s).", list.len()))
@@ -167,6 +172,7 @@ pub(super) fn on_event(clipper: &Clipper, event: &ClipEvent) {
         ClipEvent::Prepared(result) => {
             extra.preparing.set(None);
             extra.prepare_error.set(result.as_ref().err().cloned());
+            extra.ytdlp.set(hub::clip_ytdlp::version());
             clipper.ffmpeg.set(hub::clip_sources::has_ffmpeg());
         }
         ClipEvent::YouTube(state) => extra.youtube.set(state.clone()),
@@ -228,6 +234,7 @@ pub(super) fn view_vods(clipper: &Clipper) -> Value {
     json!({
         "lista": list,
         "estado": status,
+        "ytdlp": extra.ytdlp.get(),
         "archivo": file,
         "escaneando": extra.scanning.get(),
         "escaneo_estado": scan_text,
@@ -436,6 +443,14 @@ pub(super) fn act(clipper: &Clipper, name: &str, args: &Value) -> Option<Result<
             Some(Ok(Value::Null))
         }
         "buscar_vods" => Some(find_vods(clipper, args)),
+        "actualizar_ytdlp" => {
+            if clipper.extra.preparing.get().is_none() {
+                clipper.extra.prepare_error.set(None);
+                clipper.extra.preparing.set(Some(("Actualizando yt-dlp".to_string(), 0.0)));
+                order(clipper, Order::UpdateYtdlp);
+            }
+            Some(Ok(Value::Null))
+        }
         "elegir_video" => Some(pick_file(clipper)),
         "limpiar_video" => {
             clipper.extra.file_chosen.set(None);
@@ -465,6 +480,17 @@ fn find_vods(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     let query = args["consulta"].as_str().unwrap_or("").trim().to_string();
     if query.is_empty() {
         return Err("Escribí el nombre del canal o pegá el link de un VOD.".into());
+    }
+    if let Some(link) = hub::clip_web::parse_link(&query) {
+        link?;
+        // La primera vez se avisa qué se puede bajar y qué se va a instalar
+        if clipper.form.values()["web_ok"] != true {
+            if args["confirmado"] != true {
+                let missing = if hub::clip_ytdlp::installed() { 0 } else { hub::clip_ytdlp::DOWNLOAD_MB } + if clipper.ffmpeg.get() { 0 } else { hub::ffmpeg::DOWNLOAD_MB };
+                return Ok(json!({ "pedir_permiso_web": true, "mb": missing }));
+            }
+            clipper.form.set("web_ok", json!(true))?;
+        }
     }
     clipper.extra.vod_status.set(Some((true, "Buscando…".to_string())));
     order(clipper, Order::FindVods(query));
@@ -509,7 +535,7 @@ fn scan_vod(clipper: &Clipper, args: &Value) -> Result<Value, String> {
     let vod = extra.vods.get().get(index).cloned().ok_or("Ese VOD ya no está en la lista.")?;
     let values = clipper.form.values();
     let mode = valid_mode(args);
-    let taste = clipper.engine.borrow().taste_of(&format!("kick:{}", vod.slug));
+    let taste = clipper.engine.borrow().taste_of(&vod.source_id());
     clipper.form.set("vod_count", json!(mode))?;
     reset_scan(extra, vod.duration, "Abriendo el VOD…");
     let duration = plan_long(clipper, &mode, &vod.title, values["duration"].as_f64().unwrap_or(45.0));

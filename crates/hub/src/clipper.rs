@@ -11,6 +11,11 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+/// Cuánto más que su propio azar tiene que subir el chat: unas veces la raíz de lo normal. Con pocos mensajes,
+/// duplicar lo normal pasa de casualidad. En vivo no se pide en un canal chico (ahí
+/// ya frena la cantidad de gente, y se perdían momentos). Medido en `clip_bench.rs`.
+pub(crate) const SIGNIFICANCE: f64 = 4.0;
+
 pub const REACTION: f64 = 2.0;
 const MAX_CLIP: f64 = 120.0;
 const INDEX: &str = "clips.json";
@@ -21,7 +26,7 @@ pub const REASONS: [(&str, &str); 11] = [("chat", "Pico de chat"), ("echo", "Tod
 
 pub fn default_settings() -> Value {
     json!({
-        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "talk": true, "learn": true, "vod_count": "auto", "sensitivity": "normal", "echo": true, "people_clips": true, "cooldown": 45, "keep_days": 0,
+        "folder": "", "channels": [], "quality": "best", "buffer": 150, "duration": 45, "after": 10, "auto": true, "voice": true, "talk": true, "learn": true, "vod_count": "auto", "web_ok": false, "sensitivity": "normal", "echo": true, "people_clips": true, "cooldown": 45, "keep_days": 0,
         "own": { "enabled": false, "delay": 5, "command": "!clip", "permission": "mods", "cooldown": 30, "alerts": true, "min_gift": 5, "min_donation": 0, "raid": true, "delete_replay": true },
         "regions": {}, "editor": { "layout": "cam_top", "quality": "alta", "norm": true, "fade": false, "subs": true, "style": "karaoke", "upper": false, "model": "small", "language": "es", "words": "4", "color": "amarillo", "font": "Arial Black", "pop": false, "auto": true, "censor": false, "bad_words": crate::clip_censor::DEFAULT },
         "brand": { "logo": "", "logo_on": true, "logo_x": 0.86, "logo_y": 0.07, "logo_size": 0.18, "logo_opacity": 0.9, "outro": false, "outro_seconds": 2.5, "outro_title": "", "outro_lines": [] },
@@ -43,6 +48,8 @@ const ECHO_MIN_PEOPLE: usize = 6;
 const ECHO_SMALL: usize = 3;
 const ECHO_WINDOW: f64 = 12.0;
 const ECHO_COOLDOWN: f64 = 60.0;
+/// Qué parte de los que están escribiendo tiene que poner lo mismo.
+const ECHO_SHARE: f64 = 0.3;
 
 pub fn thresholds(sensitivity: &str) -> (f64, f64, usize) {
     match sensitivity {
@@ -77,6 +84,92 @@ pub fn message_weight(text: &str) -> f64 {
     f64::min(weight, 3.5)
 }
 
+/// Los que escriben solos en cualquier chat.
+const BOTS: [&str; 14] = ["nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "botrix", "kicklet", "kickbot", "sery_bot", "soundalerts", "phantombot", "deepbot", "restreambot"];
+/// Con cuántas palabras un mensaje igual al de otro ya es copiar y pegar, no una reacción.
+const COPIED_WORDS: usize = 5;
+/// Segundos de chat que se guardan en vivo: alcanzan para el clip más largo con su espera.
+const CHAT_KEEP: f64 = 240.0;
+const CHAT_KEEP_MAX: usize = 6000;
+
+/// Lo que no dice nada de lo que pasa: bots, comandos, votos y números sueltos, y los carteles de un raid.
+pub fn is_noise(user: &str, text: &str) -> bool {
+    let text = text.trim();
+    BOTS.iter().any(|bot| user.eq_ignore_ascii_case(bot))
+        || text.starts_with('!')
+        || (!text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c.is_whitespace()))
+        || text.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case("raid"))
+}
+
+fn is_greeting(text: &str) -> bool {
+    let first = text.split(|c: char| !c.is_alphabetic()).find(|w| !w.is_empty()).unwrap_or("").to_lowercase();
+    ["hola", "holi", "holaa", "buenas", "buenos", "hello", "hey", "saludos", "chau", "adios", "adiós", "bye"].iter().any(|g| first == *g) || (first.starts_with("hola") && first.chars().skip(4).all(|c| c == 'a'))
+}
+
+/// Lo que cuenta cada mensaje de un rato, según lo que ya se escribió en ese rato.
+#[derive(Default)]
+pub struct Crowd {
+    /// Cuántos mensajes lleva cada uno: los saludos van aparte, así no le quitan peso a su reacción.
+    said: HashMap<(String, bool), usize>,
+    copies: HashMap<String, usize>,
+}
+
+/// El mensaje que, repetido por otro, ya es copiar y pegar.
+fn copy_of(text: &str) -> Option<String> {
+    (text.split_whitespace().count() >= COPIED_WORDS).then(|| text.trim().to_lowercase())
+}
+
+impl Crowd {
+    /// `(peso, si la persona cuenta como alguien reaccionando)`.
+    pub fn count(&mut self, user: &str, text: &str) -> (f64, bool) {
+        if is_noise(user, text) {
+            return (0.0, false);
+        }
+        let greeting = is_greeting(text);
+        // El primer mensaje de cada uno vale entero; el segundo, la mitad; insistir no suma
+        let times = self.said.entry((user.to_lowercase(), greeting)).or_insert(0);
+        *times += 1;
+        let share = match *times {
+            1 => 1.0,
+            2 => 0.5,
+            _ => 0.0,
+        };
+        if let Some(copy) = copy_of(text) {
+            let seen = self.copies.entry(copy).or_insert(0);
+            *seen += 1;
+            if *seen > 1 {
+                return (0.0, false);
+            }
+        }
+        if greeting {
+            return (0.25 * share, false);
+        }
+        (message_weight(text) * share, share > 0.0)
+    }
+
+    /// Un mensaje que ya quedó fuera del rato que se mira.
+    pub fn forget(&mut self, user: &str, text: &str) {
+        if is_noise(user, text) {
+            return;
+        }
+        let key = (user.to_lowercase(), is_greeting(text));
+        if let Some(times) = self.said.get_mut(&key) {
+            *times -= 1;
+            if *times == 0 {
+                self.said.remove(&key);
+            }
+        }
+        if let Some(copy) = copy_of(text) {
+            if let Some(seen) = self.copies.get_mut(&copy) {
+                *seen -= 1;
+                if *seen == 0 {
+                    self.copies.remove(&copy);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spike {
     pub start: f64,
@@ -92,6 +185,9 @@ pub struct ChatDetector {
     users: HashMap<i64, HashSet<String>>,
     /// Quién escribió en los últimos minutos y cuándo: dice qué tan grande es el chat.
     active: HashMap<String, f64>,
+    /// Lo escrito en la ventana de ahora, para no contar dos veces a quien insiste.
+    said: VecDeque<(f64, String, String)>,
+    crowd: Crowd,
     first: Option<f64>,
     pub baseline: Option<f64>,
     pub ratio: f64,
@@ -117,18 +213,29 @@ impl ChatDetector {
     const MIN_SCALE: f64 = 0.7;
 
     pub fn new(sensitivity: &str, cooldown: f64) -> Self {
-        ChatDetector { sensitivity: sensitivity.to_string(), cooldown, buckets: HashMap::new(), users: HashMap::new(), active: HashMap::new(), first: None, baseline: None, ratio: 0.0, spike: None, quiet_since: None, cool_until: 0.0, bias: 1.0, history: VecDeque::new() }
+        ChatDetector { sensitivity: sensitivity.to_string(), cooldown, buckets: HashMap::new(), users: HashMap::new(), active: HashMap::new(), said: VecDeque::new(), crowd: Crowd::default(), first: None, baseline: None, ratio: 0.0, spike: None, quiet_since: None, cool_until: 0.0, bias: 1.0, history: VecDeque::new() }
     }
 
     pub fn add(&mut self, text: &str, t: f64, user: &str) {
-        let weight = message_weight(text);
+        while self.said.front().is_some_and(|m| t - m.0 >= Self::WINDOW as f64) {
+            if let Some((_, who, what)) = self.said.pop_front() {
+                self.crowd.forget(&who, &what);
+            }
+        }
+        if is_noise(user, text) {
+            return;
+        }
+        let (weight, reacting) = self.crowd.count(user, text);
+        self.said.push_back((t, user.to_string(), text.to_string()));
         if weight <= 0.0 {
             return;
         }
         self.first.get_or_insert(t);
         let second = t as i64;
         *self.buckets.entry(second).or_insert(0.0) += weight;
-        self.users.entry(second).or_default().insert(user.to_string());
+        if reacting {
+            self.users.entry(second).or_default().insert(user.to_string());
+        }
         self.active.insert(user.to_string(), t);
     }
 
@@ -205,7 +312,7 @@ impl ChatDetector {
         if self.ratio < 1.4 {
             self.quiet_since = Some(now);
         }
-        if warm && now >= self.cool_until && self.ratio >= threshold && rate >= min_rate && self.people(now) >= min_people {
+        if warm && now >= self.cool_until && self.ratio >= threshold && (self.normal() <= Self::MIN_BASE || rate >= self.normal() + SIGNIFICANCE * self.normal().sqrt()) && rate >= min_rate && self.people(now) >= min_people {
             let start = self.quiet_since.unwrap_or(now).max(now - Self::WINDOW as f64 - 4.0);
             self.spike = Some((start, now, self.ratio));
             return None;
@@ -515,6 +622,8 @@ pub enum Order {
     /// Bajar lo que falte para usar el Clipper: ffmpeg y el reconocimiento con ese modelo.
     Prepare { model: String },
     FindVods(String),
+    /// Bajar el yt-dlp más nuevo.
+    UpdateYtdlp,
     ScanVod(Box<crate::clip_vod::VodScan>),
     /// Buscar gritos en un video de la compu y cortarlos.
     ScanFile(Box<crate::clip_file::FileScan>),
@@ -995,7 +1104,8 @@ impl Clipper {
     fn add_chat(&mut self, source: &str, user: &str, text: &str, at: f64) {
         let Some(chat) = self.chat.get_mut(source) else { return };
         chat.push_back((at, user.to_string(), text.to_string()));
-        while chat.len() > 300 {
+        // Por tiempo y no por cantidad: en un chat rápido, 300 mensajes son quince segundos y el corte salía sin los suyos
+        while chat.len() > CHAT_KEEP_MAX || chat.front().is_some_and(|m| at - m.0 > CHAT_KEEP) {
             chat.pop_front();
         }
         if self.settings["auto"].as_bool().unwrap_or(true) {
@@ -1033,6 +1143,10 @@ impl Clipper {
     }
 
     pub fn handle_own_alert(&mut self, alert: &Alert, now: f64) {
+        // Un regalo de TikTok (una rosa) no es una sub regalada
+        if alert.kind == "gift" && alert.platform == "tiktok" {
+            return;
+        }
         if self.source(OWN).is_some() && self.settings["own"]["alerts"].as_bool().unwrap_or(true) {
             self.handle_event(OWN, &alert.kind, &alert.username, alert.amount, now);
         }
@@ -1090,18 +1204,21 @@ impl Clipper {
 
     /// El ánimo del chat de una fuente entre dos horas (de llegada).
     fn mood(&self, source: &str, from: f64, until: f64) -> crate::chat_mood::Reading {
-        let lines = self.chat.get(source).into_iter().flatten().filter(|(t, _, _)| from <= *t && *t <= until);
+        let lines = self.chat.get(source).into_iter().flatten().filter(|(t, u, x)| from <= *t && *t <= until && !is_noise(u, x));
         crate::chat_mood::read(lines.map(|(_, user, text)| (user.as_str(), text.as_str())))
     }
 
     /// Muchas personas escribiendo lo mismo en pocos segundos, aunque el chat no se acelere.
     fn check_echo(&mut self, source: &str, state: &SourceState, now: f64) {
-        let recent: Vec<&(f64, String, String)> = self.chat.get(source).into_iter().flatten().filter(|(t, _, _)| now - ECHO_WINDOW <= *t && *t <= now).collect();
-        let Some((text, people)) = crate::chat_mood::echo_of(recent.iter().map(|(_, u, x)| (u.as_str(), x.as_str()))) else { return };
+        let recent: Vec<&(f64, String, String)> = self.chat.get(source).into_iter().flatten().filter(|(t, u, x)| now - ECHO_WINDOW <= *t && *t <= now && !is_noise(u, x)).collect();
         let bias = if self.settings["learn"] == false { 1.0 } else { crate::clip_learn::bias(&self.library.taste, source, "echo") };
         let active = self.detectors.get(source).map_or(0, ChatDetector::active);
         let wanted = people_needed(active, ECHO_MIN_PEOPLE).max(ECHO_SMALL);
-        if (people as f64) < (wanted as f64 / bias).round() {
+        let needed = (wanted as f64 / bias).round().max(2.0) as usize;
+        let Some((text, people)) = crate::chat_mood::echo_of_at_least(recent.iter().map(|(_, u, x)| (u.as_str(), x.as_str())), needed) else { return };
+        // En un chat grande siempre hay varios diciendo lo mismo: tiene que ser buena parte de los que escriben
+        let writing = recent.iter().map(|(_, u, _)| u.to_lowercase()).collect::<HashSet<_>>().len();
+        if (people as f64) < writing as f64 * ECHO_SHARE {
             return;
         }
         let key = crate::chat_mood::echo_key(&text);
@@ -1428,8 +1545,8 @@ mod tests {
         }
         let echo: Vec<&Moment> = e.pending.iter().chain(&e.cutting).filter(|m| m.reasons == ["echo"]).collect();
         assert_eq!(echo.len(), 1, "{:?}", e.cutting);
-        // Con cinco escribiendo no hace falta esperar a los seis
-        assert!(echo[0].label.starts_with("4 ponen «GOLAZOOOO»"), "{}", echo[0].label);
+        // En un canal chico no hace falta esperar a los seis
+        assert!(echo[0].label.starts_with("3 ponen «GOLAZOOOO»"), "{}", echo[0].label);
         // Con el eco apagado, nada
         let mut off = engine();
         off.settings["echo"] = json!(false);

@@ -82,6 +82,11 @@ pub struct Reading {
 
 /// Lo más repetido por personas distintas: (cómo se ve, personas).
 pub fn echo_of<'a>(messages: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<(String, usize)> {
+    echo_of_at_least(messages, ECHO_PEOPLE)
+}
+
+/// Como `echo_of`, pidiendo `min` personas: en un canal chico alcanzan menos.
+pub fn echo_of_at_least<'a>(messages: impl IntoIterator<Item = (&'a str, &'a str)>, min: usize) -> Option<(String, usize)> {
     let mut people: HashMap<String, (HashSet<String>, String)> = HashMap::new();
     for (user, text) in messages {
         if text.trim_start().starts_with('!') {
@@ -92,7 +97,7 @@ pub fn echo_of<'a>(messages: impl IntoIterator<Item = (&'a str, &'a str)>) -> Op
             entry.0.insert(user.to_lowercase());
         }
     }
-    people.into_iter().map(|(_, (users, shown))| (shown, users.len())).filter(|(_, n)| *n >= ECHO_PEOPLE).max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+    people.into_iter().map(|(_, (users, shown))| (shown, users.len())).filter(|(_, n)| *n >= min).max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
 }
 
 /// Lee el ánimo de unos mensajes (usuario, texto).

@@ -47,7 +47,7 @@ pub fn window(at: f64, duration: f64, after: f64, length: f64) -> (f64, f64) {
 }
 
 /// Escucha todo el audio del archivo. Va avisando cuánto lleva; `None` si se canceló o falló ffmpeg.
-fn listen(path: &Path, length: f64, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Option<Vec<(f64, f64)>> {
+pub(crate) fn listen(path: &Path, length: f64, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Option<Vec<(f64, f64)>> {
     let mut child = tool("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)

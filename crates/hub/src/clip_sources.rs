@@ -542,7 +542,7 @@ fn run_ffmpeg(args: &[String], dest: &Path, total: f64, cancel: &AtomicBool, pro
 }
 
 /// Exporta un clip probando los codificadores. Corre en un hilo.
-fn encode(job: &ExportJob, cancel: &AtomicBool, progress: &dyn Fn(f64, String)) -> Result<PathBuf, String> {
+pub(crate) fn encode(job: &ExportJob, cancel: &AtomicBool, progress: &dyn Fn(f64, String)) -> Result<PathBuf, String> {
     let info = probe(&job.src);
     if info.width == 0 {
         return Err("no se pudo leer el video".to_string());
@@ -694,10 +694,12 @@ impl SegmentBuffer {
         SegmentBuffer { folder, keep, items: VecDeque::new() }
     }
 
-    fn add(&mut self, seq: i64, at: f64, duration: f64, data: &[u8]) {
+    /// `false` si no se pudo escribir (disco lleno, casi siempre).
+    fn add(&mut self, seq: i64, at: f64, duration: f64, data: &[u8]) -> bool {
         let path = self.folder.join(format!("{seq}.ts"));
         if std::fs::write(&path, data).is_err() {
-            return;
+            let _ = std::fs::remove_file(&path);
+            return false;
         }
         // Otra transmisión o un salto: lo viejo ya no sirve para cortar junto con lo nuevo
         if self.items.back().is_some_and(|last| at < last.1 - 1.0 || seq <= last.0) {
@@ -714,6 +716,7 @@ impl SegmentBuffer {
                 let _ = std::fs::remove_file(item.3);
             }
         }
+        true
     }
 
     pub fn span(&self) -> Option<(f64, f64)> {
@@ -860,6 +863,7 @@ impl Kick {
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 return;
             }
+            let mut full = false;
             for segment in segments {
                 let span = self.buffer.locked().span();
                 let known = match (segment.at, span) {
@@ -877,7 +881,7 @@ impl Kick {
                 let now = crate::summary::now_secs();
                 let delay = self.state.locked().delay;
                 let at = segment.at.unwrap_or(now - delay - segment.duration);
-                self.buffer.locked().add(segment.seq, at, segment.duration, &data);
+                full = !self.buffer.locked().add(segment.seq, at, segment.duration, &data);
                 if self.voice.load(Ordering::Relaxed) {
                     let (emit, source, audio) = (self.emit.clone(), self.id.clone(), data.to_vec());
                     tokio::task::spawn_blocking(move || {
@@ -892,7 +896,11 @@ impl Kick {
                     self.state.locked().delay += (lag + 1.5 - delay) * 0.2;
                 }
             }
-            self.set("live", "En vivo", true);
+            if full {
+                self.set("error", "No se pudo guardar el video: revisá que haya espacio en el disco.", true);
+            } else {
+                self.set("live", "En vivo", true);
+            }
             if crate::summary::now_secs() > refresh_at {
                 return;
             }
@@ -1249,7 +1257,22 @@ impl Links {
             }
             Order::FindVods(text) => {
                 let emit = self.emit.clone();
-                tokio::spawn(async move { emit(ClipEvent::VodList(crate::clip_vod::find_vods(&text).await)) });
+                tokio::spawn(async move {
+                    let found = match crate::clip_web::parse_link(&text) {
+                        Some(Ok(page)) => crate::clip_web::find(&page, &emit).await,
+                        Some(Err(why)) => Err(why),
+                        None => crate::clip_vod::find_vods(&text).await,
+                    };
+                    emit(ClipEvent::VodList(found));
+                });
+            }
+            Order::UpdateYtdlp => {
+                let emit = self.emit.clone();
+                tokio::spawn(async move {
+                    let say = emit.clone();
+                    let done = crate::clip_ytdlp::update(move |fraction| say(ClipEvent::Preparing { text: "Actualizando yt-dlp".to_string(), fraction })).await;
+                    emit(ClipEvent::Prepared(done.map(drop)));
+                });
             }
             Order::ScanVod(scan) => {
                 self.vod_cancel.store(false, Ordering::Relaxed);
@@ -1650,7 +1673,7 @@ mod tests {
     fn el_buffer_guarda_solo_los_ultimos_segundos() {
         let folder = std::env::temp_dir().join("clip_buffer_test");
         let mut buffer = SegmentBuffer::new(folder.clone(), 4.0);
-        (0..5).for_each(|i| buffer.add(i, f64::from(i as i32) * 2.0, 2.0, b"x"));
+        (0..5).for_each(|i| assert!(buffer.add(i, f64::from(i as i32) * 2.0, 2.0, b"x")));
         assert_eq!(buffer.span(), Some((6.0, 10.0)));
         assert_eq!(buffer.covering(7.0, 9.0).len(), 2);
         buffer.add(1, 0.0, 2.0, b"x");

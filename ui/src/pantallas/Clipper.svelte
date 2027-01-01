@@ -155,9 +155,18 @@
     canal = "";
   }
 
+  // El aviso de la primera vez con un enlace de YouTube o Twitch: { consulta, mb }
+  let permisoWeb = $state(null);
   async function buscarVods(e) {
     e?.preventDefault();
-    await pedir("buscar_vods", { consulta: consultaVod });
+    const consulta = consultaVod;
+    const res = await pedir("buscar_vods", { consulta });
+    permisoWeb = res?.pedir_permiso_web ? { consulta, mb: res.mb } : null;
+  }
+  async function aceptarWeb() {
+    const { consulta } = permisoWeb;
+    permisoWeb = null;
+    await pedir("buscar_vods", { consulta, confirmado: true });
   }
 
   async function elegirVod(indice) {
@@ -380,12 +389,22 @@
         <h2>Buscar un VOD</h2>
         <form onsubmit={buscarVods}>
           <Campo nombre="Canal o link">
-            <input bind:value={consultaVod} placeholder="Canal de Kick o link de un VOD" />
+            <input bind:value={consultaVod} placeholder="Canal de Kick o link de un video" />
           </Campo>
           <div class="fila">
             <button class="principal">Ver VODs</button>
           </div>
         </form>
+        <p class="nota">También podés pegar el enlace de un video o un clip de YouTube o Twitch.</p>
+        {#if permisoWeb}
+          <p class="alerta">
+            Usalo con videos propios o con permiso de quien los hizo: las reglas de YouTube y Twitch limitan la descarga.{permisoWeb.mb ? ` La primera vez se bajan unos ${permisoWeb.mb} MB (yt-dlp y lo que necesita).` : ""}
+          </p>
+          <div class="fila">
+            <button class="principal" onclick={aceptarWeb}>Tengo permiso</button>
+            <button onclick={() => (permisoWeb = null)}>Cancelar</button>
+          </div>
+        {/if}
         {#if d.vods.estado}
           <p class={d.vods.estado.bien ? "nota" : "alerta"}>{d.vods.estado.texto}</p>
         {/if}
@@ -407,6 +426,13 @@
               </li>
             {/each}
           </ul>
+        {/if}
+
+        {#if d.vods.ytdlp}
+          <div class="fila">
+            <span class="nota">yt-dlp {d.vods.ytdlp}</span>
+            <button class="chico" disabled={!!d.preparar.bajando} onclick={() => pedir("actualizar_ytdlp")}>Actualizar yt-dlp</button>
+          </div>
         {/if}
 
         <h2>Video propio</h2>
@@ -755,7 +781,7 @@
         <Ajuste tipo="opciones" grupo="youtube" clave="privacy" nombre="Visibilidad" opciones={d.opciones.privacidad} />
         <Ajuste grupo="youtube" clave="description" nombre="Descripción" ejemplo="opcional" />
         <Ajuste tipo="si" grupo="youtube" clave="shorts_tag" nombre="Agregar #Shorts" />
-        <p class="nota">Una sola vez: en console.cloud.google.com creá un proyecto, habilitá «YouTube Data API v3» y creá un ID de cliente de tipo «App de escritorio». Bajá el JSON y elegilo acá. Queda guardado solo en esta compu, fuera de las copias de seguridad.</p>
+        <p class="nota">Una sola vez: en console.cloud.google.com creá un proyecto, habilitá «YouTube Data API v3» en la pantalla de consentimiento agregá tu propio correo como «usuario de prueba» (si no, Google bloquea la conexión) y creá un ID de cliente de tipo «App de escritorio». Bajá el JSON y elegilo acá. Queda guardado solo en esta compu, fuera de las copias de seguridad.</p>
       </section>
     </div>
   {/if}

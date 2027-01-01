@@ -6,8 +6,8 @@
 
 use crate::sync::LockExt;
 use crate::clip_audio::{self, VoicePeak};
-use crate::clip_sources::{clean_slug, cut_segments, finish_clip, parse_master, parse_media, parse_time, pick_variant, Segment};
-use crate::clipper::{clip_id, message_weight, thresholds, ClipEvent, Moment, REACTION};
+use crate::clip_sources::{clean_slug, cut_segments, finish_clip, parse_master, parse_media, parse_time, pick_variant, work_folder, Segment};
+use crate::clipper::{clip_id, is_noise, message_weight, thresholds, ClipEvent, Crowd, Moment, REACTION, SIGNIFICANCE};
 use crate::summary::now_secs;
 use crate::whisper::Whisper;
 use futures_util::future::BoxFuture;
@@ -34,7 +34,7 @@ const WINDOW: f64 = 5.0;
 const PAGE: usize = 25;
 const WORKERS: usize = 8;
 const MAX_SAMPLES: f64 = 4000.0;
-const MIN_STEP: f64 = 10.0;
+const MIN_STEP: f64 = WINDOW;
 const MIN_RATE: f64 = 0.5;
 /// Lo normal se calcula con ±10 min de stream.
 const LOCAL: f64 = 600.0;
@@ -70,6 +70,16 @@ pub struct Vod {
     pub name: String,
     /// El id del vivo: los clips que hizo la gente lo traen.
     pub live_id: i64,
+    /// La dirección de un video de YouTube o Twitch (vacía: es un VOD de Kick).
+    pub page: String,
+}
+
+impl Vod {
+    /// De qué canal salen sus clips: `kick:ana`, `youtube:ana` o `twitch:ana`.
+    pub fn source_id(&self) -> String {
+        let site = if self.page.is_empty() { "kick" } else { crate::clip_web::site_of(&self.page).key() };
+        format!("{site}:{}", self.slug)
+    }
 }
 
 /// Lo que hace falta para analizar un VOD.
@@ -138,6 +148,7 @@ pub fn parse_vod(item: &Value, channel: Option<&Value>) -> Vod {
         name: owner["user"]["username"].as_str().map_or_else(|| slug.clone(), str::to_string),
         live_id: live["id"].as_i64().or_else(|| live["id"].as_str().and_then(|i| i.parse().ok())).unwrap_or(0),
         slug,
+        page: String::new(),
     }
 }
 
@@ -148,10 +159,38 @@ pub fn measure(messages: &[(f64, String, String)], t: f64, cursor: Option<f64>) 
         Some(cursor) if messages.len() >= PAGE => WINDOW.min((cursor - t).max(0.5)),
         _ => WINDOW,
     };
-    let weight: f64 = messages.iter().map(|(_, _, text)| message_weight(text)).sum();
+    let mut crowd = Crowd::default();
+    let (mut weight, mut people, mut real) = (0.0, HashSet::new(), Vec::new());
+    for (_, user, text) in messages {
+        let (counted, reacting) = crowd.count(user, text);
+        weight += counted;
+        if reacting {
+            people.insert(user.to_lowercase());
+            real.push((user.as_str(), text.as_str()));
+        }
+    }
     // Risas, hype o muchos escribiendo lo mismo: la muestra pesa más
-    let boost = crate::chat_mood::read(messages.iter().map(|(_, user, text)| (user.as_str(), text.as_str()))).boost;
-    (weight * boost / span, messages.iter().map(|(_, user, _)| user.to_lowercase()).collect::<HashSet<_>>().len())
+    let boost = crate::chat_mood::read(real).boost;
+    (weight * boost / span, people.len())
+}
+
+/// Con todo el chat de un video (segundos del video, en orden), las muestras que usa `find_peaks`.
+pub fn samples_of(messages: &[(f64, String, String)], start: f64, end: f64) -> Vec<(f64, f64, usize)> {
+    let step = WINDOW.max((end - start) / (2.0 * MAX_SAMPLES));
+    let (mut out, mut low) = (Vec::new(), 0);
+    for i in 0.. {
+        let t = start + f64::from(i) * step;
+        if t >= end {
+            break;
+        }
+        while messages.get(low).is_some_and(|m| m.0 < t) {
+            low += 1;
+        }
+        let high = low + messages[low..].partition_point(|m| m.0 < t + step);
+        let (rate, people) = measure(&messages[low..high], t, None);
+        out.push((t, rate * WINDOW / step, people));
+    }
+    out
 }
 
 fn floor_of(sensitivity: &str) -> f64 {
@@ -236,7 +275,7 @@ fn peaks_with(samples: &[(f64, f64, usize)], sensitivity: &str, (min_people, sca
         let high = times.partition_point(|x| *x <= t + LOCAL);
         let base = median(&rates[low..high]).max(lowest);
         let ratio = rate / base;
-        if ratio < floor || rate < min_rate || people < min_people {
+        if ratio < floor || rate < base + SIGNIFICANCE * (base / WINDOW).sqrt() || rate < min_rate || people < min_people {
             continue;
         }
         match groups.last_mut() {
@@ -465,8 +504,8 @@ fn choose(mut candidates: Vec<Picked>, mode: &str) -> Vec<Picked> {
 /// Con todo el chat alrededor de un pico: el segundo en que empezó a subir.
 pub fn reaction_start(messages: &[(f64, String, String)], peak: f64, base: f64) -> Option<f64> {
     let mut buckets: HashMap<i64, f64> = HashMap::new();
-    for (t, _, text) in messages {
-        *buckets.entry(*t as i64).or_insert(0.0) += message_weight(text);
+    for (t, user, text) in messages {
+        *buckets.entry(*t as i64).or_insert(0.0) += if is_noise(user, text) { 0.0 } else { message_weight(text) };
     }
     let (low, high) = (*buckets.keys().min()?, *buckets.keys().max()?);
     let window = |s: i64| ((s - 5)..=s).filter_map(|k| buckets.get(&k)).sum::<f64>();
@@ -546,6 +585,53 @@ fn page_source(html: &str) -> Option<String> {
     static VIDEO: OnceLock<Regex> = OnceLock::new();
     let re = VIDEO.get_or_init(|| Regex::new(r#"property="og:video" content="(https://[a-z0-9.\-]+\.kick\.com/[^"]+\.m3u8[^"]*)""#).expect("expresión fija"));
     Some(re.captures(html)?[1].replace("&amp;", "&"))
+}
+
+/// Cuántos segundos quedan después del momento.
+fn after_of(scan: &VodScan) -> f64 {
+    scan.after.max(2.0).min(scan.duration.max(10.0) - 5.0)
+}
+
+/// Arma el momento: cuándo arrancó y el chat que lo acompaña. `messages`: el chat de alrededor (o todo,
+/// en orden), con la hora en la que llegó cada mensaje.
+pub(crate) fn moment_of(scan: &VodScan, picked: Picked, messages: &[(f64, String, String)], start: f64, end: f64, source: String) -> Moment {
+    let after = after_of(scan);
+    let before = scan.duration.max(10.0) - after;
+    let mut at = picked.t;
+    let (from, until) = (at + VOD_DELAY - 40.0, at + VOD_DELAY + REACTION + after + 5.0);
+    let low = messages.partition_point(|m| m.0 < from);
+    let messages = &messages[low..low + messages[low..].partition_point(|m| m.0 < until)];
+    let (mut reasons, mut label) = (vec!["vod".to_string()], Vec::new());
+    if let Some(chat) = picked.chat {
+        if picked.voice.is_none() {
+            // Sin grito, la hora sale de cuándo arrancó el chat
+            if let Some(rise) = reaction_start(messages, chat.t, chat.base) {
+                at = rise - VOD_DELAY - REACTION + 3.0;
+            }
+        }
+        reasons.push("chat".to_string());
+        label.push(format!("chat {:.1}×", chat.ratio));
+    }
+    if let Some(voice) = picked.voice {
+        reasons.push("voice".to_string());
+        label.push(format!("voz +{:.0} dB", voice.excess));
+    }
+    if picked.people > 0 {
+        reasons.push("people".to_string());
+        label.push(if picked.people == 1 { "1 clip de la gente".to_string() } else { format!("{} clips de la gente", picked.people) });
+    }
+    // En los primeros segundos la cuenta puede caer antes del comienzo
+    let at = at.clamp(start, end.max(start));
+    // Qué hizo el chat justo ahí: le pone nombre
+    let from = at + VOD_DELAY - 2.0;
+    let around = messages.iter().filter(|(t, _, _)| from <= *t && *t <= from + REACTION + 14.0);
+    if let Some(name) = crate::chat_mood::read(around.map(|(_, u, x)| (u.as_str(), x.as_str()))).label {
+        label.insert(0, name);
+    }
+    let (before, after) = (before.min(at - start), after.min((end - at).max(2.0)));
+    let chat: Vec<(f64, String, String)> = messages.iter().map(|(t, u, x)| (((t - VOD_DELAY) * 10.0).round() / 10.0, u.clone(), x.clone())).filter(|m| at - before <= m.0 && m.0 <= at + after + REACTION).collect();
+    let keep = chat.len().saturating_sub(60);
+    Moment { id: clip_id(at), source, t: at, reasons, score: (picked.score * 100.0).round() / 100.0, label: label.join(" · "), before, after, found: now_secs(), chat: chat[keep..].to_vec() }
 }
 
 type Emit = Arc<dyn Fn(ClipEvent) + Send + Sync>;
@@ -736,7 +822,8 @@ impl Job {
     /// Todo el chat entre dos horas, pidiendo una página tras otra.
     async fn chat_between(&self, from: f64, to: f64) -> Vec<(f64, String, String)> {
         let (mut out, mut t) = (Vec::new(), from);
-        for _ in 0..80 {
+        // En un chat rápido cada página es un par de segundos: 80 no llegaban hasta el pico
+        for _ in 0..240 {
             if t >= to || self.cancelled() {
                 break;
             }
@@ -751,44 +838,11 @@ impl Job {
         out
     }
 
-    /// Arma el momento: cuándo arrancó y el chat que lo acompaña.
+    /// Arma el momento con el chat de alrededor, que hay que ir a buscar.
     async fn refine(&self, picked: Picked, start: f64, end: f64) -> Moment {
-        let scan = &self.scan;
-        let after = scan.after.max(2.0).min(scan.duration.max(10.0) - 5.0);
-        let before = scan.duration.max(10.0) - after;
-        let mut at = picked.t;
-        let messages = self.chat_between(at + VOD_DELAY - 40.0, at + VOD_DELAY + REACTION + after + 5.0).await;
-        let (mut reasons, mut label) = (vec!["vod".to_string()], Vec::new());
-        if let Some(chat) = picked.chat {
-            if picked.voice.is_none() {
-                // Sin grito, la hora sale de cuándo arrancó el chat
-                if let Some(rise) = reaction_start(&messages, chat.t, chat.base) {
-                    at = rise - VOD_DELAY - REACTION + 3.0;
-                }
-            }
-            reasons.push("chat".to_string());
-            label.push(format!("chat {:.1}×", chat.ratio));
-        }
-        if let Some(voice) = picked.voice {
-            reasons.push("voice".to_string());
-            label.push(format!("voz +{:.0} dB", voice.excess));
-        }
-        if picked.people > 0 {
-            reasons.push("people".to_string());
-            label.push(if picked.people == 1 { "1 clip de la gente".to_string() } else { format!("{} clips de la gente", picked.people) });
-        }
-        // En los primeros segundos la cuenta puede caer antes del comienzo
-        let at = at.clamp(start, end.max(start));
-        // Qué hizo el chat justo ahí: le pone nombre
-        let from = at + VOD_DELAY - 2.0;
-        let around = messages.iter().filter(|(t, _, _)| from <= *t && *t <= from + REACTION + 14.0);
-        if let Some(name) = crate::chat_mood::read(around.map(|(_, u, x)| (u.as_str(), x.as_str()))).label {
-            label.insert(0, name);
-        }
-        let (before, after) = (before.min(at - start), after.min((end - at).max(2.0)));
-        let chat: Vec<(f64, String, String)> = messages.into_iter().map(|(t, u, x)| (((t - VOD_DELAY) * 10.0).round() / 10.0, u, x)).filter(|m| at - before <= m.0 && m.0 <= at + after + REACTION).collect();
-        let keep = chat.len().saturating_sub(60);
-        Moment { id: clip_id(at), source: format!("kick:{}", scan.vod.slug), t: at, reasons, score: (picked.score * 100.0).round() / 100.0, label: label.join(" · "), before, after, found: now_secs(), chat: chat[keep..].to_vec() }
+        let after = after_of(&self.scan);
+        let messages = self.chat_between(picked.t + VOD_DELAY - 40.0, picked.t + VOD_DELAY + REACTION + after + 5.0).await;
+        moment_of(&self.scan, picked, &messages, start, end, self.scan.vod.source_id())
     }
 
     /// Baja el video de un momento y lo corta sin recodificar.
@@ -876,7 +930,9 @@ impl Job {
         if self.cancelled() {
             return Err("Cancelado.".to_string());
         }
-        let temp = std::env::temp_dir().join(format!("streamer_hub_vod_{}", std::process::id()));
+        // Dentro de la carpeta de trabajo, que se limpia sola si la app se cierra a la mitad; una por análisis
+        static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let temp = work_folder().join(format!("vod_{}_{}", std::process::id(), RUNS.fetch_add(1, Ordering::Relaxed)));
         tokio::fs::create_dir_all(&self.scan.folder).await.map_err(|e| e.to_string())?;
         let total = moments.len();
         self.status(format!("Cortando clips… 0 de {total}"), Some(0.0));
@@ -995,6 +1051,9 @@ fn story_job(vod: &Vod, talk: Option<(String, String)>, whisper: Whisper, cancel
 /// Escucha un VOD entero y anota dónde explotó el chat, dónde hubo gritos y qué clipeó la gente.
 pub(crate) async fn hear(vod: &Vod, talk: Option<(String, String)>, whisper: Whisper, cancel: Arc<AtomicBool>, emit: Emit, folder: &std::path::Path) -> Result<crate::clip_story::Heard, String> {
     use crate::clip_story::{lines, Heard};
+    if !vod.page.is_empty() {
+        return crate::clip_web::hear(vod, talk, &whisper, &cancel, &emit, folder).await;
+    }
     // Para saber qué se dijo alcanzan los subtítulos de Kick: tardan segundos y no minutos
     let language = crate::clip_captions::language(talk.as_ref().map_or("", |t| t.1.as_str()), &vod.language).to_string();
     let job = story_job(vod, talk, whisper, cancel, emit)?;
@@ -1036,6 +1095,9 @@ pub(crate) fn mark_of(p: &Picked, start: f64) -> crate::clip_story::Mark {
 
 /// Baja solo los tramos pedidos (segundos del VOD). Devuelve cada archivo y el segundo en el que arranca.
 pub(crate) async fn fetch_spans(vod: &Vod, quality: &str, spans: &[(f64, f64)], cancel: Arc<AtomicBool>, folder: &std::path::Path, progress: &(dyn Fn(usize) + Sync)) -> Result<Vec<(PathBuf, f64)>, String> {
+    if !vod.page.is_empty() {
+        return crate::clip_web::fetch_spans(vod, quality, spans, &cancel, folder, progress).await;
+    }
     let job = story_job(vod, None, Whisper::default(), cancel, Arc::new(|_| ()))?;
     // El comienzo es el de la versión liviana, que fue la que se escuchó
     let start = job.open("").await?[0].at.unwrap_or(0.0);
@@ -1057,6 +1119,9 @@ pub(crate) async fn fetch_spans(vod: &Vod, quality: &str, spans: &[(f64, f64)], 
 
 /// Analiza un VOD y corta sus mejores momentos.
 pub async fn run(scan: VodScan, whisper: Whisper, cancel: Arc<AtomicBool>, emit: Emit) {
+    if !scan.vod.page.is_empty() {
+        return crate::clip_web::run(scan, whisper, cancel, emit).await;
+    }
     let result = match client() {
         Ok(http) => Job { scan, whisper, http, cancel, emit: emit.clone(), progress: Mutex::new(BTreeMap::new()), source: tokio::sync::OnceCell::new() }.work().await,
         Err(e) => Err(e),
@@ -1234,9 +1299,15 @@ mod tests {
 
     #[test]
     fn mide_el_ritmo_del_chat() {
-        let few = vec![(0.0, "ana".to_string(), "hola".to_string()), (1.0, "ANA".to_string(), "hola".to_string())];
-        assert_eq!(measure(&few, 0.0, None), (0.4, 1));
-        let many: Vec<_> = (0..PAGE).map(|i| (0.0, format!("u{i}"), "hola".to_string())).collect();
+        // El segundo mensaje de la misma persona vale la mitad
+        let few = vec![(0.0, "ana".to_string(), "que tal".to_string()), (1.0, "ANA".to_string(), "que tal".to_string())];
+        assert_eq!(measure(&few, 0.0, None), (0.3, 1));
+        // Saludos, bots, votos y el mismo texto pegado por muchos casi no cuentan
+        let noise = [("a", "hola"), ("Nightbot", "Seguime"), ("b", "1"), ("c", "RAID de pepe")].map(|(u, x)| (0.0, u.to_string(), x.to_string()));
+        assert_eq!(measure(&noise, 0.0, None), (0.05, 0));
+        let pasted: Vec<_> = (0..4).map(|i| (0.0, format!("u{i}"), "copien esto o son todos bots".to_string())).collect();
+        assert_eq!(measure(&pasted, 0.0, None), (0.2, 1));
+        let many: Vec<_> = (0..PAGE).map(|i| (0.0, format!("u{i}"), format!("palabra{i}"))).collect();
         assert_eq!(measure(&many, 10.0, Some(11.0)).0, 25.0);
     }
 
