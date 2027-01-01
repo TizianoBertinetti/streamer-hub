@@ -226,6 +226,18 @@ medio de una frase (`snap`).
 **De dónde sale el video de un VOD.** La lista de Kick ya no trae la dirección del video: `master` la saca de la página
 pública del VOD (`page_source`) y solo acepta direcciones de `kick.com`. Con un link, el VOD se busca en la lista de su canal.
 
+**Videos de YouTube y Twitch.** Se pegan donde antes iba el link de Kick. `clip_web.rs` reconoce el link, pide los datos a
+yt-dlp, baja solo el audio (y en YouTube la repetición del chat), busca los momentos con el mismo detector que Kick y
+recién entonces baja los tramos de video elegidos; un video de hasta 3 minutos se baja entero. Twitch no entrega su chat
+por yt-dlp, así que ahí se detecta por el audio. `clip_ytdlp.rs` baja yt-dlp de su release oficial, verificado con el
+`SHA2-256SUMS` de esa release y actualizable desde la app, más Deno (versión fija) que YouTube necesita; no van en el
+instalador. Se corre sin configuración, plugins ni cookies, y dentro de un Job de Windows para que no quede nada vivo.
+Nada privado, de suscriptores ni con DRM. Antes del primer uso se pide una confirmación (`web_ok`).
+
+**Qué no cuenta como reacción.** Bots conocidos, comandos `!`, votos con números y avisos de raid se ignoran; cada persona
+pesa menos si repite, y un texto largo copiado no suma. `clip_bench.rs` mide la detección contra chats sintéticos y dos
+reales anonimizados (`testdata/chat/`): `cargo test -p hub banco_de_deteccion -- --nocapture`.
+
 **Unir partes.** `clip_long.rs` y `encode_long`, que usan el video largo y la recopilación, exportan cada parte con el mismo tamaño, cuadros por segundo y
 codificador, y después los pegan sin volver a comprimir. Los capítulos salen de lo que dura cada pedazo ya hecho.
 
