@@ -55,6 +55,9 @@ pub async fn start(config: Arc<Config>, bus: Bus) -> Vec<String> {
         tracing::info!("Lienzo: imágenes sin usar apartadas en _archive: {pruned}");
     }
     bus.set_overlay_state(crate::canvas::EVENT, scene);
+    // Solo los puertos que abrió la app: el lienzo no tiene que enmarcar la página de otro programa
+    let open: Map<String, Value> = listeners.iter().map(|(tool, _)| (tool.id.clone(), Value::from(tool.port))).collect();
+    bus.set_overlay_state(crate::canvas::TOOLS_EVENT, Value::Object(open));
     for (tool, listener) in listeners {
         let state = AppState { config: config.clone(), ports: ports.clone(), bus: bus.clone(), tool: tool.id.clone() };
         let public = config.backend_dir.join(&tool.tool.public_dir);
@@ -188,7 +191,7 @@ async fn themed(State(st): State<AppState>, mut req: Request, next: Next) -> Res
     parts.headers.remove(header::LAST_MODIFIED);
     parts.headers.remove(header::ETAG);
     parts.headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
-    if let Ok(policy) = header::HeaderValue::from_str(&page_policy(&st.tool)) {
+    if let Ok(policy) = header::HeaderValue::from_str(&page_policy(&st.tool, &st.ports)) {
         parts.headers.insert(header::CONTENT_SECURITY_POLICY, policy);
     }
     Response::from_parts(parts, Body::from(page))
@@ -238,13 +241,19 @@ fn public_config(raw: &Value) -> Value {
 }
 
 /// Content-Security-Policy de cada overlay: solo scripts propios (y el reproductor de YouTube), sin conexiones afuera.
-fn page_policy(tool: &str) -> String {
+/// El lienzo además enmarca los overlays de las otras herramientas, en los puertos que abrió la app.
+fn page_policy(tool: &str, ports: &[u16]) -> String {
     // El motor de Live2D (pixi) de los Personajes IA necesita eval y arma texturas en blobs
     let (eval, blobs) = if tool == "aichar" { (" 'unsafe-eval'", " data: blob:") } else { ("", "") };
+    let own: String = if tool == "canvas" {
+        ports.iter().map(|p| format!(" http://127.0.0.1:{p} http://localhost:{p}")).collect()
+    } else {
+        String::new()
+    };
     format!(
         "default-src 'self'; script-src 'self' 'unsafe-inline'{eval} https://www.youtube.com https://s.ytimg.com; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; \
-         font-src 'self' data:; connect-src 'self'{blobs}; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.tiktok.com; \
+         font-src 'self' data:; connect-src 'self'{blobs}; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.tiktok.com{own}; \
          object-src 'none'; base-uri 'none'; form-action 'none'"
     )
 }
@@ -348,9 +357,17 @@ mod tests {
 
     #[test]
     fn solo_los_personajes_pueden_usar_eval() {
-        assert!(page_policy("aichar").contains("'unsafe-eval'"));
-        assert!(!page_policy("multichat").contains("'unsafe-eval'"));
-        assert!(page_policy("multichat").contains("connect-src 'self';"));
+        assert!(page_policy("aichar", &[]).contains("'unsafe-eval'"));
+        assert!(!page_policy("multichat", &[]).contains("'unsafe-eval'"));
+        assert!(page_policy("multichat", &[]).contains("connect-src 'self';"));
+    }
+
+    #[test]
+    fn solo_el_lienzo_enmarca_otras_herramientas_y_solo_las_propias() {
+        let canvas = page_policy("canvas", &[3001, 3011]);
+        assert!(canvas.contains("https://www.tiktok.com http://127.0.0.1:3001 http://localhost:3001 http://127.0.0.1:3011 http://localhost:3011;"), "{canvas}");
+        assert!(!canvas.contains(":*"));
+        assert!(!page_policy("multichat", &[3001]).contains("127.0.0.1"));
     }
 
     #[test]

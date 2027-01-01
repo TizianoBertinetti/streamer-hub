@@ -33,7 +33,7 @@
 </script>
 
 <div class="lienzo">
-<p class="nota">Arrastrá los elementos para ubicarlos: los cambios llegan a OBS al instante. Supr borra, Ctrl+D duplica y Ctrl+Z deshace. En OBS, la fuente va en 1920×1080. {#if guardado}<b>{guardado}.</b>{/if}</p>
+<p class="nota">Agregá los overlays que quieras y arrastralos: los cambios llegan a OBS al instante. Supr borra, Ctrl+D duplica y Ctrl+Z deshace. En OBS, la fuente va en 1920×1080. {#if guardado}<b>{guardado}.</b>{/if}</p>
 {#if app.servidor && base}<iframe bind:this={marco} src="{base}?edit=1" title="Editor del lienzo"></iframe>{:else}<p class="vacio">Esperando al servidor local.</p>{/if}
 </div>
 

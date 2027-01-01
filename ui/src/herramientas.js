@@ -11,7 +11,7 @@ export const GRUPOS = [
     { clave: "personajes", numero: "05", nombre: "Personajes IA", texto: "Personajes que leen el chat o te escuchan, y contestan hablando.", obs: "aichar", muestra: true, busca: "ia gemini openai avatar live2d" },
   ]],
   ["En pantalla", [
-    { clave: "lienzo", numero: "06", nombre: "Lienzo", texto: "Chat, alertas, textos e imágenes en una sola fuente de OBS.", obs: "canvas", busca: "canvas overlay textos imágenes" },
+    { clave: "lienzo", numero: "06", nombre: "Lienzo", texto: "Todos los overlays, textos e imágenes en una sola fuente de OBS.", obs: "canvas", busca: "canvas overlay textos imágenes una sola fuente" },
     { clave: "alertas", numero: "07", nombre: "Alertas", texto: "Lo que aparece en OBS con cada follow, sub, regalo, bits, donación o raid.", obs: "alerts", muestra: true, busca: "follow sub raid bits donaciones sonido streamlabs streamelements" },
     { clave: "video", numero: "08", nombre: "VideoShare", texto: "Videos de YouTube y TikTok que pide el chat.", obs: "videoshare", busca: "videos pedidos youtube tiktok" },
     { clave: "emotes", numero: "09", nombre: "Emotes", texto: "Emotes de 7TV en el chat, combos y lluvia de emotes.", obs: "emotes", muestra: true, busca: "7tv combos lluvia" },

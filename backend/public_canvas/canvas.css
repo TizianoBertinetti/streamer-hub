@@ -17,6 +17,8 @@ body { background: transparent; overflow: hidden; }
 
 .item { position: absolute; }
 .item.is-hidden { display: none; }
+.item > .fill { position: absolute; inset: 0; }
+.item > iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 
 /* Texto: los mismos contornos que el chat */
 .item-text {

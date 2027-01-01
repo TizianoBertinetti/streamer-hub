@@ -1,4 +1,4 @@
-//! El lienzo: chat, alertas, textos e imágenes en una sola fuente de OBS.
+//! El lienzo: las herramientas con overlay, más textos e imágenes, en una sola fuente de OBS.
 //!
 //! La escena se guarda en la sección `canvas` de los ajustes y llega a la página como el evento `canvas`.
 //! Viene del editor web, así que todo pasa por [`normalize`]: lo que no se entiende se descarta.
@@ -9,12 +9,31 @@ use std::path::{Path, PathBuf};
 pub const SECTION: &str = "canvas";
 /// El evento de Socket.IO que lleva la escena a la página.
 pub const EVENT: &str = "canvas";
+/// El evento que le dice a la página en qué puerto quedó cada herramienta, para montar sus overlays.
+pub const TOOLS_EVENT: &str = "canvas_tools";
 pub const VERSION: i64 = 1;
 pub const WIDTH: i64 = 1920;
 pub const HEIGHT: i64 = 1080;
 
-/// (tipo, cuántos como máximo)
-pub const KINDS: [(&str, usize); 4] = [("chat", 1), ("alerts", 1), ("text", 20), ("image", 20)];
+/// (tipo, cuántos como máximo). Las herramientas van una sola vez, como en OBS. `goals` y `leaderboard`
+/// son páginas aparte de Votaciones y metas.
+pub const KINDS: [(&str, usize); 15] = [
+    ("chat", 1),
+    ("alerts", 1),
+    ("videoshare", 1),
+    ("emotes", 1),
+    ("nowplaying", 1),
+    ("community", 1),
+    ("goals", 1),
+    ("leaderboard", 1),
+    ("subathon", 1),
+    ("aichar", 1),
+    ("chaos", 1),
+    ("kickplays", 1),
+    ("casino", 1),
+    ("text", 20),
+    ("image", 20),
+];
 
 pub const ALIGNS: &[&str] = &["left", "center", "right"];
 pub const FITS: &[&str] = &["contain", "cover"];
@@ -194,6 +213,27 @@ mod tests {
         ] }));
         let ids: Vec<&str> = scene["items"].as_array().into_iter().flatten().filter_map(|i| i["id"].as_str()).collect();
         assert_eq!(ids, ["a", "e"]);
+    }
+
+    #[test]
+    fn cada_herramienta_entra_una_sola_vez() {
+        let tools: Vec<&str> = KINDS.iter().map(|(kind, _)| *kind).filter(|k| !["text", "image"].contains(k)).collect();
+        let twice: Vec<Value> = tools.iter().chain(&tools).enumerate().map(|(i, kind)| json!({ "id": format!("e{i}"), "kind": kind })).collect();
+        let scene = normalize(&json!({ "items": twice }));
+        let kinds: Vec<&str> = scene["items"].as_array().into_iter().flatten().filter_map(|i| i["kind"].as_str()).collect();
+        assert_eq!(kinds, tools);
+    }
+
+    /// Una escena guardada antes de sumar las herramientas abre igual.
+    #[test]
+    fn una_escena_vieja_no_cambia() {
+        let old = json!({ "version": 1, "items": [
+            { "id": "chat", "kind": "chat", "x": 40, "y": 480, "w": 560, "h": 560, "hidden": false, "locked": true, "props": {} },
+            { "id": "alerts", "kind": "alerts", "x": 560, "y": 40, "w": 800, "h": 360, "hidden": true, "locked": false, "props": {} },
+            { "id": "i", "kind": "image", "x": -10, "y": 0, "w": 300, "h": 200, "hidden": false, "locked": false,
+              "props": { "file": "img-1.png", "opacity": 80, "fit": "cover" } },
+        ] });
+        assert_eq!(normalize(&old), old);
     }
 
     #[test]

@@ -16,6 +16,8 @@ const withSound = !isPreview || params.has('sound');
 const socket = io();
 const stage = document.getElementById('stage');
 if (isPreview) document.body.classList.add('preview');
+// En el editor del lienzo se ve como en OBS, sin el fondo de la vista previa
+if (params.has('lienzo')) document.body.classList.add('lienzo');
 if (onlyChar) document.body.classList.add('single');
 
 // Todo local (vendor/LEEME.md): nada de CDNs corriendo en un origen al que el servidor le da permisos.
