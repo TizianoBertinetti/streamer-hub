@@ -11,7 +11,8 @@ todavía no se probaron en un directo real y la app las marca como «Experimenta
 ### Incluye
 
 - Chat unificado de Kick, Twitch, YouTube y TikTok.
-- Alertas, overlays para OBS, Lienzo y temas.
+- Alertas, overlays para OBS y temas.
+- Lienzo: todos los overlays, textos e imágenes en una sola fuente de OBS, acomodados arrastrando.
 - Texto a voz con voces de Windows, neuronales y en línea.
 - Clipper, Personajes IA, puntos, casino, sorteos, votaciones, comandos, VideoShare, canciones, Kick Plays,
   Control Deck y Chaos Mod.
@@ -23,7 +24,8 @@ todavía no se probaron en un directo real y la app las marca como «Experimenta
   armarlo. Con los subtítulos de Kick, escuchar un VOD tarda menos de un minuto. Usa tu clave de Gemini u OpenAI.
 - Clipper: recopilaciones, que unen los mejores momentos en un video horizontal con capítulos para YouTube.
 - El precio de cada modelo de IA, al elegirlo.
-- Instalador por usuario (no pide permisos de administrador), con el motor de las voces neuronales.
+- Instalador por usuario (no pide permisos de administrador), con el motor de las voces neuronales. Al desinstalar
+  pregunta si borrar la configuración.
 - Pantalla Directo, para tener a mano durante la transmisión: el chat, tus botones y lo que está en juego.
 - Primeros pasos al abrirla por primera vez: cargar el canal y llevar el chat y las alertas a OBS.
 - En la bandeja, la ventana se cierra sola al minuto para gastar menos; todo lo demás sigue andando.

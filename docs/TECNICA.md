@@ -168,12 +168,20 @@ propia de Kick, con OAuth y PKCE por el puerto 38475.
 2. `backend/public_canvas/editor.js` le manda la escena con `postMessage`, como mucho cada 150 ms.
 3. La pantalla comprueba que el mensaje venga de ese marco y de esa dirección; si no, lo descarta. Lo demás llega al
    hilo de las herramientas (`crates/app/src/pantallas/lienzo.rs`).
-4. `canvas::normalize` (`crates/hub/src/canvas.rs`) recorta o descarta lo que no entra en los límites: un chat, un
-   bloque de alertas, 20 textos y 20 imágenes sobre 1920×1080.
+4. `canvas::normalize` (`crates/hub/src/canvas.rs`) recorta o descarta lo que no entra en los límites: una de cada
+   herramienta, 20 textos y 20 imágenes sobre 1920×1080.
 5. `Config::save_canvas` la guarda y `NetCommand::OverlayState` la reparte con el evento `canvas`. La fuente de OBS la
    redibuja sin recargarse (`backend/public_canvas/canvas.js`).
 
 No hay un endpoint HTTP para guardar porque cualquier página abierta en la PC podría intentar usarlo.
+
+El chat y las alertas se montan dentro de la página del lienzo. Las demás herramientas son su página de siempre en un
+marco transparente, en su propio puerto: la app manda los puertos que abrió (evento `canvas_tools`) y la política de
+contenido de la página solo permite enmarcar esos. Cada marco se dibuja en el tamaño para el que está hecho y se escala
+parejo a la caja (`TOOLS` en `canvas.js`). Lo oculto no carga; en el editor VideoShare es solo un marcador.
+
+`npm run prueba:lienzo` (después de `cargo build -p hub --example serve`) mueve, agranda y ordena cada elemento en Edge
+sin ventana, y abre la fuente de OBS con todo puesto.
 
 ## 4. Datos y dónde se guardan
 
@@ -384,7 +392,8 @@ streamer). La consulta de versión nueva va a GitHub y se puede apagar.
 | Un puerto por herramienta | No documentada | Doce puertos que pueden chocar con otros programas. Mantiene el esquema de la versión anterior |
 | Overlays en HTML sin compilación | No documentada | JS sin tipos y sin tests automáticos en el repositorio |
 | Guardar el Lienzo por mensajes a la ventana | Un endpoint HTTP local | El editor solo guarda dentro de la app |
-| Moveable en el editor del Lienzo | interact.js, más liviana | Una dependencia más pesada, que solo carga el editor |
+| Moveable solo para agrandar en el Lienzo; mover es código propio | Mover también con Moveable | Su arrastre no empezaba sobre algo recién elegido o tapado; las guías de mover hubo que escribirlas |
+| Cada herramienta del Lienzo en un marco | Reescribir once overlays como piezas montables | Un documento y una conexión por herramienta puesta |
 | `edge-tts` como paquete aparte | Portar el protocolo | Exige Python. A cambio, el paquete sigue los cambios de firma de Microsoft |
 | Relay único en Cloudflare | Que cada streamer publique el suyo o tenga un servidor propio | Todos dependen de una cuenta y una app de Kick del autor |
 | Durable Object con SQLite por canal | Una lista de ids que se reescribía en cada evento | Queda atado a Cloudflare |
@@ -403,6 +412,7 @@ Las de noviembre y las del 4 y 22 de diciembre son anteriores a la ventana en Ta
 | App con una voz neuronal cargada | ~255 MB de RAM | Noviembre de 2026 |
 | Overlay del chat a 30 mensajes/s, anterior y nuevo | 49–51 % y 24 % de CPU | 04/12/2026 |
 | Chat y alertas por separado contra el Lienzo, a 30 mensajes/s | ~73 % y 67–73 % de CPU; ~186 y ~168 MB | 04/12/2026 |
+| 13 herramientas como fuentes separadas contra el Lienzo con las 13, 10 mensajes/s | 25–28 % y 17–18 % de CPU; ~430 y ~165 MB | 01/01/2027 |
 | Tamaño de `streamer_hub.exe` | ~33 MB | 22/12/2026 |
 | Ventana abierta, CreamUI y Tauri | ~35 y ~99 MB de RAM | 30/12/2026 |
 | Ventana minimizada, CreamUI y Tauri | ~35 y ~27 MB de RAM | 30/12/2026 |

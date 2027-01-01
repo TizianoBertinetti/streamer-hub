@@ -11,7 +11,7 @@
 ![Pantalla Directo de Streamer Hub: el chat en vivo, los botones y lo que está en juego](docs/capturas/app.png)
 
 > [!NOTE]
-> Es una **beta** (0.1.0). El chat, el Clipper, Kick Plays y Chaos Mod (en GTA San Andreas y Red Dead Redemption 2) ya se usaron y andan. Lo demás figura en la app como «Experimental», porque falta probarlo en un directo real.
+> Es una **beta** (0.1.0) y todavía no hay descarga publicada: hoy hay que [compilarla](#compilar). El chat, el Clipper, Kick Plays y Chaos Mod (en GTA San Andreas y Red Dead Redemption 2) ya se usaron y andan. Lo demás figura en la app como «Experimental», porque falta probarlo en un directo real.
 
 ## Por qué existe
 
@@ -25,7 +25,7 @@ Streamer Hub los junta. Como todo pasa por el mismo lugar, un sub de Twitch y un
 |---|---|
 | **Chat unificado** | Leés las cuatro plataformas en una sola lista, con filtros y moderación, también en una ventana flotante |
 | **Alertas** | Follows, subs, regalos y raids se ven igual vengan de donde vengan. También entran las donaciones de Streamlabs y StreamElements |
-| **Lienzo** | Armás toda la escena arrastrando y la agregás a OBS como una sola fuente |
+| **Lienzo** | Todos los overlays en una sola fuente de OBS: los agregás y los acomodás arrastrando, en vez de una fuente por cada uno |
 | **Texto a voz** | El chat habla. Vos decidís quién, con qué voz y qué palabras no pasan |
 | **Clipper** | Encuentra los mejores momentos del directo, los arma en vertical con subtítulos y te los pasa para elegir con dos teclas |
 | **Personajes IA** | Un personaje con voz y avatar que le contesta al chat, con tu clave de Gemini u OpenAI |
@@ -35,7 +35,7 @@ Streamer Hub los junta. Como todo pasa por el mismo lugar, un sub de Twitch y un
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/capturas/lienzo.webp" alt="Lienzo: chat, alerta y texto ubicados sobre la escena"></td>
+    <td width="50%"><img src="docs/capturas/lienzo.webp" alt="Lienzo: varios overlays ubicados sobre la escena"></td>
     <td width="50%"><img src="docs/capturas/clipper.webp" alt="Clipper: editor de un clip vertical con vista previa"></td>
   </tr>
   <tr>
@@ -52,7 +52,7 @@ Necesitás Windows 10 u 11 de 64 bits y [OBS Studio](https://obsproject.com/) pa
 
 1. Bajá `StreamerHub-<versión>-instalador.exe`. Si preferís no instalar, bajá el `-portable.zip`, descomprimilo y abrí `streamer_hub.exe`. Para comprobar que es el original, abrí PowerShell en esa carpeta, escribí `Get-FileHash .\StreamerHub-<versión>-instalador.exe` y compará el resultado con `SHA256SUMS.txt`.
 2. Abrilo; no pide permisos de administrador. Windows puede mostrar «Windows protegió su PC» porque el programa todavía no tiene firma digital. Si lo bajaste de acá, tocá **Más información → Ejecutar de todas formas**.
-3. Al abrirla por primera vez te pide tu canal y te muestra los primeros pasos: llevar el chat y las alertas a OBS y mandar una de prueba.
+3. Al abrirla por primera vez te pide tu canal y te muestra los primeros pasos: llevar el chat y las alertas a OBS y mandar una de prueba. Si vas a usar varios overlays, armalos en **Lienzo** y agregá a OBS solo ese link, a 1920×1080.
 
 Algún antivirus puede desconfiar, porque la app usa atajos globales, puede apretar teclas (Kick Plays) y trae un mod para RDR2.
 
@@ -84,7 +84,7 @@ Mirá primero **Directo → Para revisar** y el estado de cada plataforma. Si si
 <summary><b>Actualizar, desinstalar y venir de la versión en Python</b></summary>
 
 - **Actualizar:** cerrá la app e instalá la versión nueva encima. Cuando hay una, avisa; se apaga en Ajustes → Versión.
-- **Desinstalar:** desde Configuración → Aplicaciones. Para borrar todo, eliminá también `%APPDATA%\Streamer Hub` y lo que hayas copiado a la carpeta de un juego. Antes desconectá la cuenta de Kick, para que el relay borre lo de tu canal.
+- **Desinstalar:** desde Configuración → Aplicaciones. Pregunta si borrar también tu configuración (`%APPDATA%\Streamer Hub`); lo que hayas copiado a la carpeta de un juego se saca a mano. Antes desconectá la cuenta de Kick, para que el relay borre lo de tu canal.
 - **Desde la versión en Python:** exportá allá la copia de seguridad y acá usá Ajustes → Copia de seguridad → Importar. No entran las claves, los puntos ni los emotes.
 
 </details>
