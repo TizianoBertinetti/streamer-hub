@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
-use windows::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW};
@@ -299,6 +299,23 @@ pub fn place() -> Option<Place> {
     Some((area.left, area.top, area.right, area.bottom, full))
 }
 
+/// ¿La ventana entra en el área de trabajo de su pantalla (sin la barra de tareas)?
+fn fits(window: &RECT, work: &RECT) -> bool {
+    window.right - window.left <= work.right - work.left && window.bottom - window.top <= work.bottom - work.top
+}
+
+/// En una pantalla chica (1024×768) el tamaño de arranque no entra y los bordes quedan afuera.
+unsafe fn too_big(window: HWND) -> bool {
+    let mut frame = RECT::default();
+    let mut monitor = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: `window` es de este proceso y las dos estructuras viven durante las llamadas.
+    unsafe {
+        GetWindowRect(window, &raw mut frame).is_ok()
+            && GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &raw mut monitor).as_bool()
+            && !fits(&frame, &monitor.rcWork)
+    }
+}
+
 /// La ventana recién creada, todavía sin mostrar: le pone el ícono, la lleva a su lugar y la muestra.
 pub fn adopt(window: HWND, place: Option<Place>, minimized: bool) {
     MAIN_WINDOW.store(window.0 as isize, Ordering::Relaxed);
@@ -317,6 +334,7 @@ pub fn adopt(window: HWND, place: Option<Place>, minimized: bool) {
                 let _ = SetWindowPlacement(window, &raw const wanted);
             }
         }
+        let full = full || too_big(window);
         let show = if minimized { SW_SHOWMINNOACTIVE } else if full { SW_SHOWMAXIMIZED } else { SW_SHOW };
         let _ = ShowWindow(window, show);
         if !minimized {
@@ -450,6 +468,13 @@ pub fn start(tray: bool, on_notice: impl Fn(Notice) + Send + Sync + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_ventana_de_arranque_no_entra_en_1024x768() {
+        let window = RECT { left: 0, top: 0, right: 1280, bottom: 820 };
+        assert!(!fits(&window, &RECT { left: 0, top: 0, right: 1024, bottom: 728 }));
+        assert!(fits(&window, &RECT { left: 0, top: 0, right: 1920, bottom: 1032 }));
+    }
 
     #[test]
     fn lee_que_programa_abre_windows() {

@@ -1,4 +1,4 @@
-; Instalador por usuario de Streamer Hub (no pide permisos de administrador). Lo llama tools/release.ps1:
+﻿; Instalador por usuario de Streamer Hub (no pide permisos de administrador). Lo llama tools/release.ps1:
 ;   ISCC /DVersion=0.1.0 /DCarpeta=<carpeta armada> /DSalida=<dist> tools\instalador.iss
 #ifndef Version
   #error Falta /DVersion (lo pasa tools/release.ps1)
@@ -43,6 +43,21 @@ begin
     end;
 end;
 
+// La configuración se queda salvo que la persona pida borrarla (en una desinstalación silenciosa, se queda).
+// Los clips están en Videos y no se tocan.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Datos: String;
+begin
+  Datos := ExpandConstant('{userappdata}\Streamer Hub');
+  if (CurUninstallStep = usPostUninstall) and DirExists(Datos) then
+    if SuppressibleMsgBox('¿Borrar también tu configuración de Streamer Hub?' + #13#10 + #13#10 +
+      'Incluye ajustes, cuentas conectadas, puntos y lo que la app bajó. Tus clips no se tocan.' + #13#10 +
+      'Si conectaste la cuenta de Kick, desconectala antes desde la app.',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+      DelTree(Datos, True, True, True);
+end;
+
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
@@ -58,7 +73,7 @@ Name: "{group}\Streamer Hub"; Filename: "{app}\streamer_hub.exe"
 Name: "{autodesktop}\Streamer Hub"; Filename: "{app}\streamer_hub.exe"; Tasks: desktopicon
 
 [Registry]
-; La app anota acá «abrir con Windows»: al desinstalar se borra. Los datos de %APPDATA%\Streamer Hub no se tocan
+; La app anota acá «abrir con Windows»: al desinstalar se borra. Los datos de %APPDATA%\Streamer Hub, solo si se pide (arriba)
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "StreamerHubRust"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
