@@ -575,7 +575,8 @@ impl Community {
         let kind = match alert.kind.as_str() {
             "follow" => "follow",
             "sub" | "resub" => "sub",
-            "gift" => "gift",
+            // En TikTok un «gift» es un regalo virtual (una rosa), no una suscripción
+            "gift" if alert.platform != "tiktok" => "gift",
             "donation" => "donation",
             "bits" => "bits",
             _ => return,
@@ -751,6 +752,15 @@ mod tests {
         assert_eq!(e.leaderboard("gifts", None)[0], ("ana".to_string(), json!(5)));
         e.add_to_goal(goal["id"].as_str().unwrap(), -1.0);
         assert_eq!((e.goals()[0]["current"].as_i64(), e.goals()[0]["done"].as_bool()), (Some(4), Some(false)));
+    }
+
+    #[test]
+    fn los_regalos_de_tiktok_no_son_subs_regaladas() {
+        let mut e = engine();
+        e.add_goal("Regalos", "gift", 5).unwrap();
+        e.handle_alert(&alert(AlertInput { kind: "gift", platform: "tiktok", username: "ana".into(), amount: Some(20.0), ..Default::default() }));
+        assert_eq!(e.goals()[0]["current"], 0);
+        assert!(e.leaderboard("gifts", None).is_empty());
     }
 
     #[test]

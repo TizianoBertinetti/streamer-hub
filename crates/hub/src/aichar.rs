@@ -688,6 +688,7 @@ impl AiChar {
         let mut text = match alert.kind.as_str() {
             "sub" => format!("{user} se suscribió"),
             "resub" => format!("{user} renovó su suscripción ({amount} meses)"),
+            "gift" if alert.platform == "tiktok" => format!("{user} mandó {amount} regalos de TikTok"),
             "gift" => format!("{user} regaló {amount} suscripciones"),
             "bits" => format!("{user} mandó {amount} bits"),
             "donation" => {

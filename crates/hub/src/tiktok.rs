@@ -351,15 +351,21 @@ async fn run(bus: &Bus, http: &reqwest::Client, username: &str, delay: &mut Dura
     let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
     heartbeat.tick().await;
     let mut seq = 1;
+    // Un directo manda datos de la sala cada pocos segundos, aunque nadie escriba: el silencio es un corte
+    let mut heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
+                if heard.elapsed() > Duration::from_secs(120) {
+                    return Err(TikTokError::Other("El chat dejó de responder".into()));
+                }
                 if tx.send(Message::binary(heartbeat_frame(room_num, seq))).await.is_err() {
                     return Err(TikTokError::Other("Se cortó el chat".into()));
                 }
                 seq += 1;
             }
             incoming = rx.next() => {
+                heard = tokio::time::Instant::now();
                 let bytes = match incoming {
                     Some(Ok(Message::Binary(b))) => b,
                     Some(Ok(Message::Ping(p))) => { let _ = tx.send(Message::Pong(p)).await; continue; }

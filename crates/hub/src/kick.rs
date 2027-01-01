@@ -200,15 +200,22 @@ async fn run(
     // Pusher corta si no hay tráfico en activity_timeout (120 s): se le manda un ping antes.
     let mut keepalive = tokio::time::interval(Duration::from_secs(60));
     keepalive.tick().await;
+    // Después de suspender la PC o reiniciar el router, enviar no falla y no llega nada más: si ni los pongs
+    // llegan, se vuelve a conectar
+    let mut heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
             _ = keepalive.tick() => {
+                if heard.elapsed() > Duration::from_secs(150) {
+                    return Err(KickError::Other("El chat dejó de responder".into()));
+                }
                 let ping = json!({ "event": "pusher:ping", "data": {} }).to_string();
                 if tx.send(Message::text(ping)).await.is_err() {
                     return Ok(());
                 }
             }
             frame = rx.next() => {
+                heard = tokio::time::Instant::now();
                 let text = match frame {
                     Some(Ok(Message::Text(t))) => t.to_string(),
                     Some(Ok(Message::Ping(p))) => { let _ = tx.send(Message::Pong(p)).await; continue; }
