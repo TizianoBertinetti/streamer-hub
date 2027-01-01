@@ -27,7 +27,7 @@ Streamer Hub los junta. Como todo pasa por el mismo lugar, un sub de Twitch y un
 | **Alertas** | Follows, subs, regalos y raids se ven igual vengan de donde vengan. También entran las donaciones de Streamlabs y StreamElements |
 | **Lienzo** | Todos los overlays en una sola fuente de OBS: los agregás y los acomodás arrastrando, en vez de una fuente por cada uno |
 | **Texto a voz** | El chat habla. Vos decidís quién, con qué voz y qué palabras no pasan |
-| **Clipper** | Encuentra los mejores momentos del directo, los arma en vertical con subtítulos y te los pasa para elegir con dos teclas |
+| **Clipper** | Encuentra los mejores momentos de tu directo o de un video de Kick, YouTube o Twitch, los arma en vertical con subtítulos y te los pasa para elegir con dos teclas |
 | **Personajes IA** | Un personaje con voz y avatar que le contesta al chat, con tu clave de Gemini u OpenAI |
 | **Comunidad** | Puntos, sorteos, votaciones, comandos y pedidos de canciones |
 | **El chat juega** | Vota efectos en GTA San Andreas y Red Dead Redemption 2, o maneja las teclas de un juego |
@@ -63,7 +63,7 @@ La app no instala nada sola: en **Directo → Para revisar** dice qué falta. Lo
 
 | Para | Hace falta |
 |---|---|
-| Clipper | ffmpeg y el reconocimiento de voz: se bajan con el botón **Preparar el Clipper** |
+| Clipper | ffmpeg y el reconocimiento de voz: se bajan con el botón **Preparar el Clipper**. Para YouTube y Twitch, además, yt-dlp: la app lo baja la primera vez. Es para videos tuyos o con permiso |
 | Voces en línea | [Python](https://www.python.org/) y después `py -m pip install edge-tts` |
 | Voces neuronales, micrófono y subtítulos | Se bajan desde la app, cuando los pedís |
 | Personajes IA | Una clave tuya de Gemini u OpenAI |
