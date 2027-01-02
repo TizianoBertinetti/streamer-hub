@@ -340,10 +340,6 @@ viejos. Las dos situaciones quedan en el registro. Las órdenes de la ventana va
 no usa y se deja de mandarle datos. En la bandeja, al minuto se destruye y queda solo el motor: conectores, overlays,
 voz y herramientas siguen. Al abrirla se crea de nuevo en el mismo lugar y en la misma pantalla.
 
-**Modo de poca memoria.** `additionalBrowserArgs` en `crates/app/tauri.conf.json` le pasa a WebView2
-`--enable-low-end-device-mode`: 13 MB menos de memoria privada y 8 de placa en la pantalla inicial, que se ve igual
-(02/01/2027). No tiene soporte oficial. Ese campo reemplaza las opciones que Tauri pone solo, por eso se repiten ahí.
-
 **Reconexión.** Kick y Twitch esperan 5 s y duplican hasta 1 minuto; YouTube y TikTok, de 30 s a 5 minutos; el relay, de
 2 s a 1 minuto. Un canal de Kick inexistente no se reintenta. OBS tiene su propia espera, de 3 a 15 s.
 

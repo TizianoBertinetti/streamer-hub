@@ -18,8 +18,7 @@
         "height": 820,
         "minWidth": 1000,
         "minHeight": 640,
-        "center": true,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-low-end-device-mode"
+        "center": true
       }
     ],
     "security": {
