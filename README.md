@@ -110,7 +110,7 @@ flowchart LR
 ```
 
 - **Rust en vez de Python y Node.** La versión anterior ocupaba casi 1 GB instalada; ahora el `.exe` pesa unos 33 MB, más las voces que elijas bajar. A cambio, hubo que reescribir cada herramienta con sus pruebas.
-- **La ventana recibe los eventos en lotes de 100 ms.** Con 200 mensajes por segundo, bajó de 91 % a 14 % de un núcleo. A cambio, hasta 100 ms de demora en pantalla.
+- **La ventana recibe los eventos en lotes de 100 ms.** Con un chat muy rápido, el procesador trabaja mucho menos. A cambio, hasta 100 ms de demora en pantalla.
 - **Kick por un relay en Cloudflare.** Kick manda sus eventos a una dirección pública y pide una clave secreta, que no puede ir en un `.exe`. A cambio, todos dependen de ese servidor.
 
 Los protocolos, la seguridad y el resto de las decisiones están en la [documentación técnica](docs/TECNICA.md). El relay tiene su [propio README](relay/README.md).

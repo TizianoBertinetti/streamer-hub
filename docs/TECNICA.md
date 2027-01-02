@@ -158,9 +158,9 @@ sequenceDiagram
    configurado, `spawn_relay_chat` abre el chat público por Pusher como respaldo mientras sigue reintentando con el
    relay, y lo corta al reconectar (ajustando `since` para no repetir mensajes).
 
-Escribir y banear hace el camino inverso: `POST /kick` acepta una lista cerrada de operaciones (`pedidoPermitido` en
-`relay/packages/shared/src/contrato.ts`) y reemplaza el canal por el de la sesión. Sin relay, la app puede usar una app
-propia de Kick, con OAuth y PKCE por el puerto 38475.
+Escribir, banear y borrar mensajes hacen el camino inverso: `POST /kick` acepta una lista cerrada de operaciones (`pedidoPermitido` en
+`relay/packages/shared/src/contrato.ts`: `POST /public/v1/chat`, `POST`/`DELETE /public/v1/moderation/bans` y `DELETE /public/v1/chat/<id>`) y reemplaza el canal por el de la sesión. Sin relay, la app puede usar una app
+propia de Kick, con OAuth y PKCE por el puerto 38475 (`crates/hub/src/kick_account.rs`).
 
 ### 3.3 Mover un elemento en el Lienzo
 
@@ -197,7 +197,7 @@ La carpeta es `%APPDATA%\Streamer Hub\rust`; `HUB_DATA_DIR` la cambia (`crates/h
 | `subathon.json` | Estado del extensible | `subathon.rs` |
 | `emotes_cache.json` | Emotes de 7TV | `emotes.rs` |
 | `kick_account.json`, `youtube.json`, `alert_sources.json` | Cuentas y tokens, cifrados enteros | `kick_account.rs`, `youtube_upload.rs`, `alert_sources.rs` |
-| `canvas/` | Imágenes del Lienzo | `canvas.rs` |
+| `canvas/` | Imágenes del Lienzo (al arrancar, las que ya no usa la escena se apartan en `_archive/lienzo`) | `crates/hub/src/canvas.rs` |
 | `backend/` | Overlays extraídos del `.exe`, más sonidos, imágenes y personajes propios | `crates/app/src/overlays.rs` y cada herramienta |
 | `logs/streamer_hub.log` | Registro; rota al pasar 1 MB | `app_log.rs` |
 
@@ -322,14 +322,14 @@ Todos están en `crates/hub/src/`. Pusher, YouTube y TikTok no son APIs oficiale
 | `/api/*` | Panel |
 | `GET /health` | Comprobación |
 
-El primer mensaje del WebSocket es `relay.hello`. La app manda `ping` cada 25 s. El cierre `4001` significa sesión
-cerrada: la app no reintenta. Los tipos están en `relay/packages/shared/src/contrato.ts`. **Las rutas de la app no se cambian sin cambiar la app.**
+El primer mensaje del WebSocket es `relay.hello`. La app manda `ping` cada 25 s. Los cierres `4001` y `1008` (o un HTTP `401` al conectar) significan sesión
+cerrada: la app no reintenta con el relay y, si hay un canal configurado, pasa a leer el chat público por Pusher (`crates/hub/src/kick_account.rs`). Los tipos están en `relay/packages/shared/src/contrato.ts`. **Las rutas de la app no se cambian sin cambiar la app.**
 
 ## 6. Concurrencia y errores
 
-**Hilos.** La ventana corre en el hilo principal y las herramientas en el suyo, que recibe todo por un canal: nada de
-afuera toca su estado. La red usa un runtime de Tokio multihilo. Tienen hilo propio SAPI (COM queda atado al hilo que lo inició), Piper, los
-atajos globales, Kick Plays, «Ahora suena», el micrófono, el reproductor de clips, y la bandeja. Los trabajos
+**Hilos.** La ventana corre en el hilo principal (`crates/app/src/main.rs`) y las herramientas en el suyo (`crates/app/src/hilo.rs`), que recibe todo por un canal: nada de
+afuera toca su estado. La red usa un runtime de Tokio multihilo (`crates/app/src/network.rs`). Tienen hilo propio SAPI (`crates/hub/src/tts_sapi.rs`, COM queda atado al hilo que lo inició), Piper (`crates/hub/src/tts_piper.rs`), los
+atajos globales (`crates/hub/src/hotkeys.rs`), Kick Plays (`crates/hub/src/kickplays.rs`), «Ahora suena» (`crates/hub/src/nowplaying.rs`), el micrófono (`crates/hub/src/mic.rs`), el reproductor de clips (`crates/hub/src/clip_player.rs`), y la bandeja (`crates/app/src/win.rs`). Los trabajos
 pesados dentro de Tokio usan `spawn_blocking`.
 
 **Colas con tope.** La cola a los overlays y el canal a la ventana admiten 4.096 elementos. Si se llenan, se pierden
@@ -435,19 +435,26 @@ Los overlays se midieron en Edge sin ventana, en la misma PC. La segunda compara
 abiertos: vale la diferencia, no el valor absoluto. Los números de noviembre son de una versión con menos herramientas.
 Para repetir la carga, `HUB_TEST_CHAT=<mensajes por segundo>` en el ejemplo `serve`.
 
+### Operaciones pesadas
+
+- **Reparto de chat a overlays y ventana** (`crates/hub/src/bus.rs` · `start_forwarder`, `crates/app/src/network.rs` · `network`): limitado por CPU de serialización, WebView2 y DOM de los overlays. Medición: `$env:HUB_TEST_CHAT=30; cargo run -p hub --example serve -- backend` (números con fecha arriba).
+- **Síntesis de voz neuronal** (`crates/hub/src/tts_piper.rs` · `load_voice`, `run_model`): corre en el hilo `tts-piper`; limitado por inferencia ONNX en CPU y ~255 MB de RAM con un modelo cargado (noviembre de 2026). Tiempo por frase: **sin medir**.
+- **Transcripción con Whisper** (`crates/hub/src/whisper.rs` · `transcribe_cpp`): lanza `whisper-cli.exe` con 2 a 8 hilos en CPU (con prioridad `IDLE_PRIORITY` en modo `gentle`); limitado por CPU y tamaño del modelo (`small`, `medium`, `large-v3-turbo`). **Sin medir**.
+- **Exportación, unión y volumen de video** (`crates/hub/src/clip_sources.rs` · `encode`, `encode_long`; `crates/hub/src/clip_audio.rs` · `loudness`, `loudness_with`): corre en `spawn_blocking` vía `ffmpeg.exe`; limitado por CPU/disco y codificación de `ffmpeg`. **Sin medir**.
+- **Análisis de VODs y detección de momentos** (`crates/hub/src/clip_vod.rs` · `run`; `crates/hub/src/clip_web.rs`): muestreo del chat (`WORKERS = 8`), bajada con `yt-dlp` y cortes (`CUT_WORKERS = 3`); limitado por red y `ffmpeg`. Para medir precisión del detector sin red: `cargo test -p hub banco_de_deteccion -- --nocapture` (`crates/hub/src/clip_bench.rs`). Tiempos de red: **sin medir**.
+
 ## 10. Pruebas
 
 | Dónde | Qué cubre |
 |---|---|
 | `crates/hub/src/*.rs` | Traducción de eventos, reglas de cada herramienta, límites de ajustes, almacenamiento, copia de seguridad, `Host` y `Origin` |
 | `crates/app/src/*.rs` | Pocos casos: extracción de overlays, reparto de eventos, qué partes se mandan a la ventana, arranque con Windows, instancia única y requisitos |
-| `crates/hub/tests/live.rs` | 14 pruebas contra servicios reales, con `#[ignore]`: se corren a mano |
+| `crates/hub/tests/live.rs` | Pruebas contra servicios reales, con `#[ignore]`: se corren a mano |
 | `relay/apps/relay/test/` | Login, firma, repetidos, buffer, tickets, historial y resúmenes, en el runtime de Workers |
 | `relay/apps/panel/test/`, `relay/packages/shared/test/` | Cookies, CSP, formato de eventos e historial; contrato |
 
 No hay pruebas automáticas de la interfaz ni del JavaScript de los overlays. Tampoco de OBS real, los juegos, la firma
-del instalador ni una Windows recién instalada (el instalador sí se probó a mano en un Windows 11 limpio, según
-`README.md`).
+del instalador ni una Windows recién instalada (la prueba manual del instalador en un Windows 11 limpio no está documentada en `README.md`).
 
 El CI (`.github/workflows/ci.yml`) corre tests y Clippy en Windows, donde un aviso hace fallar el trabajo. Para el
 relay corre lint, build del panel, tipos y tests en Ubuntu.
@@ -504,7 +511,7 @@ npm run deploy
 
 `npm run deploy` publica primero el relay y después el panel, que le habla por service binding. El alta inicial (KV,
 secretos y app de Kick) está en `relay/README.md`. Si se toca un `wrangler.jsonc`, hay que regenerar los tipos con
-`npm run typegen`, porque el CI los compara.
+`npm run typegen -w @relay-oficial/relay` y `npm run typegen -w @relay-oficial/panel`, porque el CI (`.github/workflows/ci.yml`) los compara.
 
 ### Licencias
 
@@ -524,6 +531,18 @@ El código es MIT. El mod de RDR2 es GPL-3.0 (su código fuente está en el repo
 - **El Lienzo en OBS real** no está verificado.
 - **Nombres heredados.** Muchos comentarios citan archivos de la versión en Python y Node (`server.js`, `app/*.py`) que
   no están en este repositorio.
+
+## Trampas
+
+- `Cargo.toml` · `[profile.dev.build-override]`: `debug-assertions = false` es obligatorio en desarrollo; si `build.rs` de `espeak-rs-sys` se compila con aserciones, enlaza el runtime de C++ de depuración, que al mezclarse con WebView2 corta la app y las pruebas.
+- `crates/hub/src/server.rs` · `tool_router`: `bus.add_socket_server(io)` debe ir **después** de registrar `io.ns("/", ...)`; emitir antes de crear el espacio `/` dispara un pánico en `start_forwarder` y deja a todos los overlays mudos.
+- `crates/hub/src/server.rs` · `tool_router`, `open_ports`: `guard` tiene que ir por fuera de `sio_layer` para validar `Host` y `Origin` también en el polling de Socket.IO, y los puertos ocupados por otros programas se excluyen de `ports` para que sus páginas no pasen por `Origin` propio.
+- `crates/hub/src/tts_sapi.rs` · `is_done`: `ISpVoice::WaitUntilDone` devuelve `S_FALSE` mientras sigue hablando; el envoltorio del crate `windows` lo trata como `Ok(())`, por eso se invoca por vtable comparando explícitamente `== S_OK`.
+- `crates/hub/src/tts_sapi.rs` · `start`: `voice.Speak` lleva `SPF_IS_NOT_XML`; quitarlo permite inyectar etiquetas XML de SAPI (`<silence>`, `<volume>`) desde el chat.
+- `crates/hub/src/kick_account.rs` · `RENEWING`, `access_token`: las renovaciones de token de Kick se serializan con `RENEWING`; Kick rota el `refresh_token` en cada renovación y un segundo pedido concurrente con el viejo invalida la sesión.
+- `crates/hub/src/canvas.rs` · `prune_images`: corre solo al arrancar (`server::start`), nunca al guardar, y mueve a `_archive/lienzo` en vez de borrar; al editar, Deshacer puede volver a traer una imagen quitada, y una escena dañada no debe borrar las imágenes.
+- `crates/app/src/main.rs` · `main`, `crates/app/src/hilo.rs` · `Order::Act`: cuando la ventana se destruye para dormir en la bandeja (`win::is_asleep()`), `ExitRequested` tiene que llamar `api.prevent_exit()` o termina el proceso entero; además `Order::Act` refresca la ventana antes de responder el `oneshot` y forzando `in_sight = true` para no perder acciones si Windows la da por minimizada.
+- `tools/release.ps1`: `CARGO_ENCODED_RUSTFLAGS` pisa los `rustflags` de `.cargo/config.toml` (debe repetir `-Ctarget-feature=+crt-static`), y Cargo ignora cambios en `CL` (`/d1trimfile`), así que hay que correr `cargo clean --release -p aws-lc-sys` para que el `.exe` no filtre rutas locales.
 
 ## 13. Mapa del repositorio
 
